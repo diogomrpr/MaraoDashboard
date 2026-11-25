@@ -140,6 +140,9 @@ test("loading and route/visibility changes cannot dispatch or retain alarm codes
   await card._sendAlarm("alarm_disarm", "dropdown");
   assert.equal(calls, 0);
   assert.match(card.shadowRoot.innerHTML, /data-scene-select[^>]* disabled/);
+  // A route can change before the deferred slide element has upgraded.
+  const unupgradedSlide = {};
+  card.shadowRoot.querySelector = selector => selector === "marao-slide-to-open" ? unupgradedSlide : null;
   card._alarmPIN = "discard"; card._holdActive = true;
   card._cancelHiddenControls({ type: "location-changed" });
   assert.equal(card._alarmPIN, ""); assert.equal(card._holdActive, false);
@@ -175,6 +178,10 @@ test("strict slide routes every native opener once and rejects incompatible over
     }
     assert.equal(calls.length, 0);
     const endpoint=24+(track.clientWidth-62)*.95;
+    slide._start(event, point(24)); slide._move(event, point(80));
+    slide._cancelHiddenSlide({ type: "location-changed" });
+    slide._end(event, point(endpoint));
+    assert.equal(calls.length, 0);
     slide._start(event, point(24)); slide._move(event, point(80)); slide._end(event, point(endpoint));
     slide._end(event, point(endpoint));
     await Promise.resolve(); await Promise.resolve();

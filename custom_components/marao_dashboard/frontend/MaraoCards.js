@@ -1432,8 +1432,6 @@ export class MaraoCard extends BaseElement {
     this._cancelHiddenControls ||= event => {
       if (event.type === "visibilitychange" && !globalThis.document?.hidden) return;
       this._clearAlarmPIN(); this._cancelHold(); this._cancelSliderGesture();
-      const slide = this.shadowRoot?.querySelector("marao-slide-to-open");
-      slide?._resetGesture(slide.shadowRoot?.querySelector(".track"));
     };
     for (const type of ["location-changed", "popstate"]) globalThis.window?.addEventListener?.(type, this._cancelHiddenControls);
     globalThis.document?.addEventListener?.("visibilitychange", this._cancelHiddenControls);
