@@ -3,6 +3,11 @@
 ### Requirement: Official galleries and isolated card proposals
 Documentation SHALL render every documented scenario in order using real Marao elements and fictional HA data. Public assets SHALL come from the documented stable release. Local proposals SHALL use independent task workspaces and retain a separate implemented playground baseline.
 
+#### Scenario: A designer switches between card proposals
+- **WHEN** another proposal is selected in the same checkout
+- **THEN** its gallery uses the existing server and loopback address
+- **AND** edits to the selected workspace refresh the gallery without changing the other proposals
+
 #### Scenario: Scroll through card examples
 - **WHEN** a card gallery is visible
 - **THEN** every visible example and the next three offscreen examples are loaded where available

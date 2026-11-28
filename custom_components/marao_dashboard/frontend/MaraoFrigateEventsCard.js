@@ -3,7 +3,7 @@ const {cameraEventsStub,refreshCardMetadata}=await import(new URL(`./MaraoNative
 const {normalizeEventSources,eventTimestamp,mergeSourceEvents,filterEventRows,customEventRange,eventWord}=await import(new URL(`./MaraoEventModel.js${new URL(import.meta.url).search}`,import.meta.url));
 const {bindDropdown,dropdownStyles}=await import(new URL(`./MaraoDropdown.js${new URL(import.meta.url).search}`,import.meta.url));
 const {periodRange}=await import(new URL(`./MaraoHistoryData.js${new URL(import.meta.url).search}`,import.meta.url));
-const {bindPressFeedback,pressStyles}=await import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`,import.meta.url));
+const {bindPressFeedback,pressStyles,enterContent}=await import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`,import.meta.url));
 const HTMLElementBase = globalThis.HTMLElement || class {};
 const { cardProblem, problemStyle, problemLabel, showCardDetails, nativeEditing, bindNativeEditing } = await import(new URL(`./MaraoCards.js${new URL(import.meta.url).search}`, import.meta.url));
 
@@ -672,6 +672,7 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
       this._selected = undefined;
       this._render();
       if (this._feedScroll) this._feedScroll.element.scrollTop = this._feedScroll.top;
+      enterContent(this.shadowRoot?.querySelector?.('.feed'), -1);
       const restoredIndex=this._openedKey?this._events.findIndex(event=>event.eventKey===this._openedKey):this._openedIndex;
       this.shadowRoot.querySelector?.(`.event[data-index="${restoredIndex}"]`)?.focus({ preventScroll: true });
       this._drainPreviews();
@@ -695,6 +696,8 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
     const detailRequest = ++this._detailRequest;
     this._selected = { event, status: "loading" };
     this._render();
+    enterContent(this.shadowRoot?.querySelector?.('.event-detail'));
+    this.shadowRoot?.querySelector?.('[data-action="back"]')?.focus?.({ preventScroll: true });
     try {
       const kind = provider === "netatmo" ? "hls" : provider === "unifi_protect" || event.has_clip ? "clip" : "snapshot";
       const url = ["netatmo", "unifi_protect"].includes(provider)

@@ -1,8 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {context} from '../../docs/scripts/card-context.mjs';
+import {syncDesignSources} from '../../docs/scripts/design-server.mjs';
 import {cards} from '../../docs/examples/manifest.js';
 import {previewWindow} from '../../docs/src/design/preview-window.js';
+
+test('Switching preview sources preserves proposal files and removes stale mirrored files',t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'marao-design-'));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ const host=path.join(directory,'preview');fs.mkdirSync(host);
+ const write=(base,file,content)=>{const absolute=path.join(base,file);fs.mkdirSync(path.dirname(absolute),{recursive:true});fs.writeFileSync(absolute,content);};
+ const first=path.join(directory,'first'),second=path.join(directory,'second');
+ for(const [workspace,label] of [[first,'First'],[second,'Second']]){
+  write(workspace,'docs/src/card.mdx',label);
+  execFileSync('git',['init','-q'],{cwd:workspace});
+ }
+ write(first,'docs/src/first-only.mdx','Additional example');
+ write(first,'docs/src/local.json','Keep outside the mirror');
+ syncDesignSources(host,first);
+ assert.equal(fs.readFileSync(path.join(host,'docs/src/card.mdx'),'utf8'),'First');
+ assert.ok(fs.existsSync(path.join(host,'docs/src/first-only.mdx')));
+ assert.ok(!fs.existsSync(path.join(host,'docs/src/local.json')));
+ syncDesignSources(host,second);
+ assert.equal(fs.readFileSync(path.join(host,'docs/src/card.mdx'),'utf8'),'Second');
+ assert.ok(!fs.existsSync(path.join(host,'docs/src/first-only.mdx')));
+ assert.equal(fs.readFileSync(path.join(first,'docs/src/card.mdx'),'utf8'),'First');
+});
 test('Card context resolves public aliases and identifies actual shared consumers',()=>{
  for(const card of cards)assert.equal(context(card.slug).card,card.id);
  const c=context('climate');assert.equal(context(c.type).card,c.card);

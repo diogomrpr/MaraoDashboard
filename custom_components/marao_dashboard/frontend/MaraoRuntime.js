@@ -1,6 +1,7 @@
 const {dashboardConnectionStatus,isDashboardOfflineError,observeDashboardConnection}=await import(new URL(`./MaraoConnection.js${new URL(import.meta.url).search}`,import.meta.url));
 const { navigationTranslations, maraoDashboardActive } = await import(new URL(`./MaraoNavigation.js${new URL(import.meta.url).search}`, import.meta.url));
 const MARAO_RESOURCE_QUERY = new URL(import.meta.url).search;
+const { bindHistoryScrub } = await import(new URL(`./MaraoHistoryLayout.js${MARAO_RESOURCE_QUERY}`, import.meta.url));
 async function waitForHomeAssistantRegistry() {
   while (!globalThis.customElements?.get("home-assistant")) {
     await new Promise((resolve) => {
@@ -586,6 +587,7 @@ const TRANSLATIONS = {
     "vacuum.return_to_base": "Return to base",
     "vacuum.clean_segment": "Clean segment {segment}",
     "timeline.title": "State timeline",
+    "timeline.inspect": "Tap or drag sideways to inspect.",
     "timeline.loading": "Loading history...",
     "timeline.no_history": "No history in the last 24 hours",
     "timeline.history_unavailable": "History unavailable",
@@ -949,6 +951,7 @@ const TRANSLATIONS = {
     "vacuum.return_to_base": "Voltar à base",
     "vacuum.clean_segment": "Limpar divisão {segment}",
     "timeline.title": "Histórico de estados",
+    "timeline.inspect": "Toque ou arraste na horizontal para consultar.",
     "timeline.loading": "A carregar histórico...",
     "timeline.no_history": "Sem histórico nas últimas 24 horas",
     "timeline.history_unavailable": "Histórico indisponível",
@@ -1599,6 +1602,7 @@ class MaraoStateTimelineCard extends HTMLElement {
     this._resizeObserver ??= new ResizeObserver(() => this._spaceTicks());
     this._resizeObserver.observe(this);
     if (this._config) {
+      this._render();
       this._spaceTicks();
       this._loadHistory();
       return;
@@ -1612,6 +1616,9 @@ class MaraoStateTimelineCard extends HTMLElement {
 
   disconnectedCallback() {
     this._stopConnection?.(); this._stopConnection = null;
+    this._trackingEvents?.abort();
+    this._trackingEvents = null;
+    this._renderedMarkup = null;
     this._stopNativeEditing?.(); this._stopNativeEditing = null;
     this._detailsPopup?._close(false);
     this._resizeObserver?.disconnect();
@@ -1620,6 +1627,8 @@ class MaraoStateTimelineCard extends HTMLElement {
 
   setConfig(config) {
     if (!config?.entity) throw new Error(localize("timeline.entity_required", this._hass));
+    this._trackingEvents?.abort();
+    this._selectedTime = undefined;
     this._config = { ...config }; this._layoutMetadata = {};
     this._history = null;
     this._loadedKey = "";
@@ -1640,6 +1649,7 @@ class MaraoStateTimelineCard extends HTMLElement {
     const unavailable = historyEntityState(hass, this._config);
     this._availabilityState = unavailable;
     if (unavailable !== wasUnavailable || this._range && Date.now() - this._range.end >= 86400000) {
+      this._selectedTime = undefined;
       this._loadId += 1;
       this._loading = false;
       this._loadedKey = "";
@@ -1808,7 +1818,7 @@ class MaraoStateTimelineCard extends HTMLElement {
         button:focus { outline:none; }
         h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-primary, 18px); font-weight: var(--font-weight-primary, 700); letter-spacing: 0; }
         header span { height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; color: var(--subtext-color); overflow-wrap: anywhere; font-size: var(--font-size-state, 12px); font-weight: var(--font-weight-secondary, 500); }
-        .plot { position: relative; height: 48px; border: 1px solid var(--divider-color); border-radius: 8px; box-sizing: border-box; overflow: visible; background: var(--marao-card-background); touch-action: none; user-select: none; -webkit-user-select: none; }
+        .plot { position: relative; height: 48px; border: 1px solid var(--divider-color); border-radius: 8px; box-sizing: border-box; overflow: visible; background: var(--marao-card-background); touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
         .segments { position: absolute; inset: 0; overflow: hidden; border-radius: 7px; }
         .segment { position: absolute; top: 0; bottom: 0; }
         .ticks { position: absolute; inset: 0; pointer-events: none; }
@@ -1822,6 +1832,7 @@ class MaraoStateTimelineCard extends HTMLElement {
         .cursor { position: absolute; z-index: 2; top: -5px; bottom: -5px; width: 2px; display: none; background: var(--primary-text-color); pointer-events: none; }
         .tooltip { position: absolute; z-index: 3; top: -51px; display: none; min-width: 96px; padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 6px; box-sizing: border-box; transform: translateX(-50%); background: var(--ha-card-background); color: var(--primary-text-color); font-size: var(--font-size-primary, 18px); line-height: 1.25; text-align: center; white-space: nowrap; pointer-events: none; box-shadow: var(--ha-card-box-shadow); }
         .plot.tracking .cursor, .plot.tracking .tooltip { display: block; }
+        .inspect-hint { margin:6px 0 0; color:var(--subtext-color); font-size:var(--font-size-caption,.9375rem); }
         .legend { display: flex; flex-wrap: nowrap;height:1.25em;line-height:1.25;overflow-x:auto; gap: 8px; min-height: 16px; margin-top: calc(var(--font-size-secondary,18px) * 2.6 + 8px); color: var(--subtext-color); font-size: var(--font-size-secondary, 16px); font-weight: var(--font-weight-secondary, 500); }
         .legend span { flex:none;white-space:nowrap; display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 5px; overflow-wrap: anywhere; }
         .legend i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
@@ -1831,11 +1842,19 @@ class MaraoStateTimelineCard extends HTMLElement {
       </style>
       <ha-card${problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem)}"` : ""} data-history-state="${historyState}"${binary === null ? "" : ` data-binary="${binary}"`}>
         <header><h2>${escapeHtml(name)}</h2><span${binary !== null ? ' style="visibility:hidden"' : ''}>${escapeHtml(currentState)}</span>${binary !== null ? `<span class="binary-state" role="img" aria-label="${escapeHtml(name + ": " + currentState)}"></span>` : ""}</header>
-        <div class="plot" role="img" aria-label="${escapeHtml(name)}"><div class="segments">${segmentMarkup}</div><div class="ticks">${ticks}</div><div class="cursor"></div><div class="tooltip"></div>${!segments.length ? `<div class="status" role="${problem?.kind === "error" ? "alert" : "status"}">${escapeHtml(problem ? problemLabel(problem, this._hass) : status)}${this._error && !unavailable ? `<button type="button" data-history-retry>${escapeHtml(localize('common.retry', this._hass))}</button>` : ''}</div>` : ''}</div><div class="legend">${legend || '&nbsp;'}</div>
+        <div class="plot" role="img" aria-label="${escapeHtml(name)}"><div class="segments">${segmentMarkup}</div><div class="ticks">${ticks}</div><div class="cursor"></div><div class="tooltip"></div>${!segments.length ? `<div class="status" role="${problem?.kind === "error" ? "alert" : "status"}">${escapeHtml(problem ? problemLabel(problem, this._hass) : status)}${this._error && !unavailable ? `<button type="button" data-history-retry>${escapeHtml(localize('common.retry', this._hass))}</button>` : ''}</div>` : ''}</div><div class="legend">${legend || '&nbsp;'}</div>${segments.length ? `<p class="inspect-hint">${escapeHtml(localize('timeline.inspect',this._hass))}</p>` : ''}
       </ha-card>`;
     if (markup === this._renderedMarkup && this.shadowRoot.querySelector('ha-card')) return;
+    // Keep the finger's plot mounted until the native gesture has finished.
+    if (segments.length && !unavailable && this._scrub?.tracking) {
+      this._deferredTimelineRender = true;
+      return;
+    }
+    this._trackingEvents?.abort();
+    this._trackingEvents = null;
+    this._scrub = null;
     updateCardSurface(this.shadowRoot, markup);
-    this._renderedMarkup = markup;
+    this._renderedMarkup = this.isConnected === false ? null : markup;
     this.shadowRoot.querySelector('[data-history-retry]')?.addEventListener('click', () => {
       if (!this._error || historyEntityState(this._hass, this._config) || this._loading) return;
       this._loadedKey = "";
@@ -1844,7 +1863,7 @@ class MaraoStateTimelineCard extends HTMLElement {
       window.MaraoDashboard?.haptic?.("heavy");
       this._loadHistory();
     });
-    if (segments.length) this._bindTracking();
+    if (segments.length && this.isConnected !== false) this._bindTracking();
     this._spaceTicks();
   }
 
@@ -1860,41 +1879,54 @@ class MaraoStateTimelineCard extends HTMLElement {
 
   _bindTracking() {
     const plot = this.shadowRoot.querySelector(".plot");
-    const move = (event) => {
-      if (event.cancelable) event.preventDefault();
-      const point = event.touches?.[0] || event;
+    const events = this._trackingEvents = new AbortController();
+    const range = this._range, segments = this._segments();
+    const cursor = plot.querySelector('.cursor'), tooltip = plot.querySelector('.tooltip');
+    const timeAt = clientX => {
       const rect = plot.getBoundingClientRect();
-      const x = Math.max(0, Math.min(rect.width, point.clientX - rect.left));
-      const timestamp = this._range.start + (x / Math.max(1, rect.width)) * (this._range.end - this._range.start);
-      const segment = this._segments().find((item) => timestamp >= item.from && timestamp <= item.to);
-      const tooltip = plot.querySelector(".tooltip");
-      plot.classList.add("tracking");
-      plot.querySelector(".cursor").style.left = `${x}px`;
-      tooltip.style.left = `${Math.max(48, Math.min(rect.width - 48, x))}px`;
-      tooltip.innerHTML = `${escapeHtml(this._formatTime(timestamp, true))}<br><strong>${escapeHtml(this._stateLabel(segment?.state || "unknown"))}</strong>`;
+      const position = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      return range.start + position * (range.end - range.start);
     };
-    const stop = () => plot.classList.remove("tracking");
-    if (window.PointerEvent) {
-      plot.addEventListener("pointerdown", (event) => {
-        plot.setPointerCapture?.(event.pointerId);
-        move(event);
-      });
-      plot.addEventListener("pointermove", (event) => {
-        if (plot.hasPointerCapture?.(event.pointerId) || event.pointerType === "mouse") move(event);
-      });
-      plot.addEventListener("pointerup", stop);
-      plot.addEventListener("pointercancel", stop);
-      plot.addEventListener("pointerleave", (event) => {
-        if (event.pointerType === "mouse") stop();
-      });
-    } else {
-      plot.addEventListener("touchstart", move, { passive: false });
-      plot.addEventListener("touchmove", move, { passive: false });
-      plot.addEventListener("touchend", stop);
-      plot.addEventListener("touchcancel", stop);
-      plot.addEventListener("mousemove", move);
-      plot.addEventListener("mouseleave", stop);
-    }
+    const show = timestamp => {
+      if (!Number.isFinite(timestamp) || timestamp < range.start || timestamp > range.end) {
+        plot.classList.remove('tracking');
+        return;
+      }
+      const rect = plot.getBoundingClientRect();
+      const x = (timestamp - range.start) * rect.width / Math.max(1, range.end - range.start);
+      const segment = segments.find(item => timestamp >= item.from && timestamp < item.to)
+        || (timestamp === range.end ? segments.at(-1) : undefined);
+      plot.classList.add('tracking');
+      cursor.style.left = `${x}px`;
+      tooltip.style.left = `${Math.max(48, Math.min(rect.width - 48, x))}px`;
+      tooltip.innerHTML = `${escapeHtml(this._formatTime(timestamp, true))}<br><strong>${escapeHtml(this._stateLabel(segment?.state || 'unknown'))}</strong>`;
+    };
+    const finish = () => {
+      if (!this._deferredTimelineRender) return;
+      this._deferredTimelineRender = false;
+      queueMicrotask(() => { if (!events.signal.aborted) this._render(); });
+    };
+    const commit = clientX => {
+      this._selectedTime = timeAt(clientX);
+      show(this._selectedTime);
+      window.MaraoDashboard?.haptic?.('heavy');
+      finish();
+    };
+    const scrub = this._scrub = bindHistoryScrub(plot, {
+      preview: clientX => show(timeAt(clientX)),
+      commit,
+      cancel: () => { show(this._selectedTime); finish(); },
+    }, events.signal);
+    plot.addEventListener('click', event => {
+      if (!scrub.consumeClick()) commit(event.clientX);
+    }, { signal: events.signal });
+    plot.addEventListener('pointermove', event => {
+      if (event.pointerType === 'mouse' && !event.buttons) show(timeAt(event.clientX));
+    }, { signal: events.signal });
+    plot.addEventListener('pointerleave', event => {
+      if (event.pointerType === 'mouse' && !scrub.tracking) show(this._selectedTime);
+    }, { signal: events.signal });
+    show(this._selectedTime);
   }
 }
 

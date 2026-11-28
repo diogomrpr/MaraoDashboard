@@ -220,6 +220,8 @@ export function popupOwners(document) {
   for(const [viewIndex,view]of (document.views||[]).entries()) {
     const path=String(view.path??viewIndex),cards=all.filter(card=>card.currentPath===path);
     for(const card of cards) {
+      // Following room pages uses automatic details. The saved popup can be restored by clearing the selection.
+      if(card.config.type==='custom:marao-entity-group-card' && card.config.entity_type==='light' && card.config.light_source_pages)continue;
       if(customPopup(card.config)||!POPUP_TEMPLATES.includes(popupTemplate(card.config)))continue;
       let source=card,external=false,error;
       if(!card.config.popup_view&&popupHashFor(card.config)) {

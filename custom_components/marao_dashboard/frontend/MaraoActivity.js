@@ -2,6 +2,7 @@ const {observeDashboardConnection}=await import(new URL(`./MaraoConnection.js${n
 const { languageCode, formatLocale } = await import(new URL(`./MaraoLocale.js${new URL(import.meta.url).search}`, import.meta.url));
 const {activityRange,dateKey,filterActivity,loadActivity}=await import(new URL(`./MaraoActivityModel.js${new URL(import.meta.url).search}`,import.meta.url));
 const {bindDropdown,dropdownStyles}=await import(new URL(`./MaraoDropdown.js${new URL(import.meta.url).search}`,import.meta.url));
+const {enterContent}=await import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`,import.meta.url));
 let nextActivityId=0;
 export function createActivity(host, options) {
   let generation=0,destroyed=false,data,limit=50,filter={},period='today',custom={},hass=options.hass,reset;
@@ -39,7 +40,13 @@ export function createActivity(host, options) {
     const control={parent,element:wrapper,close:()=>binding.close(),sync(){selected.textContent=values.find(([key])=>key===value())?.[1]||values[0][1];binding.sync();},destroy(){binding.destroy();dropdowns.delete(control);wrapper.remove();}};
     dropdowns.add(control);control.sync();if(parent===panel&&reset)reset.before(wrapper);else parent.append(wrapper);return control;
   };
-  const showFilters=show=>{if(!show)for(const control of dropdowns)if(control.parent===panel)control.close();panel.hidden=!show;toggle.setAttribute('aria-expanded',String(show));};
+  const showFilters = show => {
+    if (!show) for (const control of dropdowns) if (control.parent === panel) control.close();
+    const opening = show && panel.hidden;
+    panel.hidden = !show;
+    toggle.setAttribute('aria-expanded', String(show));
+    if (opening) enterContent(panel, 0);
+  };
   const toggle=document.createElement('button');toggle.type='button';toggle.className='marao-activity-filter-toggle';toggle.innerHTML='<ha-icon icon="mdi:tune" aria-hidden="true"></ha-icon><span></span>';toggle.setAttribute('aria-expanded','false');panel.id=`marao-activity-filters-${++nextActivityId}`;toggle.setAttribute('aria-controls',panel.id);toggle.onclick=()=>{options.haptic?.('heavy');showFilters(panel.hidden);if(!panel.hidden)scroll.scrollTop=0;};
   const updateFilters=()=>{const count=Object.values(filter).filter(Boolean).length;toggle.querySelector('span').textContent=t('Filters','Filtros')+(count?` (${count})`:'');};
   const day=t('Date','Data');
@@ -79,7 +86,7 @@ export function createActivity(host, options) {
       const state=document.createElement('p');state.textContent=row.kind==='request'?row.action||names.request:row.kind==='activation'?names.activation:`${row.before??'—'} → ${row.after??'—'}${row.unit?' '+row.unit:''}`;button.append(state);
       const origin=document.createElement('small');origin.textContent=`${names[row.origin]}${row.initiatorName?' · '+row.initiatorName:''}`;button.append(origin);
       const detail=document.createElement('p');detail.hidden=true;detail.textContent=`${row.source} · ${new Intl.DateTimeFormat(formatLocale(hass),{timeStyle:'medium',timeZone:hass.config?.time_zone}).format(row.time)}${row.initiator?' · '+t('Recorded user ID: ','ID de utilizador registado: ')+row.initiator:''}`;
-      button.onclick=()=>{options.haptic?.('heavy');detail.hidden=!detail.hidden;button.setAttribute('aria-expanded',String(!detail.hidden));};body.append(button,detail);article.append(body);events.append(article);
+      button.onclick=()=>{options.haptic?.('heavy');detail.hidden=!detail.hidden;button.setAttribute('aria-expanded',String(!detail.hidden));if(!detail.hidden)enterContent(detail,0);};body.append(button,detail);article.append(body);events.append(article);
     }
     if(rows.length>limit){const more=document.createElement('button');more.textContent=t('Load earlier','Carregar anteriores');more.onclick=()=>{options.haptic?.('heavy');limit+=50;render();};list.append(more);}
   }
@@ -124,7 +131,7 @@ export function createActivity(host, options) {
 
 // The chart switch belongs to the expanded activity sheet. Ordinary activity
 // lists keep their existing controls and do not request chart code.
-export function createActivityDetail(host, options, {owner, scroll, current, label, haptic, loadHistoryChart}) {
+export function createActivityDetail(host, options, {owner, scroll, current, label, haptic, enterContent, loadHistoryChart}) {
   const activity = createActivity(host, options);
   scroll.style.overflow = 'hidden';
   scroll.style.display = 'flex';
@@ -148,7 +155,12 @@ export function createActivityDetail(host, options, {owner, scroll, current, lab
   chart.onclick = async () => {
     if (!current() || chart.disabled) return;
     haptic('heavy');
-    if (graphHost) { showActivity(); return; }
+    if (graphHost) {
+      showActivity();
+      chart.focus({preventScroll:true});
+      enterContent(host.querySelector('.marao-activity'), -1);
+      return;
+    }
     chart.disabled = true;
     try {
       const module = await loadHistoryChart();
@@ -156,11 +168,14 @@ export function createActivityDetail(host, options, {owner, scroll, current, lab
       const back = button(label('activity.title', 'Activity'));
       back.onclick = chart.onclick;
       graphHost = document.createElement('div');
+      graphHost.style.cssText = 'overflow:auto;min-height:0';
       const canvas = document.createElement('div');
       graphHost.append(back, canvas); host.append(graphHost);
       graph = module.createHistoryChart(canvas, owner._historyOptions());
       error?.remove(); error = null;
       host.querySelector('.marao-activity').hidden = true;
+      back.focus({preventScroll:true});
+      enterContent(graphHost);
     } catch {
       if (!current()) return;
       showActivity();

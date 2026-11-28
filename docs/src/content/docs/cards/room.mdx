@@ -34,9 +34,9 @@ variables:
 
 Optional climate_entity associates one climate with a separate off-only control. Reported HVAC mode sets its hue; idle keeps the mode tint, while actual activity determines the active icon. Lighting and climate form a diagonal gradient, with either active source filling the whole surface when alone.
 
-The room background reflects its explicitly selected lights and optional climate. Normal lighting has no additional visible status row. The accessible name retains lighting status.
+The room background reflects its lights and optional climate. Normal lighting has no additional visible status row. The accessible name retains lighting status.
 
-The light-off control affects only the listed lights. It does not use automatic area discovery.
+Choose **Follow room page** to use the lights placed on that dashboard page for the lighting state and lights-off button. Save a Marao Light, HA Light or light Tile on the page to include it immediately. Clear the page selection to use your manual lights again.
 
 ## Settings
 
@@ -59,6 +59,7 @@ The table lists the shared catalog fields and this card’s structured options. 
 | `variables.active_color` | Active color | color | Not set | Active color for this card. |
 | `variables.light_entities` | Room lights | json | Not set | Room lights for this card. Searchable suggestions are available. |
 | `variables.climate_entity` | Room climate | entity | Not set | Room climate for this card. Searchable suggestions are available. |
+| `light_source_pages` | Follow room pages | json | Not set | One named view path in a list, for example ["living-room"]. |
 | `page` | Destination page | text | Not set | Path of an existing view in this dashboard. Searchable suggestions are available. |
 
 ## Behavior examples

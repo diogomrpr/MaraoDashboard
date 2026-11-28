@@ -45,7 +45,8 @@ const { MaraoCard } = await import(cardsModule);
 const connectionModule = new URL('../../custom_components/marao_dashboard/frontend/MaraoConnection.js', import.meta.url).href;
 const historyData = new URL('../../frontend_src/history-data.js', import.meta.url).href;
 const classes = source.slice(source.indexOf("function escapeHtml("), source.indexOf('if (!customElements.get("marao-energy-period-card"))'));
-const { MaraoStateTimelineCard, MaraoEnergyPeriodCard } = await import(`data:text/javascript;base64,${Buffer.from(`import { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport { nativeEditing, bindNativeEditing, historySamples, loadHistoryChart, energyFormatting, energyValue, energyHistoryValue, energyLabel, formatEnergyNumber, binaryState, cardProblem, problemStyle, problemLabel, showCardDetails, createHistoryPlaceholder, layoutState, focusRestorer, controlGridStyles, updateCardSurface, formatLocale } from "${cardsModule}";\nconst localize = (key) => key;\n${classes}\nexport { MaraoStateTimelineCard, MaraoEnergyPeriodCard };`).toString("base64")}`);
+const historyLayoutUrl = new URL('../../custom_components/marao_dashboard/frontend/MaraoHistoryLayout.js', import.meta.url).href;
+const { MaraoStateTimelineCard, MaraoEnergyPeriodCard } = await import(`data:text/javascript;base64,${Buffer.from(`import { bindHistoryScrub } from "${historyLayoutUrl}";\nimport { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport { nativeEditing, bindNativeEditing, historySamples, loadHistoryChart, energyFormatting, energyValue, energyHistoryValue, energyLabel, formatEnergyNumber, binaryState, cardProblem, problemStyle, problemLabel, showCardDetails, createHistoryPlaceholder, layoutState, focusRestorer, controlGridStyles, updateCardSurface, formatLocale } from "${cardsModule}";\nconst localize = (key) => key;\n${classes}\nexport { MaraoStateTimelineCard, MaraoEnergyPeriodCard };`).toString("base64")}`);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const waitFor = async condition => {
   const deadline = Date.now() + 3000;
@@ -148,6 +149,29 @@ function create(Card, popup = true) {
   card.setConfig({ entity: "sensor.history", popup, popup_hash: "#history" });
   return card;
 }
+
+test('state timeline keeps native vertical intent and restores committed inspection on cancellation', () => {
+  const card = new MaraoStateTimelineCard(), plot = new EventTarget(), cursor = {style:{}}, tooltip = {style:{}};
+  card._range = {start:0,end:1000};
+  card._segments = () => [{from:0,to:500,state:'off'},{from:500,to:1000,state:'on'}];
+  card._formatTime = String; card._stateLabel = String;
+  plot.classList = { add(){}, remove(){} };
+  plot.getBoundingClientRect = () => ({left:0,width:100});
+  plot.querySelector = name => name === '.cursor' ? cursor : tooltip;
+  card.shadowRoot.querySelector = () => plot;
+  card._bindTracking();
+  const pointer = (type, x, y = 30) => plot.dispatchEvent(Object.assign(new Event(type), {
+    button:0, pointerId:1, isPrimary:true, clientX:x, clientY:y,
+  }));
+  pointer('pointerdown',10); pointer('pointermove',11,52); pointer('pointerup',11,52); pointer('click',11,52);
+  assert.equal(card._selectedTime,undefined);
+  pointer('pointerdown',10); pointer('pointermove',50); assert.equal(card._selectedTime,undefined);
+  assert.match(tooltip.innerHTML,/500<br><strong>on/);
+  pointer('pointerup',50); pointer('click',50); assert.equal(card._selectedTime,500);
+  pointer('pointerdown',60); pointer('pointermove',30); assert.match(tooltip.innerHTML,/300<br><strong>off/);
+  pointer('pointercancel',30); assert.equal(cursor.style.left,'50px'); assert.equal(card._selectedTime,500);
+  card._trackingEvents.abort();
+});
 
 test('timeline spaces time labels even when history is empty', () => {
   const card = create(MaraoStateTimelineCard, false);

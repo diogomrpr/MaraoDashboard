@@ -43,7 +43,8 @@ export function createSimulation({states={},config={},scenario={},language='en',
   if(registry[activeProgram])registry[activeProgram].translation_key='active_program';
   if(registry[dishwasherPower])registry[dishwasherPower].translation_key='power';
   const emit=()=>{if(disposed)return;hass={...hass,states:flags.loading?undefined:{...store}};onChange(hass);for(const cb of subscriptions)cb({event_type:'state_changed',data:{}});};
-  const write=(id,value,attributes={})=>{if(!entityPattern.test(id))throw unsupported('invalid entity');const prior=store[id]||{entity_id:id,attributes:{friendly_name:id.split('.')[1].replaceAll('_',' ')},last_changed:now()};store[id]={...prior,state:String(value),attributes:{...prior.attributes,...attributes},last_updated:now(),...(prior.state!==String(value)?{last_changed:now()}:{}),context:{id:'documentation',parent_id:null,user_id:'demo-user'}};};
+  let lightRequest = 0;
+  const write=(id,value,attributes={},contextId='documentation')=>{if(!entityPattern.test(id))throw unsupported('invalid entity');const prior=store[id]||{entity_id:id,attributes:{friendly_name:id.split('.')[1].replaceAll('_',' ')},last_changed:now()};store[id]={...prior,state:String(value),attributes:{...prior.attributes,...attributes},last_updated:now(),...(prior.state!==String(value)?{last_changed:now()}:{}),context:{id:contextId,parent_id:null,user_id:'demo-user'}};};
   const dataGuard=async(operation)=>{if(flags.loading)return new Promise(()=>{});if(flags.failure)throw new Error('Simulated request failed. Choose another scenario to retry.');if(flags.disconnected)throw new Error('Disconnected');};
   const connection={connected:!flags.disconnected,subscribeEvents:async(callback)=>{subscriptions.add(callback);return()=>subscriptions.delete(callback);},subscribeMessage:async(callback,message)=>{if(message.type==='weather/subscribe_forecast'){queueMicrotask(()=>callback({forecast:forecast(message.forecast_type)}));return()=>{};}throw unsupported(message.type);}};
   const forecast=(type='daily')=>Array.from({length:type==='hourly'?24:7},(_,i)=>({datetime:new Date(Date.now()+i*(type==='hourly'?3600000:86400000)).toISOString(),condition:['sunny','partlycloudy','cloudy','rainy'][i%4],temperature:20+i%4,...(type==='hourly'?{}:{templow:12+i%3}),precipitation:i%3,precipitation_probability:(i%4)*20,wind_speed:8+i}));
@@ -77,6 +78,8 @@ export function createSimulation({states={},config={},scenario={},language='en',
       emit();return {};
     }
     const ids=targets(data);if(!ids.length)throw unsupported('choose a demo entity');
+    const lightContext = ids.every(id => id.startsWith('light.')) && ['light','homeassistant'].includes(domain)
+      ? {id:`demo-light-${++lightRequest}`, parent_id:null, user_id:'demo-user'} : null;
     for(const id of ids){
       const state=store[id];if(!state)throw new Error(`No fictional state for ${id}. Choose a demo entity.`);if(['unknown','unavailable'].includes(state.state))throw new Error('Entity is unavailable');
       const attrs=state.attributes||{};let value=state.state,next={};
@@ -129,9 +132,9 @@ export function createSimulation({states={},config={},scenario={},language='en',
       if(domain==='vacuum'){value=({start:'cleaning',pause:'paused',stop:'idle',return_to_base:'docked',send_command:'cleaning'})[service]||value;if(service==='set_fan_speed')next.fan_speed=data.fan_speed;}
       if(domain==='timer')value=service==='start'?'active':'idle';
       if(domain==='scene'||domain==='button')value=now();
-      delete next.entity_id;write(id,value,next);
+      delete next.entity_id;write(id,value,next,lightContext?.id);
     }
-    emit();return {};
+    emit();return lightContext ? {context:lightContext} : {};
   }
 
   function mediaBrowse(id){
@@ -170,7 +173,8 @@ export function createSimulation({states={},config={},scenario={},language='en',
         const rows=[];let sum=20;
         for(let time=start;!flags.empty&&time<end;){
           const next=Math.min(end,message.period==='day'?+periodRange(time,0,'day',hass.config.time_zone).end:time+3600000);
-          const change=message.period==='day'?6.8:.4;
+          const hourly = flags.hourlyEnergy;
+          const change=message.period==='day'?6.8:hourly?.[rows.length % 24] ?? .4;
           sum+=change;
           rows.push({start:time,end:next,change,mean:100+rows.length*5,min:80,max:300,sum,state:sum});
           time=next;

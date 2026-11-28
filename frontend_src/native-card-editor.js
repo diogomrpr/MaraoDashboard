@@ -11,6 +11,7 @@ import {editorLabel, PT_LABELS, MOVE_PT_LABELS} from './editor-labels.js';
 import {clone, canonicalTemplate, cardForEntity, cameraTitleFields, formData, patchForm, sameFormValue, entityMeta, flattenEntities, mergeEntityValues, newEntityGroupId, entityGroupMemberCompatible, validateConfig} from './editor-model.js';
 import {openFloorPlanEditor} from './floor-plan-editor.js';
 import {templateForNativeType} from './card-composition.js';
+import { lightSourceError } from './room-page-lights.js';
 import {planPopupEdit} from './popup-management.js';
 import {managedChildContext,detachManagedPopupCard,popupPresentationVariable,popupOwners} from '../custom_components/marao_dashboard/frontend/MaraoPopupManaged.js';
 
@@ -196,8 +197,9 @@ export class MaraoCardEditor extends Base {
   }
   _validateDescriptor(descriptor) {
     // The shared validator checks card semantics; native outer layout stays outside this source view.
-    const error=popupViewError(descriptor);if(error)return [error];
+    const error=lightSourceError(descriptor) || popupViewError(descriptor);if(error)return [error];
     const card=clone(descriptor);delete card.type;if(card.template!=='md_entity_group_card')delete card.id;
+    if(card.template==='md_entity_group_card' && card.light_source_pages && !own(card,'entities'))card.entities=[];
     if(card.template==='md_room_card'&&!card.page&&!card.tap_action)card.tap_action={action:'none'};
     const target=card.page;
     const pages=[{name:'Card',path:'home',entities:[card]}];
@@ -226,7 +228,7 @@ export class MaraoCardEditor extends Base {
     }
     const original=clone(this._config),data=nativeCardFormData(original,card);let previousData=clone(data);
     const descriptor=nativeConfigToDescriptor(original),host=this.shadowRoot.querySelector('[data-fields]');
-    host.innerHTML='<div data-basic></div><div data-lists></div><div data-scenes></div><div data-special></div><details data-advanced><summary></summary><div data-advanced-form></div></details>';
+    host.innerHTML='<div data-basic></div><div data-light-pages></div><div data-lists></div><div data-scenes></div><div data-special></div><details data-advanced><summary></summary><div data-advanced-form></div></details>';
     let collection=clone(original.entities || []),collectionEdited=false;
     const commit=()=>{
       try {
@@ -239,7 +241,7 @@ export class MaraoCardEditor extends Base {
       }catch(error){this._setStatus(this._error(error));}
     };
     this._mediaEdited=false;
-    const fields=this._expandedFields(card.variables || []),specialKinds=['energy_sub_entities','power_devices','sensor_thresholds'];
+    const fields=this._expandedFields(card.variables || []).filter(field => !(original.light_source_pages && field.key === 'light_entities')),specialKinds=['energy_sub_entities','power_devices','sensor_thresholds'];
     const basic=fields.filter(field=>!field.advanced&&!specialKinds.includes(field.kind)&&!(card.id==='md_climate_card'&&field.key==='show_mode_buttons'&&data.var__enable_popup!==false));
     const advanced=fields.filter(field=>field.advanced&&!specialKinds.includes(field.kind));
     const schema=[];
@@ -282,6 +284,9 @@ export class MaraoCardEditor extends Base {
     };
     renderLists();renderScenes();
     const special=host.querySelector('[data-special]');
+    if (original.type === 'custom:marao-room-card' || (original.type === 'custom:marao-entity-group-card' && descriptor.entity_type === 'light')) {
+      this._renderLightPages(host.querySelector('[data-light-pages]'), descriptor);
+    }
     if(card.entity_group)this._renderGroup(special,descriptor);
     if(card.schedules)this._renderSchedules(special,original);
     if(card.id==='md_plex_library_card') {
@@ -310,6 +315,7 @@ export class MaraoCardEditor extends Base {
   }
   _renderPopupSelector() {
     const host=this.shadowRoot?.querySelector('[data-popup-layout]');if(!host)return;
+    if(this._config.light_source_pages && this._config.type==='custom:marao-entity-group-card')return;
     const descriptor=nativeConfigToDescriptor(this._config);if(this._config.type!=='custom:marao-popup-card'&&!popupRole(descriptor)&&!own(this._config,'popup_content'))return;
     renderPopupContent(this,host);return;
     if(this._config.popup_content?.mode==='custom')return;
@@ -394,11 +400,41 @@ export class MaraoCardEditor extends Base {
       if(this._documentEpoch===epoch&&this._lifecycle===lifecycle&&!signal?.aborted)form.schema=schema();
     }catch(error){if(this._documentEpoch===epoch&&this._lifecycle===lifecycle&&!signal?.aborted)this._setStatus(this._error(error));}
   }
+  _renderLightPages(host, card) {
+    const room = card.template === 'md_room_card';
+    const selected = card.light_source_pages || [];
+    const views = nativeDashboardConfig(this.lovelace)?.views || [];
+    const options = views.filter(view => view.path && !view.strategy && !view.marao_popup)
+      .map(view => ({value:view.path, label:view.title ? view.title + ' (' + view.path + ')' : view.path}));
+    for (const path of selected) if (!options.some(option => option.value === path)) options.push({value:path,label:path});
+    const field = this._schema('pages', room ? 'Follow room page' : 'Follow selected room pages',
+      {select:{mode:'dropdown', multiple:!room, options}});
+    field.helper = this._l(room ? 'Clear to use the manual lights.' : 'Selecting pages uses automatic popup details. Clear to restore your saved members and popup.');
+    this._mountForm(host, {pages:room ? selected[0] : selected}, [field], value => {
+      const pages = room ? [value.pages].filter(Boolean) : value.pages || [];
+      if (sameFormValue(pages, selected)) return;
+      const next = {...this._config};
+      if (pages.length) next.light_source_pages = pages;
+      else {
+        delete next.light_source_pages;
+        if (!room && !own(next,'entities')) next.entities = [];
+      }
+      this._commitDescriptor(next);
+      this._render();
+    });
+  }
   _renderGroup(host,original) {
+    if (original.light_source_pages && original.type === 'custom:marao-entity-group-card') {
+      const options = [{value:'all',label:this._l('All entities')},{value:'active',label:this._l('Active only')}];
+      this._mountForm(host, {popup_filter:original.popup_filter || 'active'},
+        [this._schema('popup_filter','Popup filter',{select:{mode:'dropdown',options}},true)],
+        value => this._commitDescriptor({...this._config,popup_filter:value.popup_filter}));
+      return;
+    }
     const managed=this._managedSource();
     if(original.popup_content?.mode!=='custom'&&original.popup_view&&!managed) {
       const hint=document.createElement('p');hint.textContent=this._l('Edit cards and sections in the linked Home Assistant view.');host.append(hint);
-      this._mountForm(host,{entity_type:original.entity_type || 'light'},[this._schema('entity_type','Entity type',{select:{options:[['light','Light'],['cover','Cover'],['climate','Climate'],['battery','Battery']].map(([value,name])=>({value,label:this._l(name)}))}})],value=>{const next={...this._config,entity_type:value.entity_type},errors=this._validateDescriptor(nativeConfigToDescriptor(next));this._setStatus(errors.map(error=>this._l(error)).join('\n'));if(!errors.length)this._commitDescriptor(next);});
+      this._mountForm(host,{entity_type:original.entity_type || 'light'},[this._schema('entity_type','Entity type',{select:{options:[['light','Light'],['cover','Cover'],['climate','Climate'],['battery','Battery']].map(([value,name])=>({value,label:this._l(name)}))}})],value=>{const next={...this._config,entity_type:value.entity_type},errors=this._validateDescriptor(nativeConfigToDescriptor(next));this._setStatus(errors.map(error=>this._l(error)).join('\n'));if(!errors.length){this._commitDescriptor(next);this._render();}});
       return;
     }
     let members=clone(original.entities || []),filterEdited=own(original,'popup_filter'),sections=clone(original.summary_sections || []),sectionsEdited=false;
@@ -490,7 +526,9 @@ export class MaraoCardEditor extends Base {
         if(retained&&own(retained,'popup_filter'))value.popup_filter=retained.popup_filter;
       }
       if(value.entity_type!==group.entity_type&&!filterEdited&&!own(selections.get(value.entity_type),'popup_filter'))value.popup_filter=value.entity_type==='light'?'active':'all';
+      const typeChanged = value.entity_type !== group.entity_type;
       Object.assign(group,value);host.querySelector('[data-group] ha-form').data={...group};expandedMember=undefined;picker();render();renderSections();submit();
+      if (typeChanged && this._config.entity_type === group.entity_type) this._render();
     });
     const renderSections=()=>{
       const box=host.querySelector('[data-sections]');box.replaceChildren();

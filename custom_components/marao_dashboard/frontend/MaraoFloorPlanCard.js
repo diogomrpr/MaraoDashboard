@@ -1,8 +1,8 @@
 const query = new URL(import.meta.url).search;
-const [{floorPlanErrors, imageBounds, floorPosition}, {floorText}, {lightColorAppearance}, actions, {navigate}, {bindPressFeedback,pressStyles}] = await Promise.all([
+const [{floorPlanErrors, imageBounds, floorPosition}, {floorText}, {lightColorAppearance,prepareLightTint,clearLightTint,lightRingStyles,lightRingMarkup,observeLightToggle,clearLightToggle}, actions, {navigate}, {bindPressFeedback,pressStyles}] = await Promise.all([
   import(new URL(`./MaraoFloorPlan.js${query}`,import.meta.url)),
   import(new URL(`./MaraoFloorPlanText.js${query}`,import.meta.url)),
-  import(new URL(`./MaraoLightCapabilities.js${query}`,import.meta.url)),
+  import(new URL(`./MaraoCardRendering.js${query}`,import.meta.url)),
   import(new URL(`./MaraoCards.js${query}`,import.meta.url)),
   import(new URL(`./MaraoNavigation.js${query}`,import.meta.url)),
   import(new URL(`./MaraoPressFeedback.js${query}`,import.meta.url))
@@ -11,9 +11,9 @@ export function floorLightState(light, hass) {
   const state = hass?.states?.[light.entity_id];
   const available = hass?.connected !== false && hass?.connection?.connected !== false && ['on','off'].includes(state?.state);
   const ready = available && actions.serviceConnectionReady(hass);
-  const color = available ? lightColorAppearance(state)?.background : null;
+  const appearance = available ? lightColorAppearance(state) : null;
   const brightness = state?.attributes?.brightness;
-  return {ready, on:available && state.state==='on', label:!available?'Unavailable':state.state==='on'?'On':'Off', color,
+  return {ready, on:available && state.state==='on', label:!available?'Unavailable':state.state==='on'?'On':'Off', color:appearance?.background, ink:appearance?.text,
     intensity:typeof brightness==='number' && Number.isFinite(brightness) && brightness>=0 && brightness<=255 ? .25+.75*brightness/255 : 1};
 }
 export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
@@ -37,11 +37,13 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
     this._viewport=()=>this._layout(); window.addEventListener('resize',this._viewport);
     window.visualViewport?.addEventListener('resize',this._viewport); this._layout();
   }
-  disconnectedCallback() { this._stopConnection?.(); this._stopNativeEditing?.();this._stopNativeEditing=null;this._press?.destroy();this._press=null;this._actionLive=false; this._resize?.disconnect(); window.removeEventListener('resize',this._viewport); window.visualViewport?.removeEventListener('resize',this._viewport); }
+  disconnectedCallback() { this._stopConnection?.(); this._buttons?.forEach(button => { clearLightToggle(button); clearLightTint(button); });this._stopNativeEditing?.();this._stopNativeEditing=null;this._press?.destroy();this._press=null;this._actionLive=false; this._resize?.disconnect(); window.removeEventListener('resize',this._viewport); window.visualViewport?.removeEventListener('resize',this._viewport); }
   _t(label) { return floorText(this._hass,label); }
   _mount() {
+    this._buttons?.forEach(button => { clearLightToggle(button); clearLightTint(button); });
     this._press?.destroy();this._press=null;
-    this.shadowRoot.innerHTML=`<style>${pressStyles}
+    this.shadowRoot.innerHTML=`<style>${pressStyles}${lightRingStyles}
+      .floor-bulb{position:relative;display:grid;place-items:center;width:24px;height:24px}
       :host{display:block;min-width:0;color:var(--primary-text-color);font-family:var(--primary-font-family,inherit)}
       *{box-sizing:border-box}[hidden]{display:none!important}
       ha-card{display:flex;flex-direction:column;min-width:0;padding:12px;border-radius:var(--ha-card-border-radius,24px);background:var(--ha-card-background,var(--card-background-color));overflow:hidden}
@@ -53,8 +55,9 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
       img,svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}svg{overflow:hidden}
       polyline{fill:none;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
       .marker{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:100px;transform:translate(-50%,-50%);border:2px dashed var(--divider-color);gap:2px;background:var(--ha-card-background,var(--card-background-color));box-shadow:0 2px 8px #0003;overflow-wrap:anywhere}
-      .marker[aria-pressed=true]{background:var(--color-yellow,var(--primary-color));color:var(--primary-text-color);border-style:solid;border-width:3px}
-      .marker:disabled{background:var(--secondary-background-color);border-style:dashed}ha-icon{width:24px;height:24px;flex-shrink:0}
+      .marker[aria-pressed=true]{background:var(--floor-light-color,var(--color-yellow,var(--primary-color)));color:var(--floor-light-ink,var(--color-black,#17282e));border-style:solid;border-width:3px}
+      @media(prefers-reduced-motion:no-preference){polyline[data-blend]{transition-property:stroke,opacity;transition-duration:var(--marao-motion-light,200ms);transition-timing-function:var(--marao-motion-ease,cubic-bezier(0.23,1,0.32,1))}}
+      .marker:disabled{background:var(--secondary-background-color);color:var(--disabled-text-color);border-style:dashed}ha-icon{width:24px;height:24px;flex-shrink:0}
       .marker span{font-size:var(--font-size-caption,.875rem);line-height:1.15}.feedback{overflow-wrap:anywhere;font-size:var(--font-size-secondary,1rem)}
     </style><ha-card><header><h2></h2><button type="button" data-lights></button></header><div class="feedback" role="status"></div><button type="button" data-retry hidden></button><div class="canvas"><img alt=""><svg aria-hidden="true"></svg><div data-markers></div></div></ha-card>`;
     this.toggleAttribute('full-page',this._config.full_page===true);
@@ -63,7 +66,8 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
     this._buttons=[];this._paths=[];this._anchors=[];
     for(const [index,light] of this._config.lights.entries()) {
       const button=document.createElement('button');button.type='button';button.className='marker';button.dataset.index=String(index);
-      const icon=document.createElement('ha-icon');icon.setAttribute('aria-hidden','true');const label=document.createElement('span');button.append(icon,label);
+      const icon=document.createElement('ha-icon');icon.setAttribute('aria-hidden','true');const label=document.createElement('span');
+      const bulb=document.createElement('div');bulb.className='floor-bulb';bulb.innerHTML=lightRingMarkup;bulb.prepend(icon);button.append(bulb,label);
       button.addEventListener('click',event=>{event.stopPropagation();this._toggle(index);});this.shadowRoot.querySelector('[data-markers]').append(button);this._buttons.push(button);
       const anchor=document.createElementNS('http://www.w3.org/2000/svg','line');anchor.setAttribute('stroke','var(--secondary-text-color)');anchor.setAttribute('stroke-width','1');this._svg.append(anchor);this._anchors.push(anchor);
       if(light.strip) { const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');line.setAttribute('stroke-width',String(light.strip.width??6));this._svg.append(line);this._paths[index]=line; }
@@ -82,7 +86,7 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
   _toggle(index) {
     const light=this._config.lights[index];
     if(this.preview || !this.isConnected || !floorLightState(light,this._hass).ready || this.closest?.('[inert]'))return;
-    actions.haptic('heavy');return actions.callServiceWithNotification(this._hass,'light','toggle',{entity_id:light.entity_id},actions.serviceOutcome(this));
+    actions.haptic('heavy');return actions.callServiceWithNotification(this._hass,'light','toggle',{entity_id:light.entity_id},actions.serviceOutcome(this),undefined,{lightToggle:{surface:this._buttons?.[index],entity:light.entity_id}});
   }
   _render() {
     if(!this._config || !this._feedback)return;
@@ -93,9 +97,17 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
     this._feedback.setAttribute('role',this._imageError||this._actionError?'alert':'status');
     for(const [i,light] of this._config.lights.entries()) {
       const state=floorLightState(light,this._hass),button=this._buttons[i];
+      const tint = state.on ? {background:state.color || 'var(--color-yellow,var(--primary-color))', text:state.ink || 'var(--color-black,#17282e)'} : {};
+      const finishTint = prepareLightTint(button, light, tint, state.ready && !this.preview);
+      const previouslyReady = !button.disabled && button.hasAttribute('aria-pressed');
+      button.style.setProperty('--floor-light-color', state.color || '');
+      button.style.setProperty('--floor-light-ink', state.ink || '');
       const name=light.name || this._hass?.states?.[light.entity_id]?.attributes?.friendly_name || light.entity_id;
       button.disabled=this.preview||!state.ready;button.setAttribute('aria-pressed',String(state.on));button.setAttribute('aria-label',`${name}: ${this._t(state.label)}`);
       button.querySelector('span').textContent=state.ready ? light.name || '' : [light.name,this._t('Unavailable')].filter(Boolean).join(' · ');button.querySelector('ha-icon').setAttribute('icon',!state.ready?'mdi:help-circle-outline':light.icon || (state.on?'mdi:lightbulb-on':'mdi:lightbulb-off-outline'));
+      finishTint?.(button);
+      observeLightToggle(button,this._hass?.states?.[light.entity_id],!button.disabled);
+      this._paths[i]?.toggleAttribute('data-blend', previouslyReady && !button.disabled);
       const path=this._paths[i];if(path){path.setAttribute('stroke',!state.ready?'var(--disabled-text-color)':state.on?state.color||'var(--color-yellow,var(--primary-color))':'var(--divider-color)');path.setAttribute('stroke-dasharray',state.ready?'none':'4 4');path.style.opacity=String(!state.ready?1:state.on?state.intensity:.5);path.style.filter=state.on?'drop-shadow(0 0 5px '+(state.color||'var(--primary-color)')+')':'none';}
     }
   }

@@ -1,0 +1,10 @@
+version = 1
+name = "Marao"
+
+[setup]
+script = ""
+
+[[actions]]
+name = "Open documentation"
+icon = "run"
+command = "BROWSER=../.codex/open-browser.js npm --prefix docs run dev -- --open --force"

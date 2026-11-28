@@ -9,7 +9,7 @@ import { formatLocale, languageCode } from '../../custom_components/marao_dashbo
 const layoutSource=fs.readFileSync(new URL('../../custom_components/marao_dashboard/frontend/MaraoHistoryLayout.js',import.meta.url),'utf8');
 const source=fs.readFileSync(new URL('../../frontend_src/history-chart.js',import.meta.url),'utf8');
 function fixture(options={}){
-  const registry=new Map(),instances=[],observers=[],visibilityObservers=[],frames=new Map();let frameId=0;
+  const registry=new Map(),instances=[],observers=[],visibilityObservers=[],frames=new Map(),animations=[];let frameId=0;
   let width=320,fail=false,attempts=0;
   class Element extends EventTarget{
     constructor(tag){super();this.tagName=tag;this.children=[];this.attributes={};this.style={};this.dataset={};this.ownerDocument=doc;this.hidden=false;}
@@ -20,14 +20,21 @@ function fixture(options={}){
     setAttribute(name,value){this.attributes[name]=value;}
     getAttribute(name){return this.attributes[name]??null;}
     removeAttribute(name){delete this.attributes[name];}
-    getBoundingClientRect(){return{width,height:250};}
+    getBoundingClientRect(){return{left:0,width,height:250};}
+    animate(keyframes, timing){const animation={keyframes,timing,cancel(){this.cancelled=true;}};animations.push(animation);return animation;}
+    setPointerCapture(id){this.captured=id;}
+    hasPointerCapture(id){return this.captured===id;}
+    releasePointerCapture(){this.captured=undefined;}
   }
-  const doc={createElement:tag=>new Element(tag)};
+  const motion=new EventTarget(), view=new EventTarget();view.matchMedia=()=>motion;
+  const doc={createElement:tag=>new Element(tag),defaultView:view};
   class FakeChart{
     static register(...modules){this.modules=modules;}
     static getChart(canvas){return registry.get(canvas);}
-    constructor(canvas,config){attempts++;this.canvas=canvas;this.data=config.data;this.options=config.options;this.scales={x:{getValueForPixel:pixel=>pixel}};this.updates=0;this.destroys=0;registry.set(canvas,this);if(fail)throw Error('Canvas rejected');instances.push(this);}
-    update(){this.updates++;}
+    constructor(canvas,config){attempts++;this.canvas=canvas;this.data=config.data;this.options=config.options;this.plugins=config.plugins;this.scales={x:{getValueForPixel:pixel=>pixel,getPixelForValue:value=>value}};this.chartArea={top:10,bottom:200};this.updates=0;this.destroys=0;registry.set(canvas,this);if(fail)throw Error('Canvas rejected');instances.push(this);this.paint();}
+    getDatasetMeta(index){return {data:this.data.datasets[index].data.map(point=>({x:point.x,y:200-point.y,base:200,width:18}))};}
+    paint(){this.plugins?.forEach(plugin=>plugin.afterDraw?.(this));}
+    update(){this.updates++;this.paint();}
     destroy(){this.destroys++;registry.delete(this.canvas);}
   }
   class Observer{constructor(callback){this.callback=callback;observers.push(this);}observe(){}disconnect(){this.disconnected=true;}}
@@ -44,7 +51,7 @@ function fixture(options={}){
   const elements=(tag,root=container)=>root.children.flatMap(element=>[...(element.tagName===tag?[element]:[]),...elements(tag,element)]);
   const findClass=name=>{const walk=root=>root.className===name?root:root.children.map(walk).find(Boolean);return walk(container);};
   const click=element=>element.dispatchEvent(new Event('click'));
-  return{renderer,container,instances,observers,visibilityObservers,registry,elements,findClass,click,samples,end,Chart:FakeChart,flushFrames(){const pending=[...frames.values()];frames.clear();pending.forEach(callback=>callback());},get attempts(){return attempts;},setWidth(value){width=value;},setFail(value){fail=value;}};
+  return{renderer,container,instances,observers,visibilityObservers,registry,elements,findClass,click,samples,end,motion,animations,Chart:FakeChart,flushFrames(){const pending=[...frames.values()];frames.clear();pending.forEach(callback=>callback());},get attempts(){return attempts;},setWidth(value){width=value;},setFail(value){fail=value;}};
 }
 
 test('background chart updates avoid ancestor geometry measurements while navigation retains scroll',()=>{
@@ -85,6 +92,62 @@ test('detail registers only required modules, uses click-only numeric axes, reta
   assert.equal(f.instances.length,1);assert.equal(f.elements('canvas')[0],canvas);assert.equal(readout.children[0].textContent,'40.12');
   assert.equal(chart.data.datasets[0].spanGaps,false);assert.equal(chart.data.datasets[0].tension,0);
   f.renderer.destroy();assert.equal(f.registry.size,0);assert.equal(chart.destroys,1);assert.equal(f.observers[0].disconnected,true);assert.equal(f.container.children.length,0);
+});
+
+test('scrubbing only previews exact samples, cancellation restores selection, and release commits once', () => {
+  const reports = [], samples = Array.from({length: 1000}, (_, time) => ({time, value: time + .1234}));
+  const f = fixture({samples, windows:false, range:{start:0, end:1000}, onSelect:time => reports.push(time)});
+  const canvas = f.elements('canvas')[0], chart = f.instances[0], readout = f.findClass('history-reading').firstChild;
+  const pointer = (type, x, y = 50, id = 1) => canvas.dispatchEvent(Object.assign(new Event(type), {
+    pointerId:id, isPrimary:id === 1, button:0, clientX:x, clientY:y,
+  }));
+  let haptics = 0;
+  f.container.addEventListener('haptic', () => haptics++);
+  const before = chart.updates, initial = readout.textContent;
+  assert.equal(Number(canvas.dataset.historyRenderedPoints) < samples.length, true);
+  pointer('pointerdown', 10); pointer('pointermove', 19);
+  assert.equal(readout.textContent, initial); assert.equal(canvas.captured, undefined);
+  pointer('pointermove', 20); pointer('pointermove', 127);
+  assert.equal(canvas.captured, 1); assert.equal(readout.textContent, '127.123400');
+  assert.deepEqual(reports, [999]); assert.equal(haptics, 0); assert.equal(chart.updates, before);
+  pointer('pointerdown', 160, 50, 2);
+  assert.equal(readout.textContent, initial); assert.equal(canvas.captured, undefined);
+  pointer('pointerup', 127); chart.options.onClick({x:127}); assert.deepEqual(reports, [999]);
+  pointer('pointerdown', 20); pointer('pointermove', 21, 63); pointer('pointerup', 21, 63);
+  chart.options.onClick({x:21}); assert.equal(readout.textContent, initial); assert.equal(haptics, 0);
+  pointer('pointerdown', 20); pointer('pointermove', 62); pointer('pointercancel', 62);
+  assert.equal(readout.textContent, initial); assert.deepEqual(reports, [999]);
+  assert.equal(f.animations.length,0,'A native scroll or cancelled scrub never cues a selection');
+  pointer('pointerdown', 20); pointer('pointermove', 127); pointer('pointerup', 128);
+  chart.options.onClick({x:128});
+  assert.equal(readout.textContent, '128.123400'); assert.deepEqual(reports, [999,128]); assert.equal(haptics, 1);
+  const mark=f.findClass('history-mark');
+  assert.equal(mark.dataset.shape,'point');assert.equal(mark.style.left,'123px');
+  assert.equal(parseFloat(mark.style.top),200-128.1234-5);assert.equal(mark.style.width,'10px');
+  assert.equal(f.animations.length,1);assert.equal(f.animations[0].timing.duration,280);
+  f.renderer.update({samples});assert.equal(f.animations.length,1,'Passive redraw preserves the mark without a second effect');
+  pointer('pointerdown', 80); pointer('pointerup', 81); chart.options.onClick({x:81});
+  assert.deepEqual(reports, [999,128,81]); assert.equal(haptics, 2);
+  assert.equal(f.animations[0].cancelled,true);assert.equal(f.animations.length,2);
+  f.motion.matches=true;f.motion.dispatchEvent(new Event('change'));assert.equal(f.animations[1].cancelled,true);
+  f.click(f.elements('button').find(button=>button.textContent==='Previous reading'));
+  assert.equal(mark.style.left,'75px');assert.equal(readout.textContent,'80.123400');assert.equal(f.animations.length,2);
+  f.renderer.destroy();
+});
+
+test('HA sample corrections during a drag refresh the preview without committing a replacement selection', () => {
+  const reports = [], samples = [10,50,90].map(time => ({time,value:time}));
+  const f = fixture({samples, windows:false, range:{start:0,end:100},onSelect:time=>reports.push(time)});
+  const canvas = f.elements('canvas')[0], readout = f.findClass('history-reading').firstChild;
+  const pointer = (type, x) => canvas.dispatchEvent(Object.assign(new Event(type), {
+    pointerId:1, isPrimary:true, button:0, clientX:x, clientY:10,
+  }));
+  pointer('pointerdown',10); pointer('pointermove',50);
+  f.renderer.update({samples:[samples[0], {time:50,value:55}, {time:80,value:80}]});
+  assert.equal(readout.textContent,'55.000000'); assert.deepEqual(reports,[90]);
+  pointer('pointerup',50);
+  assert.deepEqual(reports,[90,50]); assert.equal(readout.textContent,'55.000000');
+  f.renderer.destroy();
 });
 
 test('windows are read-only derived views, endpoint controls skip gaps and measurement summaries use all samples',()=>{
@@ -187,6 +250,28 @@ test('energy bars preserve interval gaps and zero, start at zero and expose exac
   f.click(f.elements('button').find(button=>button.attributes['aria-label']==='Next day'));
   assert.equal(readout.children[1].textContent,'2.125 kWh');
   f.renderer.destroy();assert.equal(f.registry.size,0);
+});
+
+test('energy selection follows drawn bar geometry and keeps distinct zero and missing markers',()=>{
+  const samples=[12,0,null,-3].map((value,index)=>({time:index*100,end:(index+1)*100,value}));
+  const f=fixture({bars:true,interval:'day',windows:false,range:{start:0,end:400},samples});
+  const mark=f.findClass('history-mark'),readout=f.findClass('history-total').children[1];
+  const next=f.elements('button').find(button=>button.getAttribute('aria-label')==='Next day');
+  assert.equal(mark.hidden,true);
+  f.click(next);
+  assert.equal(mark.dataset.shape,'bar');assert.equal(mark.hidden,false);
+  assert.deepEqual(mark.style,{left:'41px',top:'188px',width:'18px',height:'12px'});
+  f.click(next);
+  assert.equal(mark.dataset.shape,'zero');assert.equal(mark.style.width,'18px');assert.equal(mark.style.top,'199px');
+  assert.equal(readout.textContent,'0.000000');assert.equal(f.animations.length,2);
+  f.instances[0].options.onClick({x:250});
+  assert.equal(mark.dataset.shape,'gap');assert.deepEqual(mark.style,{left:'249px',top:'200px',width:'2px',height:'7px'});
+  assert.equal(readout.textContent,'—');assert.match(readout.getAttribute('aria-label'),/No readings/);
+  f.renderer.update({samples:samples.map(sample=>({...sample,value:null}))});
+  assert.equal(f.elements('canvas')[0].hidden,false);assert.equal(mark.hidden,false);
+  assert.equal(f.findClass('history-status').hidden,false);assert.equal(f.animations.length,3);
+  f.click(f.findClass('history-reset'));assert.equal(mark.hidden,true);assert.equal(f.animations[2].cancelled,true);
+  f.renderer.destroy();
 });
 
 test('monthly selection and reset keep the bar focus and contributor breakdown in the same period',()=>{

@@ -126,5 +126,69 @@ async function run(){
   console.log('Local Chart.js numeric selection, windows, native vertical scrolling, retained lifecycle and selected mobile layouts passed');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 }
-if(require.main===module)run().catch(error=>{console.error(error);process.exitCode=1;});
+async function checkEnergyScrub() {
+  const bundle = await require('esbuild').build({
+    entryPoints:[path.resolve(__dirname, '../frontend_src/history-chart.js')], bundle:true, format:'esm', write:false,
+  });
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    context.setDefaultTimeout(8000);
+    const page = await context.newPage();
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== 'http://127.0.0.1') return route.abort();
+      if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:html});
+      if (url.pathname === '/MaraoHistoryChart.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
+      if (/^\/Marao[A-Za-z]+\.js$/.test(url.pathname)) return route.fulfill({contentType:'text/javascript',path:path.join(frontend,path.basename(url.pathname))});
+      return route.fulfill({status:404,body:''});
+    });
+    await page.goto('http://127.0.0.1/');
+    await page.evaluate(async () => {
+      const { createHistoryChart } = await import('/MaraoHistoryChart.js');
+      const day = 86400000, start = window.end - day * 5;
+      const samples = [4, null, 0, 24, 18].map((value,index) => ({
+        time:start + index * day, end:start + (index + 1) * day, value,
+      }));
+      window.chartHaptics = 0; window.selectedTimes = [];
+      const host = document.querySelector('#detail');
+      host.addEventListener('haptic', () => chartHaptics++);
+      window.renderer = createHistoryChart(host, {...options,bars:true,interval:'day',windows:false,samples,
+        range:{start,end:window.end},summaryLabel:'46 kWh',onSelect:time=>selectedTimes.push(time)});
+      window.selectedTimes.length = 0;
+    });
+    const canvas = page.locator('canvas'), read = page.locator('.history-total strong');
+    await canvas.waitFor({state:'visible'});
+    const box = await canvas.boundingBox(), y = box.y + box.height * .5;
+    const x = fraction => box.x + box.width * fraction;
+    const session = await context.newCDPSession(page);
+    const touch = (type, px, py) => session.send('Input.dispatchTouchEvent',{
+      type,touchPoints:type === 'touchEnd' ? [] : [{id:1,x:px,y:py}],
+    });
+    for (const [motion, direction] of [['no-preference',1],['reduce',-1]]) {
+      await page.emulateMedia({reducedMotion:motion});
+      const from = direction > 0 ? .18 : .82, to = direction > 0 ? .82 : .18;
+      const before = await page.evaluate(() => [chartHaptics,selectedTimes.length]);
+      const previous = await read.textContent();
+      await touch('touchStart',x(from),y); await touch('touchMove',x(.55),y+1);
+      assert.notEqual(await read.textContent(), previous);
+      assert.deepEqual(await page.evaluate(() => [chartHaptics,selectedTimes.length]), before);
+      await touch('touchMove',x(to),y); await touch('touchEnd');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(await page.evaluate(() => [chartHaptics,selectedTimes.length]), before.map(value=>value+1));
+      const mark = page.locator('.history-mark');
+      assert.equal(await mark.isVisible(),true,'The committed interval remains visibly marked');
+      if (motion === 'reduce') assert.equal(await mark.locator('.history-cue').evaluate(node=>node.getAnimations().length),0);
+    }
+    const beforeScroll = await page.evaluate(() => [chartHaptics,selectedTimes.length]);
+    await touch('touchStart',x(.5),y);
+    for (let step=1;step<=4;step++) await touch('touchMove',x(.5),y-step*18);
+    await touch('touchEnd');
+    await page.waitForFunction(() => document.querySelector('#sheet').scrollTop > 0);
+    assert.deepEqual(await page.evaluate(() => [chartHaptics,selectedTimes.length]),beforeScroll);
+    await session.detach();
+    console.log('Energy bar touch scrub previews, commits once, preserves native scrolling and honors Reduced Motion.');
+  } finally { await browser.close(); }
+}
+if(require.main===module)(process.argv.includes('--scrub')?checkEnergyScrub():run()).catch(error=>{console.error(error);process.exitCode=1;});
 module.exports={run};

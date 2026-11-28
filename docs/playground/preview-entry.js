@@ -4,7 +4,7 @@ import icons from 'virtual:preview-icons';
 import catalog from '../../custom_components/marao_dashboard/frontend/marao-catalog.json';
 import {NATIVE_CARD_TYPES} from '../../frontend_src/card-composition.js';
 
-const channel='marao-playground';let request,simulation,card,runtimeReady,renderRevision=0;
+const channel='marao-playground';let request,simulation,card,runtimeReady,viewEvents,renderRevision=0;
 const send=(type,detail={})=>parent.postMessage({channel,type,token:request?.token,id:request?.id,...detail},'*');
 const status=document.querySelector('#status');
 function showError(message){status.textContent=message;send('error',{message});}
@@ -79,7 +79,7 @@ customElements.define('hui-view',class extends HTMLElement{
 customElements.define('hui-card',class extends HTMLElement{load(){this.child=createCardElement(this.config);this.replaceChildren(this.child);this.child.hass=this._hass;}set hass(value){this._hass=value;if(this.child)this.child.hass=value;}});
 document.addEventListener('hass-more-info',()=>showError('The More info dialog is available in Home Assistant.'));
 document.addEventListener('hass-notification',event=>showError(event.detail?.message||'Home Assistant reported an error.'));
-document.addEventListener('click',event=>{const link=event.composedPath().find(node=>node?.tagName==='A');if(link){event.preventDefault();showError('Links are available in Home Assistant.');}},true);
+document.addEventListener('click',event=>{const link=event.composedPath().find(node=>node?.tagName==='A');if(link && !(viewEvents && link.hasAttribute('data-route'))){event.preventDefault();showError('Links are available in Home Assistant.');}},true);
 const allowed=new Set([...catalog.cards.filter(card=>!card.hidden).map(card=>NATIVE_CARD_TYPES[card.id]),'custom:marao-camera-events-card','custom:marao-navbar-card']);
 
 function defaultDashboard(){return {title:'Marao example',views:['home','living-room','kitchen','away'].map(path=>({path,title:path.replaceAll('-',' '),cards:[]}))};}
@@ -87,16 +87,35 @@ async function render(message){
   if(!allowed.has(message.config?.type))throw new Error('Choose a public Marao card.');
   if(!message.states||Array.isArray(message.states)||typeof message.states!=='object')throw new Error('Invalid fictional entity states.');
   const revision=++renderRevision;
+  viewEvents?.abort();viewEvents=null;holder.style.removeProperty('min-height');
   request=message;lastHeight=0;simulation?.dispose();simulation=null;card?.remove();card=null;holder.replaceChildren();status.textContent='';globalThis.__maraoPreview.reset();
   for(const dialog of root.shadowRoot.querySelectorAll('dialog'))dialog.remove();
   const dashboard=clone(message.dashboard||message.scenario?.dashboard||defaultDashboard());
   root.lovelace={config:dashboard,rawConfig:dashboard,editMode:false,current_view:0,setEditMode(){showError('Dashboard editing is available in Home Assistant.');}};
-  simulation=createSimulation({...message,dashboard,onChange:hass=>{app.hass=hass;root.hass=hass;if(card)card.hass=hass;}});
+  simulation=createSimulation({...message,dashboard,onChange:hass=>{app.hass=hass;root.hass=hass;if(card)card.hass=hass;const view=holder.querySelector('hui-view');if(view)view.hass=hass;}});
   const [{applyTheme},{setDashboardNavigation}]=await Promise.all([import('../../custom_components/marao_dashboard/frontend/MaraoTheme.js'),import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')]);
   if(revision!==renderRevision)return;
   setDashboardNavigation(root,null);
   applyTheme(document.documentElement,simulation.hass);app.hass=simulation.hass;root.hass=simulation.hass;
   if(message.config.type==='custom:marao-navbar-card'){
+    if (message.scenario?.id === 'dashboard-motion') {
+      viewEvents = new AbortController();
+      holder.style.minHeight = '300px';
+      const mountView = () => {
+        const path = globalThis.__maraoPreview.location.pathname.split('/')[2];
+        const index = dashboard.views.findIndex(view => view.path === path);
+        if (index < 0 || holder.firstElementChild?.index === index) return;
+        root.lovelace.current_view = index;
+        const view = document.createElement('hui-view');
+        view.index = index;
+        view.lovelace = root.lovelace;
+        view.hass = simulation.hass;
+        holder.replaceChildren(view);
+        for (const controller of root.controllers) controller.hostUpdated?.();
+      };
+      for (const event of ['location-changed','popstate']) window.addEventListener(event,mountView,{signal:viewEvents.signal});
+      mountView();
+    }
     setDashboardNavigation(root,{...safePreviewData(message.config),show_cache_reset:false,show_editor_button:false});
     card=root.shadowRoot.querySelector('[data-marao-navigation-surface]');
   }else{

@@ -92,7 +92,7 @@ Before removal, confirm a stable frontend release is available with `dist/MaraoF
 1. Delete Marao's config entry in **Settings → Devices & services**.
 2. Remove its Integration package in HACS and its **Custom repositories** entry if still listed. HACS must release the old category before adding Dashboard.
 3. Remove only the recorded owned `lovelace.dashboards` entry, using its exact filename. Keep unrelated registrations/settings.
-4. Remove only recorded obsolete Marao bootstrap/resource/`extra_module_url` entries. Preserve unrelated resources and their order. Never edit HACS's private storage or relabel a registered category.
+4. For old HACS installs, the same owned module may be registered under `/local/community/` or `/hacsfiles/`. Remove only recorded obsolete Marao bootstrap/resource/`extra_module_url` entries. Preserve unrelated resources and their order. Never edit HACS's private storage or relabel a registered category.
 5. Check HA configuration and restart once. Keep source/generated/custom/history/theme files intact.
 
 A temporary gap at the old address is expected. Close old cached editors and fully refresh HA or reopen its app. Removed Python URLs are not permanent redirects.

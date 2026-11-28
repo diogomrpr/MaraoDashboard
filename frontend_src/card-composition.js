@@ -5,6 +5,7 @@ import labels from '../custom_components/marao_dashboard/frontend/marao-generato
 import { appleTVOptions, copy, defaultTemplate, domain, entries, friendly, isAccess, object, sections, slug } from '../custom_components/marao_dashboard/frontend/MaraoSource.js';
 import { validateCatalogSource } from './source-validation.js';
 import { energyUnits, nativeCardEntries } from './native-card-data.js';
+import { lightSourceError, resolveRoomPageLights } from './room-page-lights.js';
 
 // Existing renderer element names are public and retain their original contracts.
 const adapterNames = { md_energy_period_card: 'marao-energy-card', md_floor_plan_card: 'marao-floorplan-card' };
@@ -23,7 +24,10 @@ export function nativeCardDescriptor(config) {
   const descriptor = copy(config);
   delete descriptor.type;
   if (!descriptor.entity_id && descriptor.entity) descriptor.entity_id = descriptor.entity;
-  return { ...descriptor, template };
+  descriptor.template = template;
+  const error = lightSourceError(descriptor);
+  if (error) throw new Error(error);
+  return descriptor;
 }
 
 export function validateNativeCardConfig(config, entities = []) {
@@ -31,6 +35,7 @@ export function validateNativeCardConfig(config, entities = []) {
   const error=popupViewError(config);if(error)throw new Error(error);
   // These synthetic pages contain only a catalog card, with no raw YAML fragments.
   const card = { ...descriptor, id: descriptor.id || 'card' };
+  if (card.template === 'md_entity_group_card' && card.light_source_pages && !Object.hasOwn(card, 'entities')) card.entities = [];
   const pages = [{ name: 'Native card', path: 'native', entities: [card] }];
   if (card.page && card.page !== 'native') pages.push({ name: 'Destination', path: card.page, entities: [] });
   validateCatalogSource({ config_version: 2, name: 'Native card', landing_page: 'native', navigation: [], pages }, entities, validationCatalog);
@@ -38,9 +43,21 @@ export function validateNativeCardConfig(config, entities = []) {
 }
 
 /** Compose only this occurrence. Saved IDs never identify automatic live sheets. */
-export function composeNativeCard(config, { entities = [], dashboardRoot = 'marao-dashboard', language = 'en', instanceId, dashboard } = {}) {
+export function composeNativeCard(config, { entities = [], dashboardRoot = 'marao-dashboard', language = 'en', instanceId, dashboard, roomLights } = {}) {
   if (typeof instanceId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(instanceId)) throw new Error('A live card occurrence identity is required.');
   let descriptor = nativeCardDescriptor(config);
+  if (descriptor.light_source_pages) {
+    const { ids } = roomLights ?? resolveRoomPageLights(descriptor.light_source_pages, dashboard);
+    if (descriptor.template === 'md_room_card') {
+      descriptor.variables = { ...descriptor.variables, light_entities: ids };
+    } else {
+      descriptor.entities = ids;
+      delete descriptor.summary_sections;
+      delete descriptor.popup_content;
+      delete descriptor.popup_view;
+      if (descriptor.variables) delete descriptor.variables.popup_hash;
+    }
+  }
   const embedded=customPopup(descriptor);
   // A direct view owns this occurrence even when an older shared hash is retained.
   if((embedded||descriptor.popup_view)&&descriptor.variables) {

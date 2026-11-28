@@ -5,6 +5,14 @@ import { EVENT_CONFIG_PT } from '../custom_components/marao_dashboard/frontend/M
 import {PLEX_PT} from '../custom_components/marao_dashboard/frontend/MaraoPlexModel.js';
 export const PT_LABELS = {
   ...cameraOptionLabels,
+  "Follow room page": "Seguir página da divisão",
+  "Follow selected room pages": "Seguir páginas das divisões selecionadas",
+  "Clear to use the manual lights.": "Limpe a seleção para usar a lista manual de luzes.",
+  "Selecting pages uses automatic popup details. Clear to restore your saved members and popup.": "Ao selecionar páginas, o grupo usa detalhes automáticos. Limpe a seleção para recuperar os membros e o popup guardados.",
+  "Check the selected room page": "Verifique a página da divisão selecionada",
+  "Choose one room page.": "Escolha uma página de divisão.",
+  "Choose distinct room pages.": "Escolha páginas de divisões distintas.",
+  "Only Room cards and light groups can follow room pages.": "Apenas os cartões de divisão e os grupos de luzes podem seguir páginas de divisões.",
   "Event provider": "Fornecedor de eventos",
   "Frigate camera name": "Nome da câmara no Frigate",
   "Frigate instance ID": "ID da instância do Frigate",

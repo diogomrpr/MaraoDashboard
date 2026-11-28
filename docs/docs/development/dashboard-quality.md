@@ -321,6 +321,24 @@ enabled target, cancel on scrolling or lifecycle/availability loss, and retain
 specialized hold/slide owners. Reduced Motion keeps the stationary highlight and
 removes content movement, including when the preference changes during a press.
 
+The floating navbar glides its circle to the selected route or More in 320 ms.
+A second selection redirects the circle from its drawn position, even when the
+incoming page refreshes labels or icons. A change in the number of visible
+destinations places it directly on the new slot. When Home Assistant mounts the
+matching page, it enters over 340 ms from 24 CSS pixels in the direction of
+travel. Back reverses the direction. Ambiguous route order uses a fade.
+Menus reveal from their trigger. Opening a filter or entering and leaving a detail
+moves its content once and preserves the opener and scroll position. Reduced Motion
+shows the final route, panel and light tint immediately.
+
+Light cards and fixed floor-plan markers blend reported colors for about 200ms
+when foreground contrast permits. After an individual toggle, the initiating bulb
+shows a ring that expands 5px and fades over 320ms if the service response and
+the changed on/off report share a Home Assistant context ID. Duplicate controls
+retain their reported state and tint. Reduced Motion suppresses the ring.
+Dragging brightness, temperature or color updates the thumb immediately.
+Availability problems appear immediately.
+
 ## Semantics and touch
 
 - Use native `button`, `input`, links, and dialog semantics where practical.
@@ -798,6 +816,17 @@ preserves peaks. Only measurement series show the labeled sample average.
 Calendar energy ranges follow the HA timezone, including daylight-saving days.
 Parent sheets retain mounted content, scroll and focus through history drill-in;
 Close, browser navigation and removal release chart resources and inert state.
+
+Tap a detail plot or drag predominantly horizontally by 10 CSS pixels to inspect
+the nearest recorded reading or the selected energy interval. The guide and
+readout follow the finger. A tap, completed scrub or selection arrow confirms
+one reading. Numeric and stepped power plots show a ring on the measured point.
+Energy plots outline the selected bar at its drawn width and height. Measured
+zero uses a baseline segment. A missing interval uses a time-axis tick and the
+missing-data readout. The emphasis fades over 280 ms and leaves the static
+selection visible. Reduced Motion shows that selection immediately. Cancelled
+drags restore the prior reading. Vertical scroll and pinch zoom remain native,
+including on the state timeline. Inline sparklines keep their History action.
 
 Number controls place a large scalable value and its unit on the left, with the shared Climate up/down stepper on the right. Reuse the same stepper renderer, button geometry and native number adjustment handler; retain entity min/max/step, authoritative readings and disabled unavailable controls.
 

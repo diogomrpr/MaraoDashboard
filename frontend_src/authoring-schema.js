@@ -29,6 +29,7 @@ function cardShape(entry,docs) {
     else properties[field.path]||=fieldSchema(field);
   }
   if(entry.entity_group||entry.scene_collection||entry.people)properties.entities=members;
+  if(entry.entity_group||entry.id==='md_room_card')properties.light_source_pages={type:'array',minItems:1,uniqueItems:true,...(entry.entity_group?{}:{maxItems:1}),items:{type:'string',minLength:1},description:'Named room views on this dashboard, in display order. Applies to Room cards and light groups.'};
   if(entry.entity_group)Object.assign(properties,{id:{type:'string'},entity_type:{enum:['light','cover','battery','climate']},popup_filter:{enum:['active','all']},summary_sections:{type:'array',items:{type:'object',additionalProperties:true}}});
   if(['md_media_card','md_plex_library_card'].includes(entry.id))properties.apple_tv={...properties.apple_tv,properties:{plex:{properties:{display:{enum:['inline','popup'],default:'inline'}}}}};
   if(entry.people)properties.columns={type:'integer',minimum:1,maximum:6};

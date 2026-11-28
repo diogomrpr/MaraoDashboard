@@ -26,6 +26,10 @@ keep future work in changes and archive only completed, verified work.
 
 Use `.agents/skills/marao-card-design/SKILL.md` for card appearance, behavior, configuration and new-card requests. Default to an isolated real-runtime preview. Before applying shared changes, confirm all consumers versus the requested family/subset; reuse an unchanged explicit choice. Preview completion does not authorize main runtime edits or HA deployment. Actual approved runtime implementation retains the installation requirements below.
 
+Use one documentation preview server per checkout. Select or switch proposals
+with `docs:design` on the running server, and use `--no-start` when preparing a
+proposal without changing the selected preview.
+
 ## Task routing and completion
 
 - When the user asks to apply approved documentation/card-preview changes, use

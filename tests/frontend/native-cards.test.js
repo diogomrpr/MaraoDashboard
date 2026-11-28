@@ -14,6 +14,58 @@ const hass = { language: 'en', connected: true, connection: { connected: true },
 const compose = (config, instanceId = 'one') => composeNativeCard(config, { instanceId, dashboardRoot: 'test-home' });
 const config = (template, extra = {}) => ({ type: nativeCardType(template), template, ...extra });
 
+test('one saved room-page edit updates the room and the light group using unique explicit bindings', () => {
+  const living = {path:'living', type:'sections', sections:[{cards:[]}]};
+  const office = {path:'office', cards:[]};
+  const dashboard = {views:[living, office]};
+  const room = config('md_room_card', {light_source_pages:['living'], variables:{light_entities:['light.manual']}});
+  const group = config('md_entity_group_card', {id:'home', name:'Lights', entity_type:'light', light_source_pages:['living','office'],
+    entities:[{entity_id:'light.manual', name:'Custom lamp'}], popup_filter:'active', variables:{popup_hash:'#saved-details'}});
+  const saved = structuredClone(group);
+  const lamp = {type:'custom:marao-light-card', entity_id:'light.lamp'};
+  const cards = living.sections[0].cards;
+  const render = card => composeNativeCard(card, {instanceId:'test', dashboard});
+  const check = (roomIds, groupIds) => {
+    assert.deepEqual(render(room).card.variables.light_entities, roomIds);
+    const result = render(group);
+    assert.deepEqual(result.card.variables.summary_entities, groupIds);
+    assert.deepEqual(result.popups[0].entity_group.entities, groupIds);
+    assert.equal(result.popups[0].entity_group.popup_filter, 'active');
+  };
+  cards.push({type:'tile', entity:'light.ceiling', visibility:[]},
+    {type:'vertical-stack', cards:[{type:'grid', cards:[lamp,lamp]}]},
+    {type:'button', tap_action:{target:{entity_id:'light.ignore'}}},
+    {type:'custom:marao-popup-card', cards:[{type:'light', entity:'light.popup'}]});
+  check(['light.ceiling','light.lamp'], ['light.ceiling','light.lamp']);
+  office.cards.push({type:'light',entity:'light.lamp'});
+  cards.splice(1,1);
+  check(['light.ceiling'], ['light.ceiling','light.lamp']);
+  office.cards[0].entity = 'light.desk';
+  check(['light.ceiling'], ['light.ceiling','light.desk']);
+  office.cards.length = 0;
+  check(['light.ceiling'], ['light.ceiling']);
+  office.path = 'renamed';
+  check(['light.ceiling'], []);
+  assert.deepEqual(group, saved);
+  const manual = {...group}; delete manual.light_source_pages;
+  assert.deepEqual(render(manual).card.variables.summary_entities, ['light.manual']);
+  assert.equal(render(manual).popups.length, 0);
+});
+
+test('the native wrapper refreshes following cards on view-only changes and forwards ordinary state updates', () => {
+  const dashboard = {views:[{path:'living', cards:[]}]};
+  const observed = [];
+  const wrapper = {_config:{light_source_pages:['living']}, _host:{lovelace:{rawConfig:dashboard}},
+    _bindHost(){}, _mount(context){observed.push(context.roomLights);}, _forward(){}};
+  const refresh = () => MaraoNativeCard.prototype._refresh.call(wrapper);
+  refresh();
+  dashboard.views[0].cards.push({type:'light', entity:'light.desk'});
+  refresh(); refresh();
+  dashboard.views.push({path:'living', cards:[]});
+  refresh();
+  assert.deepEqual(observed, [{ids:[]}, {ids:['light.desk']}, {ids:[],missing:'living'}]);
+});
+
 test('all catalog identities expose independent native types, defaults and shared sizing without replacing runtime types', () => {
   assert.equal(Object.keys(NATIVE_CARD_TYPES).length, 39);
   assert.equal(new Set(Object.values(NATIVE_CARD_TYPES)).size, 39);

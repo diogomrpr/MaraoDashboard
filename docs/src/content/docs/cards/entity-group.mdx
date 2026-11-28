@@ -38,6 +38,8 @@ summary_sections:
       - light.kitchen
 ```
 
+For a light group, choose **Follow selected room pages** in the native editor. Its count, actions and automatic popup use each light once across the selected pages. Clear the selection to restore your manual members and saved popup.
+
 The summary reflects the selected members, including unavailable members and the worst battery where applicable.
 
 Light, cover, and climate groups show an active count, including `0 active` when no usable members are active.
@@ -65,6 +67,7 @@ The table lists the shared catalog fields and this card’s structured options. 
 | `variables.card_color` | Card color | color | Not set | Optional card background color. |
 | `variables.active_color` | Active color | color | Not set | Active color for this card. |
 | `popup_view` | Custom popup view | text | Not set | Optional existing view path used for a Home Assistant managed popup layout. Omit for automatic details. Searchable suggestions are available. |
+| `light_source_pages` | Follow room pages | json | Not set | Ordered list of named view paths for a light group, for example ["living-room", "kitchen"]. |
 | `id` | Stable group ID | text | Not set | Unique local identifier for this group. |
 | `entity_type` | Group type | select | Not set | Supported summary family. Choices: `light`, `cover`, `climate`, `battery`. |
 | `entities` | Members | json | Not set | An ordered explicit list of compatible entity IDs or descriptors. Searchable suggestions are available. |
