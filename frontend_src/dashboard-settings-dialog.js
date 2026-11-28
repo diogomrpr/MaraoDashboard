@@ -42,6 +42,7 @@ const CSS=`
 .marao-settings .save{width:100%;background:var(--primary-color);color:var(--text-primary-color);font-weight:600}
 ${SETTINGS_ROW_CSS}
 @keyframes marao-settings-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.marao-settings{animation:none}}
 @media(max-width:380px){.marao-settings header{padding:16px 12px 8px}.marao-settings .body{padding:4px 12px 16px}.marao-settings footer{padding-inline:12px}.marao-settings .fields{padding-inline:12px}}
 `;
 

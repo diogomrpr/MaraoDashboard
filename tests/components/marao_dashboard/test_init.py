@@ -599,64 +599,45 @@ async def test_storage_mode_migrates_only_legacy_marao_resources(hass, hass_stor
 
     resources = hass.data[LOVELACE_DATA].resources
     await _persist_resource_fixture(hass, resources, hass_storage, monkeypatch)
-    redundant = []
-    for url in ["/hacsfiles/MaraoDashboard/MaraoCards.js?v=old", *MARAO_DASHBOARD_MODULES]:
-        redundant.append(await resources.async_create_item({CONF_URL: url, CONF_RESOURCE_TYPE_WS: "module"}))
-    await resources.async_create_item(
-        {
-            CONF_URL: "/hacsfiles/MaraoDashboard/vendor/button-card/button-card.js?v=7",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
-    await resources.async_create_item(
-        {
-            CONF_URL: "/hacsfiles/MaraoDashboard/MaraoFrigateEventsCard.js?v=old",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
-    await resources.async_create_item(
-        {
-            CONF_URL: "/hacsfiles/MaraoDashboard/MaraoDashboard.js?v=old",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
-    standalone = await resources.async_create_item(
-        {
-            CONF_URL: "/hacsfiles/button-card/button-card.js?hacstag=7",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
-    external_lookalike = await resources.async_create_item(
-        {
-            CONF_URL: "https://example.com/hacsfiles/MaraoDashboard/MaraoDashboard.js",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
-    local_near_miss = await resources.async_create_item(
-        {
-            CONF_URL: "/hacsfiles/MaraoDashboard/MaraoDashboard.js.backup",
-            CONF_RESOURCE_TYPE_WS: "module",
-        }
-    )
+    owned_urls = list(MARAO_DASHBOARD_MODULES)
+    for root in ("/hacsfiles/MaraoDashboard", "/local/community/MaraoDashboard"):
+        owned_urls.extend(f"{root}/{module}?v=old#cached" for module in (
+            "MaraoCards.js", "MaraoDashboard.js", "MaraoFrigateEventsCard.js",
+            "vendor/button-card/button-card.js", "vendor/my-cards/my-cards.js",
+            "vendor/kiosk-mode/kiosk-mode.js", "vendor/lovelace-card-mod/card-mod.js",
+            "vendor/mini-graph-card/mini-graph-card-bundle.js",
+            "vendor/Bubble-Card/bubble-card.js", "vendor/lovelace-navbar-card/navbar-card.js",
+        ))
+    owned_urls.append("/LOCAL/community/Marao%44ashboard//vendor/button-card/button-card.js?v=old")
+    preserved_urls = [
+        "/local/unrelated-card.js",
+        "https://fonts.googleapis.com/css?family=Montserrat",
+    ]
+    for root in ("/hacsfiles", "/local/community"):
+        preserved_urls.extend([
+            f"{root}/button-card/button-card.js?hacstag=7",
+            f"https://example.com{root}/MaraoDashboard/MaraoDashboard.js",
+            f"//example.com{root}/MaraoDashboard/vendor/button-card/button-card.js",
+            f"{root}/MaraoDashboard/MaraoDashboard.js.backup",
+            f"{root}/MaraoDashboard/vendor-custom/card.js",
+            f"{root}/MaraoDashboard-custom/vendor/card.js",
+            f"{root}/MaraoDashboard/custom.js",
+        ])
+    for url in owned_urls:
+        await resources.async_create_item({CONF_URL: url, CONF_RESOURCE_TYPE_WS: "module"})
+    preserved = [await resources.async_create_item({CONF_URL: url, CONF_RESOURCE_TYPE_WS: "module"})
+                 for url in preserved_urls]
+    source_before = source.read_bytes()
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    items = {item["id"]: item for item in resources.async_items()}
-    assert not {item["id"] for item in redundant} & items.keys()
-    assert json.loads(Path(hass.config.path(DEFAULT_DASHBOARD_CONFIG)).read_text())["pages"] == [{"name": "Home", "path": "home", "entities": []}]
-    assert standalone["id"] in items
-    assert external_lookalike["id"] in items
-    assert local_near_miss["id"] in items
-    assert not any("/MaraoDashboard/vendor/" in item[CONF_URL] for item in items.values())
-    assert not any("/MaraoDashboard/MaraoFrigateEventsCard.js" in item[CONF_URL] for item in items.values())
-    assert not any(
-        item[CONF_URL].split("?", 1)[0]
-        == "/hacsfiles/MaraoDashboard/MaraoDashboard.js"
-        for item in items.values()
-    )
+    assert resources.async_items() == preserved
+    assert json.loads(Path(resources.store.path).read_bytes())["data"]["items"] == preserved
+    assert source.read_bytes() == source_before
+    assert await async_plan_legacy_resources(hass) is None
     assert ir.async_get(hass).async_get_issue(DOMAIN, LEGACY_RESOURCES_ISSUE_ID) is None
 
 
@@ -676,7 +657,7 @@ async def test_resource_cleanup_shares_exact_file_recovery_and_source_commit(has
     await hass.async_block_till_done()
     resources = hass.data[LOVELACE_DATA].resources
     await _persist_resource_fixture(hass, resources, hass_storage, monkeypatch)
-    for url in ["/hacsfiles/MaraoDashboard/MaraoDashboard.js?v=old", "/hacsfiles/MaraoDashboard/vendor/button-card/button-card.js", "/local/unrelated-sentinel.js"]:
+    for url in ["/hacsfiles/MaraoDashboard/MaraoDashboard.js?v=old", "/hacsfiles/MaraoDashboard/vendor/button-card/button-card.js", "/local/community/MaraoDashboard/vendor/Bubble-Card/bubble-card.js", "/local/community/MaraoDashboard/MaraoDashboard.js?v=old", "/local/unrelated-sentinel.js"]:
         await resources.async_create_item({CONF_URL: url, CONF_RESOURCE_TYPE_WS: "module"})
     await resources.store.async_save({"items": resources.async_items()})
     resource_file = Path(resources.store.path)
@@ -774,7 +755,8 @@ async def test_resource_cleanup_shares_exact_file_recovery_and_source_commit(has
     assert not checkpoint.exists()
 
 
-async def test_yaml_resource_mode_reports_legacy_resources_without_mutation(hass) -> None:
+@pytest.mark.parametrize("root", ["/hacsfiles/MaraoDashboard", "/local/community/MaraoDashboard"])
+async def test_yaml_resource_mode_reports_legacy_resources_without_mutation(hass, root) -> None:
     _reset_dashboard_files(hass)
     config_path = Path(hass.config.path("configuration.yaml"))
     config_path.write_text("default_config:\n", encoding="utf-8")
@@ -794,19 +776,19 @@ async def test_yaml_resource_mode_reports_legacy_resources_without_mutation(hass
     resources = hass.data[LOVELACE_DATA].resources
     legacy = await resources.async_create_item(
         {
-            CONF_URL: "/hacsfiles/MaraoDashboard/vendor/Bubble-Card/bubble-card.js",
+            CONF_URL: f"{root}/vendor/Bubble-Card/bubble-card.js",
             CONF_RESOURCE_TYPE_WS: "module",
         }
     )
     legacy_frontend = await resources.async_create_item(
         {
-            CONF_URL: "/hacsfiles/MaraoDashboard/MaraoFrigateEventsCard.js?hacstag=old",
+            CONF_URL: f"{root}/MaraoFrigateEventsCard.js?hacstag=old",
             CONF_RESOURCE_TYPE_WS: "module",
         }
     )
     legacy_main = await resources.async_create_item(
         {
-            CONF_URL: "/hacsfiles/MaraoDashboard/MaraoDashboard.js?hacstag=old",
+            CONF_URL: f"{root}/MaraoDashboard.js?hacstag=old",
             CONF_RESOURCE_TYPE_WS: "module",
         }
     )
@@ -826,7 +808,9 @@ async def test_yaml_resource_mode_reports_legacy_resources_without_mutation(hass
     assert legacy_main["id"] in items
     assert standalone["id"] in items
     assert config_path.read_text(encoding="utf-8") == source
-    assert ir.async_get(hass).async_get_issue(DOMAIN, LEGACY_RESOURCES_ISSUE_ID) is not None
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, LEGACY_RESOURCES_ISSUE_ID)
+    assert issue is not None
+    assert issue.translation_placeholders == {"resources": ", ".join(item[CONF_URL] for item in (legacy, legacy_frontend, legacy_main))}
 
 
 async def test_generate_dashboard_service_dry_run_does_not_write(hass) -> None:
@@ -1404,7 +1388,6 @@ def test_failed_converted_render_keeps_active_source_and_baseline_exact(hass):
     archives = list((source.parent / ".history").glob("*/dashboard.json"))
     assert archives and all(path.read_bytes() == exact for path in archives)
     assert not (source.parent / "selected").exists()
-
 
 @pytest.mark.parametrize("boundary", ["theme", "configuration", "source", "frontend-preflight", "gallery-preflight", "interrupted"])
 def test_generation_theme_boundary_recovers_exact_source_output_and_owned_patches(hass, monkeypatch, boundary):

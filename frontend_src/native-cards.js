@@ -5,6 +5,7 @@ import { uid } from './schedule-model.js';
 import { composeNativeCard, nativeCardDescriptor, nativeCardType, validateNativeCardConfig } from './card-composition.js';
 import {nativeCandidates, nativeCardLabel, registerCardMetadata, refreshCardMetadata} from './native-card-metadata.js';
 import {isAccess} from '../custom_components/marao_dashboard/frontend/MaraoSource.js';
+import { resolveRoomPageLights } from './room-page-lights.js';
 
 const copy = value => structuredClone(value);
 const query = new URL(import.meta.url).search;
@@ -240,12 +241,15 @@ export class MaraoNativeCard extends HTMLElementBase {
     this._bindHost();
     const dashboardRoot = this._host?.panel?.url_path || globalThis.location?.pathname.split('/')[1] || 'marao-dashboard';
     const language = languageCode(this._hass);
-    const dashboard=nativeDashboardConfig(this._host?.lovelace);
+    const editorHost = !this._host && this._config.light_source_pages && nativeEditing(this)
+      ? globalThis.window?.MaraoNativeBootstrap?.findHost?.(dashboardRoot) : undefined;
+    const dashboard=nativeDashboardConfig((this._host || editorHost)?.lovelace);
     let viewHost=this;while(viewHost&&viewHost.localName!=='hui-view')viewHost=viewHost.parentNode||viewHost.host||viewHost.getRootNode?.()?.host;
     const currentView=dashboard?.views?.[viewHost?.index ?? this._host?.lovelace?.current_view];
     this._climateDetail=currentView?.marao_popup?.family==='md_climate_card' && currentView.marao_popup.settings.entity_id===(this._config.entity_id||this._config.entity);
+    const roomLights = resolveRoomPageLights(this._config.light_source_pages, dashboard);
     let keyEntities, source;
-    if (this._config.popup_view) {
+    if (!roomLights && this._config.popup_view) {
       // A linked view can supply members outside this card's entity list.
       entities ??= metadata(this._hass);
       keyEntities = entities;
@@ -255,16 +259,17 @@ export class MaraoNativeCard extends HTMLElementBase {
       if (Array.isArray(this._config.entities)) {
         for (const member of this._config.entities) ids.add(typeof member === 'string' ? member : member.entity_id);
       }
+      for (const id of roomLights?.ids ?? []) ids.add(id);
       keyEntities = [];
       for (const id of ids) {
         const state = this._hass?.states?.[id];
         if (state) keyEntities.push(entityMetadata(state));
       }
     }
-    const key = JSON.stringify([dashboardRoot, language, source, keyEntities]);
+    const key = JSON.stringify([dashboardRoot, language, source, roomLights, keyEntities]);
     if (this._compositionKey === key) { this._forward(); return; }
     this._compositionKey = key;
-    this._mount({ entities: entities ?? metadata(this._hass), dashboardRoot, language, dashboard });
+    this._mount({ entities: entities ?? metadata(this._hass), dashboardRoot, language, dashboard, roomLights });
   }
 
   async _mount(context) {
@@ -303,6 +308,12 @@ export class MaraoNativeCard extends HTMLElementBase {
       this._children = children;
       this._content.replaceChildren(children[0]);
       this._details.replaceChildren(...children.slice(1));
+      if (context.roomLights?.missing) {
+        const alert = document.createElement('p');
+        alert.setAttribute('role', 'alert');
+        alert.textContent = editorLabel('Check the selected room page', this._hass) + ': ' + context.roomLights.missing;
+        this._details.prepend(alert);
+      }
       this._forward();
       // A dedicated renderer can paint without using the generic card surface.
       const first = children[0];

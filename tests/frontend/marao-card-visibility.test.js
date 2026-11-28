@@ -1194,7 +1194,7 @@ test('the shared dropdown floats above clipping, scrolls to a distant choice and
   t.after(()=>{globalThis.document=doc;globalThis.window=win;});
   globalThis.document=new EventTarget();globalThis.window=Object.assign(new EventTarget(),{innerWidth:320,innerHeight:600});
   let active,shown=false;
-  const control=()=>Object.assign(new EventTarget(),{attributes:{},setAttribute(key,value){this.attributes[key]=value;},focus(){active=this;}});
+  const control=()=>Object.assign(new EventTarget(),{attributes:{},setAttribute(key,value){this.attributes[key]=value;},toggleAttribute(key,on){if(on)this.attributes[key]="";else delete this.attributes[key];},focus(){active=this;}});
   const picker=control(),trigger=control(),menu=Object.assign(control(),{style:{},offsetWidth:280,offsetHeight:360,clientHeight:360,
     showPopover(){shown=true;},hidePopover(){shown=false;},matches(){return shown;}});
   trigger.getBoundingClientRect=()=>({left:20,width:280,top:500,bottom:548});
@@ -2580,10 +2580,11 @@ test('Plex component retains browse content on HA updates, navigates within one 
   const {MaraoPlexWatchCard}=await import('../../custom_components/marao_dashboard/frontend/MaraoPlex.js');
   const beforeDocument=globalThis.document,beforeWindow=globalThis.window;
   t.after(()=>{globalThis.document=beforeDocument;globalThis.window=beforeWindow;});
-  const node=tag=>Object.assign(new EventTarget(),{tagName:tag,children:[],dataset:{},style:{},classList:{toggle(){}},attributes:new Map(),isConnected:true,
+  const node=tag=>Object.assign(new EventTarget(),{tagName:tag,children:[],dataset:{},style:{},get classList(){return {toggle(){},contains:name=>(this.className||"").split(" ").includes(name)};},attributes:new Map(),isConnected:true,
     append(...items){for(const item of items){item.parentNode=this;this.children.push(item);}},replaceChildren(...items){this.children=[];this.append(...items);},
     setAttribute(key,value){this.attributes.set(key,value);},getAttribute(key){return this.attributes.get(key);},removeAttribute(key){this.attributes.delete(key);},
     focus(){},remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(child=>child!==this);},
+    closest(selector){return selector==='[data-shelf]'&&this.dataset.shelf!==undefined ? this : this.parentNode?.closest(selector);},
     querySelectorAll(selector){return this.children.flatMap(child=>[...(selector==='button'&&child.tagName==='button'||selector==='[data-play]'&&child.dataset.play!==undefined||selector==='[data-navigation]'&&child.dataset.navigation!==undefined?[child]:[]),...child.querySelectorAll(selector)]);},
     querySelector(selector){return this.querySelectorAll(selector)[0]||null;}});
   globalThis.document=Object.assign(new EventTarget(),{createElement:node});globalThis.window=Object.assign(new EventTarget(),{innerHeight:800,innerWidth:360});

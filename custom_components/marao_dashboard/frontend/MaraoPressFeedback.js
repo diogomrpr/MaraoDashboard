@@ -1,4 +1,32 @@
 // Presentation only: action dispatch and haptics remain with each control's owner.
+export const motionEase = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const contentMotions = new WeakMap();
+
+export function stopContentMotion(element) {
+  contentMotions.get(element)?.cancel();
+}
+
+export function enterContent(element, direction = 1, distance = 8, duration = 160, easing = motionEase) {
+  if (!element?.animate) return;
+  stopContentMotion(element);
+  const preference = element.ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if (preference?.matches || element.hidden || element.isConnected === false) return;
+  const start = { opacity: 0.65 }, end = { opacity: 1 };
+  if (direction) {
+    start.translate = `${Math.sign(direction) * distance}px 0`;
+    end.translate = '0 0';
+  }
+  const animation = element.animate([start, end], { duration, easing });
+  const cancel = () => { animation.cancel(); cleanup(); };
+  const cleanup = () => {
+    preference?.removeEventListener?.('change', cancel);
+    if (contentMotions.get(element)?.animation === animation) contentMotions.delete(element);
+  };
+  contentMotions.set(element, { animation, cancel });
+  preference?.addEventListener?.('change', cancel);
+  animation.onfinish = animation.oncancel = cleanup;
+}
+
 export const pressStyles = `
 .marao-press-surface{position:relative;isolation:isolate}
 .marao-press-surface::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:5;background:var(--primary-text-color);opacity:0;transition:opacity 160ms ease-out}

@@ -80,6 +80,12 @@ test('frontend refresh scope covers recovery, native/navbar ownership and alignm
   assert.ok(!checks.some(check => /mobile-matrix|preserved-upgrade|native-reconnect|editor-assets/.test(check.id)));
 });
 
+test('legacy resource cleanup selects lifecycle preservation and recovery checks', () => {
+  const selection = selectComponents(['custom_components/marao_dashboard/legacy_migration.py']);
+  assert.deepEqual(selection.components, ['lifecycle']);
+  assert.ok(checksFor(selection).some(check => check.command.includes('tests/components/marao_dashboard/test_init.py')));
+});
+
 test('focused components retain shared consumers and exclude unrelated suites', () => {
   const weather = selectComponents(['custom_components/marao_dashboard/frontend/MaraoCards.js'], ['weather']);
   assert.deepEqual(weather.components, ['weather']);

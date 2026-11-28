@@ -1,4 +1,7 @@
 Marao Dashboard:
+  marao-motion-ease: cubic-bezier(0.23, 1, 0.32, 1)
+  marao-motion-navigation: 180ms
+  marao-motion-light: 200ms
   --control-circular-slider-color: var(--primary-color)
   masonry-view-card-margin: 15px
   ha-view-sections-row-gap: 12px

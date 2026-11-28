@@ -92,6 +92,26 @@ function nativeFormHarness(t,config,hass={language:'en',states:{}}) {
   return {editor,forms,events};
 }
 
+test('room-page pickers preserve the saved manual lights, group options and custom popup when cleared', t => {
+  const views = [{path:'living',title:'Living room'},{path:'office',title:'Office'}, {title:'Unnamed path'}];
+  const room = {type:'custom:marao-room-card',page:'living',variables:{light_entities:[]}};
+  const group = {type:'custom:marao-entity-group-card',id:'lights',name:'Lights',entity_type:'light',
+    entities:[{entity_id:'light.manual',name:'Custom label'}], popup_content:{version:1,mode:'custom',layout:{type:'sections',sections:[]}}};
+  for (const original of [room, group]) {
+    const {editor, forms, events} = nativeFormHarness(t,original);
+    editor.lovelace = {views};
+    const picker = () => forms.findLast(form => form.schema.some(field => field.name === 'pages'));
+    assert.deepEqual(picker().schema[0].selector.select.options.map(option => option.value), ['living','office']);
+    assert.deepEqual(events, []);
+    const single = original === room;
+    const paths = single ? ['living'] : ['living','office'];
+    picker().change({pages:single ? 'living' : paths});
+    assert.deepEqual(events.at(-1), {...original,light_source_pages:paths});
+    picker().change({pages:single ? undefined : []});
+    assert.deepEqual(events.at(-1), original);
+  }
+});
+
 test('weather station selectors preserve mappings, unknown data and explicit empty station mode',t=>{
   const original={type:'custom:marao-weather-card',entity_id:'sensor.station_temperature',variables:{station_entities:{temperature:'sensor.temperature',wind_direction:'sensor.direction',future_sensor:'sensor.future'},show_wind_angle:true,future:{keep:[]}},grid_options:{rows:'auto'},future:false};
   const {forms,events}=nativeFormHarness(t,original,{language:'pt',states:{}});

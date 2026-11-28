@@ -1,5 +1,6 @@
 import { languageCode, formatLocale } from './MaraoLocale.js';
 const PT = {
+  'Tap or drag sideways to inspect.': 'Toque ou arraste na horizontal para consultar.',
   'History': 'Histórico', 'Selected reading': 'Leitura selecionada', 'Previous reading': 'Leitura anterior', 'Next reading': 'Leitura seguinte',
   'Minimum': 'Mínimo', 'Maximum': 'Máximo', 'Sample average': 'Média das amostras', 'No readings in this period.': 'Sem leituras neste período.',
   'Loading history…': 'A carregar o histórico…', 'Could not draw history.': 'Não foi possível desenhar o histórico.', 'Retry': 'Tentar novamente',
@@ -15,6 +16,70 @@ const PT = {
 export function historyText(options, key) {
   const translated = options.localize?.(key);
   return translated && translated !== key ? translated : (languageCode(options.hass) === 'pt' ? PT[key] : null) || key;
+}
+
+// The browser keeps vertical scrolling and pinch zoom. Only capture an intentional scrub.
+export function bindHistoryScrub(surface, { preview, commit, cancel }, signal) {
+  let pointer, ignoreClick = false;
+  const listen = (target, type, callback, capture = false) =>
+    target?.addEventListener?.(type, callback, { signal, capture });
+  const finish = () => {
+    const current = pointer;
+    pointer = undefined;
+    if (current && surface.hasPointerCapture?.(current.id)) surface.releasePointerCapture(current.id);
+    return current;
+  };
+  const cancelGesture = () => {
+    if (!pointer) return;
+    ignoreClick = true;
+    if (finish().tracking) cancel();
+  };
+  listen(surface, 'pointerdown', event => {
+    if (event.isPrimary === false || pointer && pointer.id !== event.pointerId) {
+      cancelGesture();
+      return;
+    }
+    if (pointer || event.button !== 0) return;
+    ignoreClick = false;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, tracking: false };
+  });
+  // Chart.js forwards clicks on a later frame. Discard the compatibility click first.
+  listen(surface, 'click', event => {
+    if (!ignoreClick) return;
+    ignoreClick = false;
+    event.stopImmediatePropagation();
+  }, true);
+  listen(surface.ownerDocument, 'pointerdown', event => {
+    if (pointer && event.pointerId !== pointer.id) cancelGesture();
+  }, true);
+  listen(surface, 'pointermove', event => {
+    if (pointer?.id !== event.pointerId) return;
+    if (!pointer.tracking) {
+      const dx = Math.abs(event.clientX - pointer.x), dy = Math.abs(event.clientY - pointer.y);
+      if (Math.max(dx, dy) < 10) return;
+      if (dy >= dx) { cancelGesture(); return; }
+      pointer.tracking = true;
+      surface.setPointerCapture?.(pointer.id);
+    }
+    preview(event.clientX);
+  });
+  listen(surface, 'pointerup', event => {
+    if (pointer?.id !== event.pointerId) return;
+    if (finish().tracking) {
+      ignoreClick = true;
+      commit(event.clientX);
+    }
+  });
+  for (const type of ['pointercancel', 'lostpointercapture', 'pointerleave']) {
+    listen(surface, type, event => {
+      if (pointer?.id === event.pointerId && (type !== 'pointerleave' || !pointer.tracking)) cancelGesture();
+    });
+  }
+  listen(surface.ownerDocument, 'visibilitychange', () => { if (surface.ownerDocument.hidden) cancelGesture(); });
+  listen(surface.ownerDocument?.defaultView, 'blur', cancelGesture);
+  signal.addEventListener('abort', cancelGesture, { once: true });
+  return { cancel: cancelGesture, get tracking() { return Boolean(pointer?.tracking); },
+    consumeClick() { const ignored = ignoreClick; ignoreClick = false; return ignored; } };
 }
 
 export function readableGraphColor(host, preferred, { background, tint } = {}) {
@@ -52,6 +117,15 @@ export const historyLayoutStyles = `
 .marao-history-chart{font-family:Montserrat,var(--primary-font-family,sans-serif);color:var(--primary-text-color);min-width:0;overflow-wrap:anywhere}
 .marao-history-chart *{box-sizing:border-box}.marao-history-chart .history-plot{position:relative;min-width:0;height:clamp(200px,36vh,300px)}
 .marao-history-chart canvas{display:block;max-width:100%;touch-action:pan-y pinch-zoom}
+.marao-history-chart .history-guide{position:absolute;inset:0;pointer-events:none}
+.marao-history-chart .history-cursor{position:absolute;width:0;border-inline-start:2px solid currentColor;opacity:0}
+.marao-history-chart .history-guide[data-tracking] .history-cursor{opacity:.8}
+.marao-history-chart .history-mark{position:absolute;pointer-events:none;border-radius:3px}
+.marao-history-chart .history-mark[data-shape=point]{border-radius:50%}
+.marao-history-chart .history-mark[data-shape=zero]{background:currentColor}
+.marao-history-chart .history-mark[data-shape=gap]{border-inline-start:2px dashed currentColor;border-radius:0}
+.marao-history-chart .history-cue{position:absolute;inset:0;opacity:0;border-radius:inherit;box-shadow:0 0 0 1px var(--ha-card-background,#fff),0 0 0 3px currentColor}
+.marao-history-chart .history-hint{margin:4px 0;color:var(--secondary-text-color);font:inherit}
 .marao-history-chart .history-reading{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;padding:12px 0}
 .marao-history-chart .history-reading strong{font-size:1.4em}.marao-history-chart time{flex:1 1 18ch}
 .marao-history-chart .history-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -80,7 +154,7 @@ export const historyLayoutStyles = `
 .marao-history-chart .history-reading{display:grid;gap:4px}.marao-history-chart .history-reading>*{height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .marao-history-chart .history-total{min-height:1.4em;flex-wrap:nowrap}.marao-history-chart .history-total>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .marao-history-chart .history-unit{min-height:1.25em}
-.marao-history-chart .history-status{position:absolute;inset:0;margin:0;display:grid;place-items:center;padding:16px;text-align:center}
+.marao-history-chart .history-status{position:absolute;inset:0;margin:0;display:grid;place-items:center;padding:16px;text-align:center;pointer-events:none}
 .marao-history-chart .history-retry{position:absolute;right:8px;bottom:8px}
 .marao-history-chart .history-donut{background:var(--divider-color)}
 .marao-history-chart .history-item-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.marao-history-chart .history-item-values>*{height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -98,6 +172,10 @@ export function createHistoryLayout(container, initial = {}) {
   const value = make('strong','',reading), timestamp = make('time','',reading);
   const unit = make('div','history-unit',root);
   const plot = make('div','history-plot',root), canvas = make('canvas','',plot); canvas.setAttribute('role','img');
+  const guide = make('span','history-guide',plot), hint = make('p','history-hint',root);
+  guide.setAttribute('aria-hidden','true'); hint.hidden = true;
+  const cursor = make('span','history-cursor',guide), mark = make('span','history-mark',guide), cue = make('span','history-cue',mark);
+  mark.hidden = true;
   const windows = make('div','history-actions',root); windows.setAttribute('role','group');
   const windowButtons = [1,6,24].map(hours => { const button=make('button','',windows);button.type='button';button.textContent=`${hours}h`;return {hours,button}; });
   const actions = make('div','history-actions history-selection',root), reset = make('button','history-reset',actions), previous = make('button','',actions), navigationLabel = make('span','history-selection-label',actions), next = make('button','',actions);
@@ -109,7 +187,7 @@ export function createHistoryLayout(container, initial = {}) {
   const comparison = make('section','history-comparison',root);comparison.setAttribute('role','list');
   const breakdown = make('section','history-breakdown',root);
   container.append(root);
-  return { make, root, total, totalTitle, totalValue, reading, value, timestamp, unit, plot, canvas, windows, windowButtons, actions, reset, previous, navigationLabel, next, stats, summaries, status, coverage, retry, comparison, breakdown };
+  return { make, root, total, totalTitle, totalValue, reading, value, timestamp, unit, plot, canvas, guide, cursor, mark, cue, hint, windows, windowButtons, actions, reset, previous, navigationLabel, next, stats, summaries, status, coverage, retry, comparison, breakdown };
 }
 
 export function createHistoryPlaceholder(container, options = {}) {
@@ -181,7 +259,7 @@ export const powerToolbarStyles = `
 .power-navigation{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;gap:8px;text-align:center}
 .power-navigation strong{display:grid;align-content:center;min-height:2.5em;line-height:1.25;overflow-wrap:anywhere;font-size:var(--font-size-primary,1.125rem)}
 .power-navigation button{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--secondary-background-color);color:inherit;font:inherit;cursor:pointer}
-.power-navigation button:active{transform:scale(.94)}.power-navigation ha-icon{--mdc-icon-size:24px;pointer-events:none}
+.power-navigation ha-icon{--mdc-icon-size:24px;pointer-events:none}
 .power-toolbar :disabled{opacity:.5}.power-toolbar :focus{outline:none}.power-history-content{min-width:0}
 `;
 

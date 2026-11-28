@@ -156,12 +156,14 @@ const components = {
 };
 
 const rules = [
+  [/^frontend_src\/room-page-lights\.js$/, ['rooms', 'groups', 'native-source']],
   [/^(?:frontend_src\/(?:authoring(?:-schema|-cli)?\.js|build-authoring\.cjs)|custom_components\/marao_dashboard\/frontend\/MaraoAuthoring.*|tests\/frontend\/agent-authoring\.test\.js|docs\/docs\/development\/agent-authoring\.md)$/, ['agent-authoring']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoMediaApps\.js$/, ['labels','native-source','packaging']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoClimate\.js$/, ['climate']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoConnection\.js$/, ['connection']],
   [/^(?:custom_components\/marao_dashboard\/frontend\/MaraoPlex(?:Model)?\.js|frontend_src\/plex-editor\.js|tests\/frontend\/marao-plex\.test\.js)$/, ['plex']],
   [/^tests\/export-brand-assets\.js$/, ['documentation-brand']],
+  [/^\.codex\/(?:environments\/environment\.toml|open-browser\.js)$/, ['documentation-playground']],
   [/^(docs\/(?:playground|examples|scripts|src\/components|src\/scripts)\/|tests\/docs\/)/, ['documentation-playground']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoPopup(?:Content|Layout|View|Managed|Management|Transaction)\.js$|^frontend_src\/popup-(?:content(?:-editor)?|management|coordinator)\.js$|^tests\/frontend\/popup-(?:layout|managed|management|transactions|coordinator|card-catalog)\.test\.js$/, ['popup-layout']],
   [/^(?:custom_components\/marao_dashboard\/frontend\/MaraoActivity(?:Model)?\.js|tests\/frontend\/activity\.test\.js)$/, ['activity']],
@@ -254,9 +256,9 @@ const rules = [
   [/^custom_components\/marao_dashboard\/brand\//, ['packaging']],
   [/^custom_components\/marao_dashboard\/translations\//, ['labels', 'editor-ui']],
   [/^custom_components\/marao_dashboard\/(generator|editor)\.py$/, ['generator', 'editor-model']],
-  [/^custom_components\/marao_dashboard\/(page_migration|page_model|native_storage|legacy_migration|migration|operation|recovery).*\.py$/, ['migration']],
+  [/^custom_components\/marao_dashboard\/(page_migration|page_model|native_storage|migration|operation|recovery).*\.py$/, ['migration']],
   [/^custom_components\/marao_dashboard\/(history)\.py$/, ['saved-history']],
-  [/^custom_components\/marao_dashboard\/(__init__|config_flow|config_patch|const|frontend_assets)\.py$/, ['lifecycle']],
+  [/^custom_components\/marao_dashboard\/(__init__|config_flow|config_patch|const|legacy_migration|frontend_assets)\.py$/, ['lifecycle']],
   [/^tests\/test-frontend-upgrade-cache-local\.js$/, ['frontend-refresh', 'lifecycle']],
   [/^custom_components\/marao_dashboard\/(manifest\.json|strings\.json)|^(custom_components\/package\.json|hacs\.json|package(-lock)?\.json)$/, ['packaging']],
   [/^\.github\/workflows\//, ['verification']],

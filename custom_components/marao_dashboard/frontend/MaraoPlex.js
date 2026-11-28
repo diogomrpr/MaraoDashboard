@@ -18,7 +18,7 @@ ha-card.compact{padding:0;overflow:hidden}.compact>.toolbar{display:none}.compac
 
 export class MaraoPlexWatchCard extends Base {
   constructor(){
-    super();this.attachShadow({mode:'open'});this._cache=new Map();this._artwork=new Map();this._epoch=0;this._generation=0;this._history=[];this._shelves=new Map();
+    super();this.attachShadow({mode:'open'});this._cache=new Map();this._artwork=new Map();this._epoch=0;this._generation=0;this._history=[];this._returnPlaces=new WeakMap();this._shelves=new Map();
     this._launch=new PlexLaunch({context:()=>this._launchContext(),callService:actions.callServiceWithNotification,haptic:actions.haptic,changed:state=>{this._launchState=state;this._syncStatus();}});
   }
   setConfig(config){
@@ -70,7 +70,7 @@ export class MaraoPlexWatchCard extends Base {
   getCardSize(){return this._config?.full?6:3;}
   _t(value){return plexText(this._hass,value);}
   _reset(){
-    ++this._epoch;++this._generation;this._browser=null;this._cache=new Map();this._artwork=new Map();this._home=null;this._folder=null;this._history=[];this._shelves=new Map();this._loading=false;this._attempted=false;this._contentError='';this._launchState={};
+    ++this._epoch;++this._generation;this._browser=null;this._cache=new Map();this._artwork=new Map();this._home=null;this._folder=null;this._history=[];this._returnPlaces=new WeakMap();this._shelves=new Map();this._loading=false;this._attempted=false;this._contentError='';this._launchState={};
     if(this._body)this._draw();
   }
   _mount(){
@@ -134,14 +134,51 @@ export class MaraoPlexWatchCard extends Base {
     catch(error){if(generation!==this._generation||epoch!==this._epoch||!this.isConnected)return;const message=plexError(error);this._home={resume:[],movies:[],shows:[],recent:[],libraries:[],failures:{resume:message,movies:message,shows:message}};}
     if(generation===this._generation&&epoch===this._epoch){this._loading=false;this._draw();}
   }
-  async _navigate(folder,back=false){
+  async _navigate(folder,back=false,opener,returnTo){
+    if (opener) {
+      const scroll = this._sheetScroller();
+      this._returnPlaces.set(folder, {
+        shelf: opener.closest('[data-shelf]')?.dataset.shelf,
+        item: folder.media_content_id,
+        scroll, top: scroll?.scrollTop,
+        browse: opener.classList.contains('browse')
+      });
+    }
     const generation=++this._generation,epoch=this._epoch;
     if(!back)this._history.push(folder);
     this._loading=true;this._contentError='';this._draw();
     try{const node=await this._read(folder);if(generation!==this._generation||epoch!==this._epoch||!this.isConnected)return;
       this._folder=node;
     }catch(error){if(generation!==this._generation||epoch!==this._epoch||!this.isConnected)return;this._folder={...folder,title:folder.title||this._t('Plex library'),children:[]};this._contentError=plexError(error);}
-    if(generation===this._generation&&epoch===this._epoch){this._loading=false;this._draw();}
+    if (generation === this._generation && epoch === this._epoch) {
+      this._loading = false;
+      this._draw();
+      if (returnTo) this._showParent(returnTo);
+      else if (opener) {
+        this._toolbar.querySelector('[data-back]')?.focus({preventScroll:true});
+        press.enterContent(this._body);
+      }
+    }
+  }
+  _showParent(place) {
+    if (place.scroll?.isConnected) place.scroll.scrollTop = place.top;
+    const shelf = [...this._body.querySelectorAll('[data-shelf]')].find(rail => rail.dataset.shelf === place.shelf);
+    const target = place.browse ? this._body.querySelector('.browse') :
+      [...(shelf?.querySelectorAll('.item') || [])].find(button => button._mediaId === place.item);
+    target?.focus({preventScroll:true});
+    press.enterContent(this._body, -1);
+  }
+  _back() {
+    const folder = this._history.pop();
+    const returnTo = this._returnPlaces.get(folder) || {};
+    if (this._history.length) return this._navigate(this._history.at(-1), true, null, returnTo);
+    ++this._generation;
+    this._loading = false;
+    this._folder = null;
+    this._contentError = '';
+    if (!this._home) { this._loadHome(); return; }
+    this._draw();
+    this._showParent(returnTo);
   }
   _clearSections(){this._sectionEvents?.abort();for(const observer of this._sectionObservers||[])observer.disconnect();this._sectionObservers=[];}
   _shelfError(section,error){
@@ -174,11 +211,11 @@ export class MaraoPlexWatchCard extends Base {
     if(globalThis.ResizeObserver){const observer=new ResizeObserver(update);observer.observe(grid);this._sectionObservers.push(observer);}update();
   }
   _tile(grid,item){
-    const button=document.createElement('button');button.type='button';button.className='item';button.setAttribute('aria-label',item.title);button.dataset.play=String(!item.can_expand);button.dataset.inert=String(!item.can_play&&!item.can_expand);
+    const button=document.createElement('button');button.type='button';button.className='item';button._mediaId=item.media_content_id;button.setAttribute('aria-label',item.title);button.dataset.play=String(!item.can_expand);button.dataset.inert=String(!item.can_play&&!item.can_expand);
     if(!item.can_expand&&rivuletPlayback(this._selected?.plex)&&!rivuletLink(item,plexURI(this._selected.plex.library_root.media_content_id).host))button.dataset.inert='true';
     const poster=document.createElement('span');poster.className='poster';const icon=document.createElement('ha-icon');icon.setAttribute('icon',item.can_expand?'mdi:folder-play-outline':'mdi:play-circle-outline');icon.setAttribute('aria-hidden','true');poster.append(icon);
     const title=document.createElement('span');title.textContent=item.title;button.append(poster,title);grid.append(button);
-    button.onclick=event=>{event.stopPropagation();if(button.disabled)return;if(item.can_expand){actions.haptic('heavy');this._inSheet()?this._navigate(item):this._openBrowser(button,item);}else this._launch.start(item);};
+    button.onclick=event=>{event.stopPropagation();if(button.disabled)return;if(item.can_expand){actions.haptic('heavy');this._inSheet()?this._navigate(item,false,button):this._openBrowser(button,item);}else this._launch.start(item);};
     if(item.thumbnail)this._image(poster,item);
   }
   async _image(poster,item){
@@ -215,7 +252,7 @@ export class MaraoPlexWatchCard extends Base {
     const compact=this._config?.full===false;this._surface.classList.toggle('compact',compact);
     if(compact){this._summary();this._syncStatus();return;}
     if(this._config?.full||this._expanded){
-      if(this._history.length||this._folder)nav('Back',()=>{this._history.pop();if(this._history.length)this._navigate(this._history.at(-1),true);else{++this._generation;this._loading=false;this._folder=null;this._contentError='';if(this._home)this._draw();else this._loadHome();}});
+      if(this._history.length||this._folder)nav('Back',()=>this._back()).dataset.back='';
       else if(this._expanded)nav('Back',()=>{this._launch.cancel();this._expanded=false;this._draw();});
     }
     nav('Refresh',()=>{
@@ -247,10 +284,16 @@ export class MaraoPlexWatchCard extends Base {
     for(const button of this._body.querySelectorAll('[data-play]'))button.disabled=this.preview||button.dataset.inert==='true'||button.dataset.play==='true'&&(!available||Boolean(this._launchState?.pending));
     if(this._popup)this._popup.preview=this.preview;
   }
-  _inSheet(){for(let node=this;node;node=node.parentNode||node.host||node.getRootNode?.()?.host){if(node.classList?.contains('marao-popup-overlay'))return true;}return false;}
+  _sheetScroller(){
+    for(let node=this;node;node=node.parentNode||node.host||node.getRootNode?.()?.host) {
+      if(node.classList?.contains('marao-popup-scroll'))return node;
+    }
+    return null;
+  }
+  _inSheet(){return Boolean(this._sheetScroller());}
   _openBrowser(opener,folder){
     if(this.preview)return;
-    if(this._inSheet()){this._expanded=true;if(folder)this._navigate(folder);else this._draw();return;}
+    if(this._inSheet()){this._expanded=true;if(folder)this._navigate(folder,false,opener);else this._draw();return;}
     this._popup?._close(false);
     const popup=new actions.MaraoPopupCard();popup.nativeOwner=this;
     popup.setConfig({title:this._t('Plex library'),height:'auto',max_height:'100%',cards:[{type:'custom:marao-plex-watch-card',parent:{...this._config.parent,entity_id:this._selected.entity_id,name:this._selected.name,apple_tv:{...this._config.parent.apple_tv,plex:structuredClone(this._selected.plex)}},full:true,...(folder?{initialFolder:folder}:{})}]});

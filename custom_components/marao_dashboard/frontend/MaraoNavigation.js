@@ -4,7 +4,8 @@ const [locationModule, refreshModule, updatesModule, themeModule, pressModule, {
 const {locationError,locationLabel,locationPreferenceKey,deviceRoomPreferenceKey,readRoomPreference,forgetDeviceRoomPreference,resolveLocation} = locationModule;
 export { locationError };
 const { bindNavbarRefresh, refreshFrontend } = refreshModule;
-const {bindPressFeedback,pressStyles,pressTarget}=pressModule;
+const {bindPressFeedback,pressStyles,pressTarget,enterContent,stopContentMotion}=pressModule;
+const routeGlideEase = 'cubic-bezier(.25,.46,.45,.94)';
 const { createFrontendUpdates } = updatesModule;
 let frontendUpdates, activeServices = 0;
 export function beginFrontendInteraction() {
@@ -155,7 +156,23 @@ export class MaraoNavbarCard extends BaseElement {
     const error=locationError(config?.current_room);if(error)throw new Error(error);
     this._closeOverflow(false);
     this._closeMaintenance(false);
-    this._config = { ...config, routes }; this._render();
+    this._config = { ...config, routes };
+    if (this._isSurface) {
+      const destinations = routes.map(route => route.url || route.path);
+      if (config?.current_room?.enabled) destinations.unshift(null);
+      const routeOrder = JSON.stringify(destinations);
+      // Keep the moving pseudo-element alive when only route metadata changes.
+      // CSS then redirects its transform from the current drawn position.
+      if (this._press && this._routeOrder === routeOrder) {
+        this._refreshGesture?.cancel();
+        this._press.cancel();
+        this._updateCurrent();
+        this._scheduleLayout();
+        return;
+      }
+      this._routeOrder = routeOrder;
+    }
+    this._render();
   }
   connectedCallback() {
     if (!this._isSurface && !this.preview && ownerRoot(this)) { claimNavigation(this); return; }
@@ -163,6 +180,7 @@ export class MaraoNavbarCard extends BaseElement {
     this._observer = new ResizeObserver(this._scheduleLayout);
     for (const node of [this, this._view(), this.shadowRoot.querySelector('.bounds'), this.shadowRoot.querySelector('.nav')]) if (node) this._observer.observe(node);
     for (const event of ['location-changed', 'popstate', 'hashchange']) window.addEventListener(event, this._locationChanged);
+    document.addEventListener('visibilitychange', this._pageVisibilityChanged);
     window.addEventListener('storage', this._roomStorageChanged);
     window.addEventListener('resize', this._scheduleLayout);
     window.visualViewport?.addEventListener('resize', this._scheduleLayout);
@@ -176,6 +194,7 @@ export class MaraoNavbarCard extends BaseElement {
     applyFullscreen();
   }
   disconnectedCallback() {
+    this._clearPageMotion();
     this._locationIdentity=null;
     this._closeMaintenance(false);
     this._pagePress?.destroy();this._pagePress=null;this._press?.destroy();this._press=null;
@@ -185,6 +204,7 @@ export class MaraoNavbarCard extends BaseElement {
     this._refreshGesture?.destroy();
     this._closeOverflow(false); this._clearDismissGesture(); this._observer?.disconnect(); cancelAnimationFrame(this._frame); this._frame = null;
     for (const event of ['location-changed', 'popstate', 'hashchange']) window.removeEventListener(event, this._locationChanged);
+    document.removeEventListener('visibilitychange', this._pageVisibilityChanged);
     window.removeEventListener('storage', this._roomStorageChanged);
     window.removeEventListener('resize', this._scheduleLayout);
     window.visualViewport?.removeEventListener('resize', this._scheduleLayout);
@@ -245,12 +265,56 @@ export class MaraoNavbarCard extends BaseElement {
     if(event.key!==null&&event.key!==this._locationKey&&event.key!==this._legacyLocationKey)return;
     forgetDeviceRoomPreference(this._locationKey);this._locationPreference=null;this._locationIdentity=null;this._updateCurrent();
   };
-  _locationChanged = () => { this._closeMaintenance(false); if (this._navigationRecord) syncNavigation(this._navigationRecord); this._refreshGesture?.cancel(); this._closeOverflow(false); this._updateCurrent(); this._scheduleLayout(); };
+  _locationChanged = () => {
+    this._closeMaintenance(false);
+    if (this._navigationRecord) syncNavigation(this._navigationRecord);
+    this._refreshGesture?.cancel();
+    this._closeOverflow(false);
+    this._updateCurrent();
+    this._syncPageMotion();
+    this._scheduleLayout();
+  };
+  _pageVisibilityChanged = () => this._syncPageMotion();
+  _clearPageMotion() {
+    if (this._motionPage?.view) stopContentMotion(this._motionPage.view);
+    this._motionPage = null;
+  }
+  _syncPageMotion() {
+    const record = this._navigationRecord;
+    if (!record) return;
+    const location = window.location;
+    const [, dashboard, slug] = location.pathname.split('/');
+    if (record.released || dashboard !== record.dashboard || this.preview || record.root.lovelace?.editMode || document.hidden) {
+      this._clearPageMotion();
+      return;
+    }
+    const previous = this._motionPage;
+    if (previous?.path === location.pathname) return;
+    if (previous?.view) {
+      stopContentMotion(previous.view);
+      previous.view = null;
+    }
+    // HA can keep the previous page mounted while resolving the new location.
+    // Only the attached hui-view identifies the page that actually arrived.
+    const view = this._view()?.querySelector(':scope > hui-view');
+    const config = record.root.lovelace?.config?.views?.[view?.index];
+    if (!config) return;
+    const matchesPath = slug === String(view.index) || slug === encodeURI(String(config.path ?? view.index));
+    if (slug ? !matchesPath : view.index !== 0) return;
+    const slots = this._routes().flatMap((route, index) => !route.disabled && navbarRouteCurrent(route, location) ? [index] : []);
+    const slot = slots.length === 1 ? slots[0] : -1;
+    this._motionPage = {path:location.pathname, index:view.index, slot, view};
+    if (previous && previous.index !== view.index) {
+      const direction = previous.slot >= 0 && slot >= 0 ? Math.sign(slot - previous.slot) : 0;
+      enterContent(view, direction, 24, 340, routeGlideEase);
+    }
+  }
   _scheduleLayout = () => {
     if (this._frame != null || !this.isConnected) return;
     this._frame = requestAnimationFrame(() => { this._frame = null; if (this.isConnected) this._layout(); });
   };
   _layout() {
+    this._syncPageMotion();
     const nav = this.shadowRoot?.querySelector('.nav'), bounds = this.shadowRoot?.querySelector('.bounds');
     if (!this.isConnected || !nav || !bounds) return;
     if (!this.getClientRects().length) { applyFullscreen(); return; }
@@ -263,7 +327,7 @@ export class MaraoNavbarCard extends BaseElement {
     const gap = parseFloat(style.columnGap) || 0, padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const { slots } = navbarPartition(this._routes(), right - left, size, gap, padding);
     const geometry = [left, right, top, safe.bottom, slots].map(value => Math.round(value * 2) / 2).join(':');
-    if (this._geometry !== geometry) { this._refreshGesture?.cancel(); this._closeOverflow(false); }
+    if (this._geometry !== geometry) { this._refreshGesture?.cancel(); this._closeOverflow(false); this._syncIndicator(nav, true); }
     this._geometry = geometry; this._safeTop = top;
     setStyle(this, '--marao-navbar-left', `${(left + right) / 2}px`);
     if (this.preview) setStyle(this, '--marao-navbar-preview-left', `${(left + right) / 2 - host.left}px`);
@@ -311,14 +375,21 @@ export class MaraoNavbarCard extends BaseElement {
       :host([data-preview]) .nav{position:relative;left:var(--marao-navbar-preview-left,50%);bottom:auto;margin:12px 0}
       a,button{display:grid;place-items:center;box-sizing:border-box;flex:0 0 48px;min-width:48px;width:48px;height:48px;aspect-ratio:1 / 1;align-self:center;justify-self:center;padding:0;border:0;color:var(--icon-color,var(--primary-text-color));background:transparent;text-decoration:none;border-radius:50%;font:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}
       .active{color:var(--text-primary-color,var(--active-text-color));background:var(--primary-color)}
+      .nav[data-indicator]::before{content:"";position:absolute;pointer-events:none;top:6px;left:0;width:48px;height:48px;border-radius:50%;background:var(--primary-color);transform:translateX(var(--marao-selection-x));transition:transform 320ms ${routeGlideEase}}
+      .nav[data-indicator] button{position:relative;z-index:1}
+      .nav[data-indicator] .active{background:transparent}
       a:focus,button:focus{outline:none}[aria-disabled=true]{cursor:default}ha-icon{--mdc-icon-size:26px}
       button{appearance:none;-webkit-appearance:none}
       .surface,.surface *{-webkit-tap-highlight-color:transparent}
-      .overflow{position:fixed;z-index:1002;transform:translateX(-50%);width:68px;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none}
+      .overflow{position:fixed;z-index:1002;transform:translateX(-50%);width:68px;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;animation:marao-menu-open var(--marao-motion-navigation,180ms) var(--marao-motion-ease,cubic-bezier(.23,1,.32,1))}
+      @keyframes marao-menu-open{
+        from,to{mask-image:linear-gradient(to bottom,rgba(0,0,0,.55),#000 50%);mask-size:100% 220%}
+        from{opacity:.7;mask-position:center top}to{opacity:1;mask-position:center bottom}
+      }
       .nav,.nav *{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
       .refresh-feedback{position:fixed;z-index:1002;left:var(--marao-navbar-left,50%);bottom:calc(${bottom} + 72px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:var(--marao-navbar-width,calc(100vw - 24px));padding:12px 16px;border-radius:18px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);box-shadow:0 8px 30px rgba(0,0,0,.22);font-size:var(--font-size-primary,1.125rem);font-weight:var(--font-weight-primary,500);line-height:1.35;overflow-wrap:anywhere;pointer-events:none}
       .refresh-feedback[hidden],progress[hidden]{display:none}progress{display:block;box-sizing:border-box;appearance:none;-webkit-appearance:none;width:100%;height:10px;margin-top:8px;border:1px solid var(--primary-text-color);border-radius:8px;overflow:hidden;background:var(--ha-card-background,var(--card-background-color));accent-color:var(--primary-text-color)}progress::-webkit-progress-bar{background:var(--ha-card-background,var(--card-background-color))}progress::-webkit-progress-value{background:var(--primary-text-color)}progress::-moz-progress-bar{background:var(--primary-text-color)}
-      @media(prefers-reduced-motion:reduce){a,button{transition:none}}
+      @media(prefers-reduced-motion:reduce){a,button,.nav[data-indicator]::before{transition:none}.overflow{animation:none}}
     </style><div class="bounds" aria-hidden="true"></div><div class="touch-barrier" aria-hidden="true"></div><div class="refresh-feedback" role="status" hidden><span></span><progress max="1" hidden></progress></div><nav class="nav surface">${routes.slice(0, this._visibleCount).map((route, i) => this._link(route, i, true)).join('')}${overflow ? '<button type="button" data-overflow aria-expanded="false" aria-controls="marao-overflow"><ha-icon icon="mdi:dots-horizontal"></ha-icon></button>' : ''}</nav>`;
     const nav=this.shadowRoot.querySelector('.nav');
     this._press=bindPressFeedback(nav,{pointer:false,resolve:event=>this.preview||this._editing?null:pressTarget(nav,event)});
@@ -522,6 +593,17 @@ export class MaraoNavbarCard extends BaseElement {
       toggle.classList.toggle('active', Boolean(selected)); toggle.setAttribute('aria-label', selected ? `${label} · ${localize('navigation.current', this._hass, {name:selected.label}, `Current destination: ${selected.label}`)}` : label);
       toggle.disabled = Boolean(disabled); toggle.setAttribute('aria-expanded', String(Boolean(this._open)));
     }
+    this._syncIndicator(this.shadowRoot.querySelector('.nav'));
+  }
+  _syncIndicator(nav, geometryChanged = false) {
+    if (!nav) return;
+    const active = nav.querySelectorAll('button.active');
+    // Hash routes and the current-room shortcut can both legitimately be active.
+    const target = active.length === 1 ? active[0] : null;
+    if (target === this._indicatorTarget && !geometryChanged) return;
+    this._indicatorTarget = target;
+    if (target) setStyle(nav, '--marao-selection-x', `${target.offsetLeft}px`);
+    nav.toggleAttribute('data-indicator', Boolean(target));
   }
   _openOverflow() {
     if (this._open || this.preview || this._editing) return;

@@ -4,6 +4,7 @@ import {validateDashboardSettings} from './dashboard-settings.js';
 import {planManagedPopups,planPopupEdit,managedDescriptor} from './popup-management.js';
 import {popupOwners,popupCanonical,managedPopupError,popupDashboardCards} from '../custom_components/marao_dashboard/frontend/MaraoPopupManaged.js';
 import {resolvePopupView} from '../custom_components/marao_dashboard/frontend/MaraoPopupLayout.js';
+import {resolveRoomPageLights} from './room-page-lights.js';
 import {canonicalCard,canonicalTemplate} from '../custom_components/marao_dashboard/frontend/MaraoNames.js';
 import {normalizeEventSources} from '../custom_components/marao_dashboard/frontend/MaraoEventModel.js';
 
@@ -58,7 +59,10 @@ function inspect(document,context={}) {
       }else if(templateForNativeType(card.type))validateNativeCardConfig(card,context.entities||[]);
       else if(['custom:marao-camera-events-card','custom:marao-frigate-events-card'].includes(card.type))normalizeEventSources(card);
       else if(card.type==='custom:marao-navbar-card')validateDashboardSettings({version:1,navbar:card});
-      if(card.popup_view)resolvePopupView(document,card.popup_view);
+      if(card.light_source_pages && ['custom:marao-room-card','custom:marao-entity-group-card'].includes(card.type)){
+        const {missing}=resolveRoomPageLights(card.light_source_pages,document);
+        if(missing)diagnostics.push(fail(path+'/light_source_pages','Check the selected room page: '+missing));
+      }else if(card.popup_view)resolvePopupView(document,card.popup_view);
     }catch(error){diagnostics.push(fail(path,error.message));}
   }
   let ownership=[];

@@ -65,6 +65,9 @@ def _is_legacy_resource(url: object) -> bool:
     if parts.scheme or parts.netloc or not parts.path.startswith("/"):
         return False
     normalized = normalize_resource_url(url)
+    # HACS also serves its installed files through Home Assistant's local route.
+    if normalized.startswith("/local/community/"):
+        normalized = "/hacsfiles/" + normalized.removeprefix("/local/community/")
     return (
         normalized in _NORMALIZED_LEGACY_MODULES
         or normalized == _NORMALIZED_PREFIX

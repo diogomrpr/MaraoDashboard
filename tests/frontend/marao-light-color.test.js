@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lightColorCapabilities, lightColorAppearance } from '../../custom_components/marao_dashboard/frontend/MaraoLightCapabilities.js';
+import { lightColorCapabilities, lightColorAppearance, prepareLightTint, observeLightToggle, clearLightToggle } from '../../custom_components/marao_dashboard/frontend/MaraoCardRendering.js';
+import { MaraoCard } from '../../custom_components/marao_dashboard/frontend/MaraoCards.js';
+import { MaraoFloorPlanCard } from '../../custom_components/marao_dashboard/frontend/MaraoFloorPlanCard.js';
 import { createLightColorPicker } from '../../custom_components/marao_dashboard/frontend/MaraoLightColor.js';
 
 class Element extends EventTarget {
@@ -53,11 +55,132 @@ test('capabilities follow HA color modes and validated reported Kelvin limits', 
   assert.deepEqual(lightColorCapabilities({}), { color:false, temperature:false, brightness:false, minKelvin:null, maxKelvin:null });
 });
 
+function confirmationFixture(t) {
+  const preference = new EventTarget(), calls = [], haptics = [], entity = 'light.fixture';
+  const window = new EventTarget(); window.addEventListener('haptic', event => haptics.push(event.detail));
+  const previousWindow = globalThis.window;
+  globalThis.window = window;
+  t.after(() => { if (previousWindow) globalThis.window = previousWindow; else delete globalThis.window; });
+  function surface() {
+    const effects = [];
+    const ring = {isConnected:true, animate(frames, options) {
+      let resolve;
+      const effect = {frames,options,finished:new Promise(done => { resolve=done; }),cancel(){this.cancelled=true;resolve();}};
+      effects.push(effect);return effect;
+    }};
+    return {effects,isConnected:true,querySelector:key => key === '.light-toggle-ring' ? ring : null,
+      ownerDocument:{defaultView:{matchMedia:() => preference}}};
+  }
+  const card = surface(), marker = surface(), states = {[entity]:{state:'off',attributes:{}}};
+  const hass = {states,callService:(domain,service,data) => new Promise((resolve,reject) => calls.push({domain,service,data,resolve,reject}))};
+  const owner = {_hass:hass,_config:{template:'md_light_card',entity},shadowRoot:{querySelector:()=>card},_render(){}};
+  const floor = {_hass:hass,_config:{lights:[{entity_id:entity}]},_buttons:[marker],isConnected:true,_render(){}};
+  const report = (state, id) => {
+    const current = states[entity] = {state,attributes:{},context:{id}};
+    for (const surface of [card,marker]) observeLightToggle(surface,current,['on','off'].includes(state));
+  };
+  return {card,marker,calls,haptics,preference,report,
+    click:action => MaraoCard.prototype._performAction.call(owner,action || {action:'toggle'},entity),
+    floorClick:() => MaraoFloorPlanCard.prototype._toggle.call(floor,0)};
+}
+
+test('only the card or floor bulb that sent the toggle rings for either HA delivery order', async t => {
+  const f = confirmationFixture(t);
+  const first = f.click(); f.report('on','card-toggle');
+  assert.equal(f.card.effects.length,0);
+  f.calls[0].resolve({context:{id:'card-toggle'}}); await first;
+  f.report('on','card-toggle');
+  assert.equal(f.card.effects.length,1); assert.equal(f.card.effects[0].options.duration,320);
+  assert.equal(f.marker.effects.length,0);
+  const next = f.floorClick();
+  f.calls[1].resolve({context:{id:'floor-toggle'}}); await next;
+  assert.equal(f.marker.effects.length,0);
+  f.report('off','floor-toggle'); f.report('off','floor-toggle');
+  assert.equal(f.card.effects.length,1); assert.equal(f.marker.effects.length,1);
+  const dim = f.click({action:'call-service',service:'light.turn_on',data:{brightness_pct:55}});
+  f.calls[2].resolve({context:{id:'dimmer'}}); await dim; f.report('on','dimmer');
+  assert.deepEqual(f.haptics,['heavy','heavy','heavy']);
+  assert.deepEqual(f.calls.map(c => [c.domain,c.service,c.data.entity_id]), [
+    ['light','toggle','light.fixture'], ['light','toggle','light.fixture'], ['light','turn_on','light.fixture'],
+  ]);
+  assert.equal(f.card.effects.length,1); assert.equal(f.marker.effects.length,1);
+});
+
+test('new toggles supersede old responses; missing attribution, failure and removal leave the bulb still', async t => {
+  const f = confirmationFixture(t);
+  const old = f.click(), latest = f.click();
+  f.report('on','first'); f.calls[1].resolve({context:{id:'second'}}); await latest;
+  f.calls[0].resolve({context:{id:'first'}}); await old;
+  assert.equal(f.card.effects.length,0);
+  f.report('off','second'); assert.equal(f.card.effects.length,1);
+  f.preference.matches=true; f.preference.dispatchEvent(new Event('change'));
+  assert.equal(f.card.effects[0].cancelled,true);
+  const reduced=f.click(); f.calls[2].resolve({context:{id:'reduce'}}); await reduced; f.report('on','reduce');
+  f.preference.matches=false;
+  const unverified=f.click(); f.report('off','other'); f.calls[3].resolve({}); await unverified;
+  const failed=f.click(); f.report('on','rejected'); f.calls[4].reject(new Error('Fixture failed')); await failed;
+  const external=f.click(); f.calls[5].resolve({context:{id:'local'}}); await external;
+  f.report('off','automation'); f.report('off','local');
+  const removed=f.click(); clearLightToggle(f.card); f.report('on','removed'); f.calls[6].resolve({context:{id:'removed'}}); await removed;
+  const unavailable=f.click(); f.report('unavailable'); f.calls[7].resolve({context:{id:'unavailable'}}); await unavailable; f.report('off','unavailable');
+  assert.equal(f.card.effects.length,1); assert.equal(f.marker.effects.length,0);
+  assert.equal(f.haptics.length,8); assert.equal(f.calls.length,8);
+});
+
+test('reported light tints retarget from the drawn color and snap for contrast, reduced motion and recovery', () => {
+  const preference = new EventTarget(), effects = [];
+  const style = {getPropertyValue:() => ''};
+  const labels = [];
+  const target = {
+    isConnected:true, ownerDocument:{defaultView:{matchMedia:() => preference, getComputedStyle:node => node === target ? style : node.style}},
+    querySelectorAll:() => labels,
+    animate(frames, options) {
+      const effect = {frames, options, finished:Promise.resolve(), cancel() { this.cancelled = true; }};
+      effects.push(effect);
+      return effect;
+    },
+  };
+  function report(background, text, ready = true) {
+    const finish = prepareLightTint(target, 'light.demo', {background, text}, ready);
+    Object.assign(style, {backgroundColor:background, color:text});
+    finish?.(target);
+  }
+  const white = 'rgb(255, 255, 255)', black = 'rgb(0, 0, 0)', gold = 'rgb(226, 205, 145)';
+  report(white, 'rgb(38, 51, 56)');
+  report(gold, black);
+  report(gold, black);
+  assert.equal(effects.length, 1);
+  assert.equal(effects[0].options.duration, 200);
+  style.backgroundColor = 'rgb(246, 238, 213)';
+  report(white, black);
+  assert.equal(effects[1].frames[0].backgroundColor, 'rgb(246, 238, 213)');
+  assert.equal(effects[0].cancelled, true);
+  preference.matches = true;
+  preference.dispatchEvent(new Event('change'));
+  assert.equal(effects[1].cancelled, true);
+  report(gold, black);
+  preference.matches = false;
+  report(black, white);
+  report(white, black, false);
+  report(gold, black);
+  assert.equal(effects.length, 2);
+  report('rgb(255, 0, 0)', black);
+  const before = effects.length;
+  report('rgb(0, 140, 0)', black);
+  assert.equal(effects.length, before, 'Each endpoint is readable in black, but the midpoint is too dark');
+  report(white, black);
+  labels.push({style:{color:'rgb(100, 100, 100)', opacity:'1'}});
+  const beforeLabel = effects.length;
+  report(gold, black);
+  assert.equal(effects.length, beforeLabel, 'The secondary ink also needs to be readable throughout the blend');
+});
+
 test('wheel previews a color without sending, then sends once on release even when off', async () => {
   const { picker, wheel, calls, options, status } = setup(light({}, 'off'));
   assert.equal(calls.length, 0); assert.equal(status.textContent, 'Off');
   assert.equal(wheel.querySelector('.light-color-thumb').style.background, 'hsl(120 100% 75%)', 'HA saturation50 means a half-white blend, not muted HSL saturation50');
   fire(wheel, 'pointerdown', { clientX:236 });
+  assert.equal(wheel.getAttribute('data-adjusting'), '');
   assert.equal(wheel.getAttribute('aria-valuenow'), '0'); assert.equal(calls.length, 0);
   fire(wheel, 'pointermove', { clientX:130, clientY:236 });
   assert.equal(wheel.getAttribute('aria-valuenow'), '90'); assert.equal(calls.length, 0);
@@ -65,6 +188,7 @@ test('wheel previews a color without sending, then sends once on release even wh
   assert.equal(wheel.getAttribute('aria-valuenow'), '90', 'HA state must not replace an active drag');
   fire(wheel, 'pointerup', { clientX:130, clientY:236 }); fire(wheel, 'click'); fire(wheel, 'pointerup');
   assert.deepEqual(calls, [{ hs_color:[90,100] }]);
+  assert.equal(wheel.getAttribute('data-adjusting'), null);
   assert.equal(wheel.getAttribute('aria-valuenow'), '220', 'After release the selector follows HA, not an optimistic guess');
   await tick(); picker.destroy();
 });

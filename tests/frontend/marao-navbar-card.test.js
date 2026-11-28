@@ -283,6 +283,90 @@ test('refresh button follows the configured main view including dashboard-root a
   assert.equal(navbarMainPage(undefined, {pathname: '/marao-dashboard/home'}), false);
 });
 
+test('page motion waits for the matching HA view and discards superseded destinations', async t => {
+  const { MaraoNavbarCard } = await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
+  const previousWindow = globalThis.window, previousDocument = globalThis.document;
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument;
+  });
+  const location = new URL('https://example.test/house/home');
+  globalThis.window = {location};
+  globalThis.document = {hidden:false};
+  const paths = ['home', 'lights', 'rooms', 'detail'];
+  const motions = [], cancelled = [];
+  const preference = Object.assign(new EventTarget(), {matches:false});
+  const views = paths.map((path, index) => ({
+    index, ownerDocument:{defaultView:{matchMedia:() => preference}},
+    animate(frames, options) {
+      assert.equal(options.duration, 340);
+      assert.equal(options.easing, 'cubic-bezier(.25,.46,.45,.94)');
+      motions.push([path, frames[0].translate]);
+      return {cancel() { cancelled.push(path); }};
+    },
+  }));
+  const bar = new MaraoNavbarCard();
+  bar._navigationRecord = {dashboard:'house', root:{lovelace:{config:{views:paths.map(path => ({path}))}}}};
+  const routes = paths.slice(0, 3).map(path => ({url:'/house/' + path, label:path}));
+  const targets = routes.map((_, i) => ({offsetLeft:10 + 52 * i}));
+  let nav;
+  bar._isSurface = true;
+  bar._render = () => {
+    bar._press = {cancel() {}};
+    const style = new Map();
+    nav = {
+      querySelectorAll:() => targets.filter((_, i) => routes[i].url === location.pathname),
+      toggleAttribute() {},
+      style:{
+        getPropertyValue:key => style.get(key) || '',
+        getPropertyPriority:() => '',
+        setProperty:(key, value) => style.set(key, value),
+      },
+    };
+  };
+  bar._updateCurrent = () => bar._syncIndicator(nav);
+  bar._scheduleLayout = () => {};
+  bar.setConfig({routes});
+  bar._updateCurrent();
+  const originalNav = nav;
+  let mounted = views[0];
+  bar._view = () => ({querySelector:() => mounted});
+  bar._syncPageMotion();
+  location.pathname = '/house/lights';
+  bar._updateCurrent();
+  bar._syncPageMotion();
+  assert.equal(nav.style.getPropertyValue('--marao-selection-x'), '62px');
+  bar.setConfig({routes:routes.map(route => ({...route, label:route.label.toUpperCase()}))});
+  assert.equal(nav, originalNav, 'Refreshing labels preserves the CSS transition and its drawn position');
+  location.pathname = '/house/rooms';
+  bar._updateCurrent();
+  assert.equal(nav.style.getPropertyValue('--marao-selection-x'), '114px', 'The same indicator retargets');
+  mounted = views[1];
+  bar._syncPageMotion();
+  assert.deepEqual(motions, [], 'The old view and a late superseded view stay still');
+  mounted = views[2];
+  bar._syncPageMotion();
+  location.hash = '#detail';
+  bar._syncPageMotion();
+  assert.deepEqual(motions, [['rooms', '24px 0']], 'One entrance, including after a hash-only update');
+  location.pathname = '/house/home';
+  bar._syncPageMotion();
+  assert.deepEqual(cancelled, ['rooms']);
+  mounted = views[0];
+  bar._syncPageMotion();
+  location.pathname = '/house/detail';
+  mounted = views[3];
+  bar._syncPageMotion();
+  assert.deepEqual(motions.slice(1), [['home', '-24px 0'], ['detail', undefined]]);
+  preference.matches = true;
+  preference.dispatchEvent(new Event('change'));
+  assert.deepEqual(cancelled, ['rooms', 'home', 'detail'], 'Enabling Reduced Motion settles a running entrance');
+  location.pathname = '/house/lights';
+  mounted = views[1];
+  bar._syncPageMotion();
+  assert.equal(motions.length, 3, 'Reduced motion keeps the selected destination immediate');
+});
+
 
 test('ordinary dashboard editing dispatches the native edit action with current privileges', async () => {
   const {MaraoNavbarCard}=await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');

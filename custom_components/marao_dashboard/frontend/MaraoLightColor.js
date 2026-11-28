@@ -20,6 +20,7 @@ const styles = `
   .light-color-wheel { position:relative; display:block; width:min(100%,260px); aspect-ratio:1; min-width:48px; min-height:48px; margin:0 auto; padding:0; border:0; border-radius:50%; box-sizing:border-box; cursor:crosshair; touch-action:none; background:radial-gradient(circle closest-side,#fff 0%,transparent calc(100% - 24px)),conic-gradient(from 90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); -webkit-tap-highlight-color:transparent; }
   .light-color-wheel:disabled { cursor:default; filter:grayscale(1); opacity:.5; }
   .light-color-thumb { position:absolute; width:48px; height:48px; box-sizing:border-box; border:3px solid #fff; border-radius:50%; box-shadow:0 0 0 1px #415C65,inset 0 0 0 1px #415C65; transform:translate(-50%,-50%); pointer-events:none; }
+  .light-color-wheel[data-adjusting]:enabled .light-color-thumb { box-shadow:0 0 0 2px #415C65,inset 0 0 0 2px #415C65; }
   .light-temperature .slider { border-radius:24px; background:linear-gradient(90deg,#ffc078,#fff4df,#c9e2ff); }
   .light-temperature .slider-background { fill:transparent; }
   .light-temperature .slider-fill { display:none; }
@@ -56,6 +57,7 @@ export function createLightColorPicker(host, initialOptions) {
   const listen = (element, type, callback) => { element.addEventListener(type, callback); listeners.push([element, type, callback]); };
 
   function drawWheel() {
+    wheel.toggleAttribute('data-adjusting', Boolean(wheelGesture));
     const [h, s] = selected, angle = h * Math.PI / 180;
     const radius = Math.max(0, wheel.getBoundingClientRect().width / 2 - 24);
     thumb.style.left = `calc(50% + ${Math.cos(angle) * radius * s / 100}px)`;

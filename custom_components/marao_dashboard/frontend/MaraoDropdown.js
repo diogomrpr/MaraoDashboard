@@ -8,6 +8,11 @@ export const dropdownStyles = `${pressStyles}
 .marao-dropdown ha-icon{flex:0 0 24px;--mdc-icon-size:24px;pointer-events:none}
 .marao-dropdown-options{box-sizing:border-box;position:absolute;inset:calc(100% + 4px) 0 auto;z-index:3;display:grid;gap:4px;padding:4px;border:0;border-radius:16px;max-height:360px;max-height:min(360px,60dvh);overflow:auto;overscroll-behavior:contain;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);box-shadow:0 4px 16px var(--opacity-contrast-200,rgba(0,0,0,.2));font:inherit}
 .marao-dropdown-options[popover]{position:fixed;inset:auto;margin:0}
+@media(prefers-reduced-motion:no-preference){
+  .marao-dropdown-options{animation:marao-menu-enter 140ms var(--marao-motion-ease,ease-out);transform-origin:top center}
+  .marao-dropdown-options[data-above]{transform-origin:bottom center}
+  @keyframes marao-menu-enter{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+}
 .marao-dropdown-options[hidden],.marao-dropdown-options[popover]:not(:popover-open){display:none}
 .marao-dropdown-options button[aria-checked=true]{box-shadow:inset 0 0 0 2px var(--primary-color);font-weight:var(--font-weight-primary,700)}
 .marao-dropdown-options button[aria-checked=false] ha-icon[icon="mdi:check"]{visibility:hidden}
@@ -27,6 +32,7 @@ export function bindDropdown(picker, { trigger, menu, choices, value, activeElem
     if (rect.bottom < top || rect.top > bottom) { close(); return; }
     const below = bottom - rect.bottom - 12, above = rect.top - top - 12;
     const upwards = below < 240 && above > below, available = upwards ? above : below;
+    menu.toggleAttribute('data-above', upwards);
     menu.style.width = `${Math.min(rect.width, width - 24)}px`;
     menu.style.maxHeight = `${Math.max(48, Math.min(360, available))}px`;
     menu.style.left = `${Math.max(left + 12, Math.min(rect.left, left + width - menu.offsetWidth - 12))}px`;

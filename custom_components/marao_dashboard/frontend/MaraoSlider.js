@@ -10,6 +10,7 @@ export const sliderStyles = `
     .slider-thumb { cx:calc(24px + (100% - 48px) * var(--marao-slider-target-fraction,0)); cy:24px; r:23.5px; fill:var(--marao-slider-thumb,#FFFFFF); transition:filter .12s ease; }
     .slider:has(input:disabled) .slider-fill { fill:var(--marao-slider-disabled-fill,#D8DFDB); }
     .slider:has(input:active:not(:disabled)) .slider-thumb { filter:brightness(.9); }
+    .slider:has(input:is([data-slider-key^="md_light_card:"],[data-slider-key="brightness"],[data-slider-key="temperature"]):active:enabled) .slider-thumb { stroke-width:3px; r:22.5px; }
     .slider:has(.slider-state) { height:auto; overflow:hidden; border-radius:24px; }
     .slider-state { position:relative; box-sizing:border-box; flex:0 0 auto; width:max-content; max-width:calc((100% - 48px) * var(--marao-slider-label-fraction,.5)); padding:8px; margin-left:auto; color:var(--color-black,#1C1C1C); font-size:var(--font-size-secondary,1rem); font-weight:var(--font-weight-primary,700); line-height:1.25; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
     .slider:not([data-state-side]) .slider-state { visibility:hidden; }
