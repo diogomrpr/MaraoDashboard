@@ -3261,7 +3261,7 @@ export class MaraoPopupCard extends BaseElement {
       if (!current()) return;
       host.replaceChildren();
       if (activity) {
-        this._historyChart = feature.createActivityDetail(host, owner._activityOptions(), { owner, current, label, haptic, enterContent, loadHistoryChart,
+        this._historyChart = feature.createActivityDetail(host, owner._activityOptions(), { owner, current, label, haptic, loadHistoryChart,
           scroll:this._overlay.querySelector('.marao-popup-scroll') });
       } else if (color) {
         // Keep the opening control layout, then reconcile the latest availability.

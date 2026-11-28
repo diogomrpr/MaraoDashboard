@@ -131,7 +131,7 @@ export function createActivity(host, options) {
 
 // The chart switch belongs to the expanded activity sheet. Ordinary activity
 // lists keep their existing controls and do not request chart code.
-export function createActivityDetail(host, options, {owner, scroll, current, label, haptic, enterContent, loadHistoryChart}) {
+export function createActivityDetail(host, options, {owner, scroll, current, label, haptic, loadHistoryChart}) {
   const activity = createActivity(host, options);
   scroll.style.overflow = 'hidden';
   scroll.style.display = 'flex';
