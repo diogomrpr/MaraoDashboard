@@ -5,6 +5,8 @@ description: Use automatic card details or edit their contents in Home Assistant
 
 Marao detail sheets slide above the navbar, scroll internally and keep the background inactive until closed. Automatic sheets follow the card's configured entities and options. Two identical card configurations still own separate automatic sheets.
 
+Drag the grip or title downward and release to close a detail sheet. A short pull returns the sheet to place. Scroll inside its content to browse controls, or tap **Close** in the header. The maintenance sheet supports the same gesture.
+
 ## Edit card and popup together
 
 Open the card's normal Home Assistant editor and expand **Popup settings**. This toggle section starts collapsed each time the card editor opens. Expansion does not save or convert anything.

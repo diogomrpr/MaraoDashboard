@@ -652,3 +652,21 @@ test('direct navbar source starts no identity lookup and reconciles only matchin
  storage.setItem(scope,'{"version":1,"mode":"none"}');owner._roomStorageChanged({key:'another-scope'});assert.equal(owner._routes()[0].path,'/house/kitchen');owner._roomStorageChanged({key:scope,storageArea:storage});assert.equal(owner.route.disabled,true);
  owner._hass.user={};assert.equal(owner._routes()[0].status,'loading');owner._hass.user={id:'other'};assert.equal(owner._routes()[0].status,'unconfigured');
 });
+
+test('swipes follow unique configured pages including overflow and stop at both ends', async () => {
+  const { adjacentNavbarPage } = await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
+  const root = 'https://demo.invalid/casa';
+  const routes = [
+    {path:'/casa/home'}, {path:'#details'}, {path:'/casa/home/'}, {path:'/casa/away', disabled:true},
+    {path:'/another/view'}, {url:'https://outside.invalid/casa/page'}, {url:'/casa/kitchen'},
+    {path:'/casa/media'},
+  ];
+  const next = (path, direction) => adjacentNavbarPage(routes, direction, new URL(root + path), 'home');
+  assert.equal(next('/', 1), '/casa/kitchen');
+  assert.equal(next('/home', -1), undefined);
+  assert.equal(next('/kitchen', 1), '/casa/media');
+  assert.equal(next('/media', -1), '/casa/kitchen');
+  assert.equal(next('/media', 1), undefined);
+  assert.equal(next('/kitchen#details', 1), undefined);
+  assert.equal(next('/unlisted', 1), undefined);
+});
