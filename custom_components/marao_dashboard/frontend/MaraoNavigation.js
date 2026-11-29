@@ -131,6 +131,102 @@ export function navbarRouteCurrent(route, location = window.location) {
   } catch { return false; }
 }
 
+// Touch tracking stays on the navbar or sheet header so card gestures keep their owners.
+function bindSwipe(surface, { vertical = false, eligible, progress, complete }) {
+  const doc = surface.ownerDocument;
+  const lifetime = new AbortController();
+  let active, suppressedPointer;
+  function cancel() {
+    if (!active) return;
+    if (active.moved) suppressedPointer = active.id;
+    active.listeners.abort();
+    active = null;
+    progress?.(0);
+  }
+  function sample(event) {
+    const dx = event.clientX - active.x, dy = event.clientY - active.y;
+    const travel = vertical ? dy : dx, across = vertical ? dx : dy;
+    if (Math.hypot(dx, dy) < 10 && !active.moved) return 0;
+    if (!active.moved && !vertical && event.timeStamp - active.start >= 500) {
+      cancel();
+      return 0;
+    }
+    active.moved = true;
+    if (Math.abs(travel) < Math.abs(across) * 1.5 || (vertical && travel < 0)) {
+      cancel();
+      return 0;
+    }
+    return travel;
+  }
+  surface.addEventListener('pointerdown', event => {
+    suppressedPointer = null;
+    if (active || event.pointerType !== 'touch' || !event.isPrimary || !eligible(event)) return;
+    active = { id: event.pointerId, x: event.clientX, y: event.clientY, start: event.timeStamp,
+      moved: false, listeners: new AbortController() };
+    const options = { capture: true, signal: active.listeners.signal };
+    doc.addEventListener('pointermove', move => {
+      if (move.pointerId !== active.id) return;
+      const distance = sample(move);
+      if (active?.moved) progress?.(distance);
+    }, options);
+    doc.addEventListener('pointerup', up => {
+      if (up.pointerId !== active.id) return;
+      const distance = sample(up);
+      cancel();
+      if (Math.abs(distance) >= 56) complete(distance);
+    }, options);
+    doc.addEventListener('pointercancel', cancel, options);
+    doc.addEventListener('pointerdown', cancel, options);
+    doc.defaultView.addEventListener('blur', cancel, options);
+  }, { signal: lifetime.signal });
+  surface.addEventListener('click', event => {
+    if (suppressedPointer == null || event.detail === 0 ||
+        (event.pointerId > 0 && event.pointerId !== suppressedPointer)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    suppressedPointer = null;
+  }, { capture: true, signal: lifetime.signal });
+  return { cancel, destroy() { cancel(); lifetime.abort(); } };
+}
+
+export const sheetSwipeStyles = `
+  [data-sheet-grip]{position:relative;touch-action:pan-x pinch-zoom;user-select:none;-webkit-user-select:none}
+  [data-sheet-grip]::before{content:"";position:absolute;top:5px;left:50%;width:36px;height:4px;border-radius:2px;transform:translateX(-50%);background:currentColor;opacity:.35;pointer-events:none}
+`;
+
+export function bindSheetDismiss(sheet, header, dismiss) {
+  return bindSwipe(header, {
+    vertical: true,
+    eligible: event => !event.composedPath().some(node => node.matches?.('button,a,input,select,textarea,[role=button]')),
+    progress: distance => {
+      if (distance) sheet.style.translate = `0 ${distance}px`;
+      else sheet.style.removeProperty('translate');
+    },
+    complete: dismiss,
+  });
+}
+
+export function adjacentNavbarPage(routes, direction, location = window.location, firstView) {
+  if (location.hash) return;
+  const root = location.pathname.split('/')[1];
+  const pages = new Map();
+  const pathOf = path => path.replace(/\/$/, '') === '/' + root && firstView != null
+    ? '/' + root + '/' + firstView : path.replace(/\/$/, '');
+  for (const route of routes) {
+    const href = route.url || route.path;
+    if (!href || route.disabled) continue;
+    let url;
+    try { url = new URL(href, location.href); } catch { continue; }
+    if (url.origin !== location.origin || url.hash || url.pathname.split('/')[1] !== root) continue;
+    const key = pathOf(url.pathname) + url.search;
+    if (!pages.has(key)) pages.set(key, href);
+  }
+  const keys = [...pages.keys()], currentPath = pathOf(location.pathname);
+  let index = keys.indexOf(currentPath + location.search);
+  if (index < 0) index = keys.indexOf(currentPath);
+  if (index >= 0) return pages.get(keys[index + direction]);
+}
+
 export function navbarMainPage(config, location = window.location) {
   if (!config?.views?.length) return false;
   const path = location.pathname.split('/')[2];
@@ -195,6 +291,7 @@ export class MaraoNavbarCard extends BaseElement {
   }
   disconnectedCallback() {
     this._clearPageMotion();
+    this._pageSwipe?.destroy();
     this._locationIdentity=null;
     this._closeMaintenance(false);
     this._pagePress?.destroy();this._pagePress=null;this._press?.destroy();this._press=null;
@@ -266,6 +363,7 @@ export class MaraoNavbarCard extends BaseElement {
     forgetDeviceRoomPreference(this._locationKey);this._locationPreference=null;this._locationIdentity=null;this._updateCurrent();
   };
   _locationChanged = () => {
+    this._pageSwipe?.cancel();
     this._closeMaintenance(false);
     if (this._navigationRecord) syncNavigation(this._navigationRecord);
     this._refreshGesture?.cancel();
@@ -353,6 +451,7 @@ export class MaraoNavbarCard extends BaseElement {
     }
     this.removeAttribute?.('data-marao-navbar-placeholder');
     this._press?.destroy();this._press=null;this._overflowPress?.destroy();this._overflowPress=null;
+    this._pageSwipe?.destroy();
     this._refreshGesture?.destroy();
     this._observer?.unobserve(this.shadowRoot.querySelector('.bounds'));
     const routes = this._routes();
@@ -371,7 +470,7 @@ export class MaraoNavbarCard extends BaseElement {
       .touch-barrier{position:fixed;z-index:1000;inset:auto 0 0;height:calc(60px + ${bottom});pointer-events:auto;touch-action:none}
       :host([data-preview]) .touch-barrier{display:none}
       .surface{pointer-events:auto;display:flex;gap:clamp(2px,.5vw,4px);box-sizing:border-box;padding:6px 10px;border-radius:999px;background:var(--ha-card-background,var(--card-background-color));box-shadow:0 8px 30px rgba(0,0,0,.22)}
-      .nav{position:fixed;z-index:1001;left:var(--marao-navbar-left,50%);bottom:${bottom};transform:translateX(-50%);flex-wrap:nowrap;justify-content:center;width:max-content;max-width:var(--marao-navbar-width,calc(100vw - 24px - ${safeArea("left")} - ${safeArea("right")}));height:60px}
+      .nav{touch-action:pan-y pinch-zoom;position:fixed;z-index:1001;left:var(--marao-navbar-left,50%);bottom:${bottom};transform:translateX(-50%);flex-wrap:nowrap;justify-content:center;width:max-content;max-width:var(--marao-navbar-width,calc(100vw - 24px - ${safeArea("left")} - ${safeArea("right")}));height:60px}
       :host([data-preview]) .nav{position:relative;left:var(--marao-navbar-preview-left,50%);bottom:auto;margin:12px 0}
       a,button{display:grid;place-items:center;box-sizing:border-box;flex:0 0 48px;min-width:48px;width:48px;height:48px;aspect-ratio:1 / 1;align-self:center;justify-self:center;padding:0;border:0;color:var(--icon-color,var(--primary-text-color));background:transparent;text-decoration:none;border-radius:50%;font:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}
       .active{color:var(--text-primary-color,var(--active-text-color));background:var(--primary-color)}
@@ -393,6 +492,16 @@ export class MaraoNavbarCard extends BaseElement {
     </style><div class="bounds" aria-hidden="true"></div><div class="touch-barrier" aria-hidden="true"></div><div class="refresh-feedback" role="status" hidden><span></span><progress max="1" hidden></progress></div><nav class="nav surface">${routes.slice(0, this._visibleCount).map((route, i) => this._link(route, i, true)).join('')}${overflow ? '<button type="button" data-overflow aria-expanded="false" aria-controls="marao-overflow"><ha-icon icon="mdi:dots-horizontal"></ha-icon></button>' : ''}</nav>`;
     const nav=this.shadowRoot.querySelector('.nav');
     this._press=bindPressFeedback(nav,{pointer:false,resolve:event=>this.preview||this._editing?null:pressTarget(nav,event)});
+    const canSwipe = () => !this.preview && !this.hidden && !this._editing && !this._open && !this._maintenance && !this._refreshing;
+    this._pageSwipe = bindSwipe(nav, {
+      eligible: canSwipe,
+      complete: distance => {
+        if (!canSwipe() || !this._refreshEligible()) return;
+        const first = this._root()?.lovelace?.config?.views?.[0];
+        const next = adjacentNavbarPage(this._config.routes || [], distance < 0 ? 1 : -1, window.location, first && (first.path ?? 0));
+        if (next) { haptic('heavy'); navigate(next); }
+      },
+    });
     this._refreshGesture = bindNavbarRefresh(nav, {
       feedback:this._press,
       eligible: () => this._refreshEligible(), haptic: () => haptic('heavy'),
@@ -451,14 +560,14 @@ export class MaraoNavbarCard extends BaseElement {
     this._closeOverflow(false); this._refreshFeedback('');
     const dialog = document.createElement('dialog');
     dialog.className = 'maintenance'; dialog.setAttribute('aria-labelledby', 'maintenance-title');
-    dialog.innerHTML = `<style>${pressStyles}
+    dialog.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}
       dialog.maintenance{position:fixed;inset:auto 0 0;margin:0 auto;box-sizing:border-box;width:calc(100% - ${safeArea("left")} - ${safeArea("right")});max-width:var(--marao-maintenance-width,480px);max-height:calc(100dvh - max(50px,${safeArea("top")}));padding:16px 12px ${navbarBottomGap()};border:0;border-radius:22px 22px 0 0;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font:inherit;overflow:auto;overscroll-behavior:contain;pointer-events:auto;animation:maintenance-up .2s ease-out}
       dialog.maintenance::backdrop{background:rgba(0,0,0,.5)}
-      .maintenance header{display:flex;align-items:center;gap:8px;margin-bottom:12px}.maintenance h2{flex:1;min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.35;overflow-wrap:anywhere}
+      .maintenance header[data-sheet-grip]::before{top:-9px}.maintenance header{display:flex;align-items:center;gap:8px;margin-bottom:12px}.maintenance h2{flex:1;min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.35;overflow-wrap:anywhere}
       .maintenance button{display:flex;justify-content:center;align-items:center;width:100%;min-width:48px;min-height:48px;height:auto;aspect-ratio:auto;margin-top:8px;padding:12px 16px;border-radius:24px;background:var(--primary-color);color:var(--text-primary-color,var(--active-text-color));font:inherit;font-size:var(--font-size-primary,1.125rem);line-height:1.35;overflow-wrap:anywhere}
       .maintenance .close{flex:0 0 48px;width:48px;height:48px;margin:0;padding:0;border-radius:50%;font-size:1.5rem}
       @keyframes maintenance-up{from{transform:translateY(100%)}to{transform:translateY(0)}}@media(prefers-reduced-motion:reduce){dialog.maintenance{animation:none}}
-    </style><header><h2 id="maintenance-title">${esc(localize('navigation.maintenance.title', this._hass))}</h2><button type="button" class="close" aria-label="${esc(localize('navigation.maintenance.close', this._hass))}">×</button></header>${this._editorURL() ? `<button type="button" data-edit>${esc(localize('navigation.edit', this._hass))}</button>` : ''}<button type="button" data-refresh>${esc(localize('navigation.refresh.action', this._hass))}</button>`;
+    </style><header data-sheet-grip><h2 id="maintenance-title">${esc(localize('navigation.maintenance.title', this._hass))}</h2><button type="button" class="close" aria-label="${esc(localize('navigation.maintenance.close', this._hass))}">×</button></header>${this._editorURL() ? `<button type="button" data-edit>${esc(localize('navigation.edit', this._hass))}</button>` : ''}<button type="button" data-refresh>${esc(localize('navigation.refresh.action', this._hass))}</button>`;
     const session = this._maintenance = { dialog, user: this._hass.user.id || this._hass.user, root: this._root(),
       path: window.location.href, editor: this._editorURL(), view: this._view(), host: this._navigationRecord?.host,
       restore: focusRestorer(target || this.shadowRoot.querySelector('[aria-current=page],.nav button') || deepActiveElement()) };
@@ -480,6 +589,7 @@ export class MaraoNavbarCard extends BaseElement {
     }
     dialog.querySelector('[data-refresh]').addEventListener('click', () => select('refresh'));
     const dismiss = () => { if (this._maintenance === session) this._closeMaintenance(true); };
+    session.swipe = bindSheetDismiss(dialog, dialog.querySelector('header'), () => { haptic('heavy'); dismiss(); });
     dialog.querySelector('.close').addEventListener('click', () => { if (this._maintenance === session) { haptic('heavy'); dismiss(); } });
     dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
     dialog.addEventListener('close', dismiss);
@@ -504,7 +614,7 @@ export class MaraoNavbarCard extends BaseElement {
   _closeMaintenance(restore) {
     const session = this._maintenance; if (!session) return;
     this._maintenance = null;
-    session.feedback?.destroy();session.listeners.abort();
+    session.swipe?.destroy();session.feedback?.destroy();session.listeners.abort();
     session.dialog.close(); session.dialog.remove();
     const style = document.body.style;
     if (style.getPropertyValue('overflow') === 'hidden') {

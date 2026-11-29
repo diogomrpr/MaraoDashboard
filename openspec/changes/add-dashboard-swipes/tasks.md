@@ -1,0 +1,3 @@
+- [x] Implement adjacent-page swipes and shared header dismissal in the isolated design.
+- [x] Describe the gestures and verify navigation order and cancellation.
+- [x] Apply the reviewed preview and install it on disposable Home Assistant.

@@ -23,7 +23,7 @@ globalThis.ResizeObserver = class {
 function popupOverlay(close) {
   const overlay = new EventTarget(), properties = new Map();
   overlay.style = { setProperty: (key, value) => properties.set(key, value), getPropertyValue: key => properties.get(key) || '' };
-  overlay.header = { height: 80, getBoundingClientRect() { return { height: this.height }; } };
+  overlay.header = Object.assign(new EventTarget(), { height: 80, getBoundingClientRect() { return { height: this.height }; } });
   overlay.querySelector = selector => selector === '.marao-popup-close' ? close : selector === '.marao-popup-head' ? overlay.header : null;
   overlay.remove = () => {};
   return overlay;

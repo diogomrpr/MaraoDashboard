@@ -5,6 +5,8 @@ description: Configure destinations and follow this browser's selected room sens
 
 Marao's floating navbar stays in one row and leaves room for the phone's safe area. When destinations do not fit, **More destinations** opens a vertical menu. Saved destinations remain reachable in their configured order.
 
+Swipe left across the floating bar for the next configured page or right for the previous one. The order includes pages under **More destinations** and stops at either end. The current-room shortcut and popup links remain available by tap.
+
 Configure navigation once in [dashboard settings](../../start/dashboard/). Administrators can hold the bar for two seconds to open editing, settings and cache maintenance. Short taps still navigate. Regular users do not receive administrator settings or editing controls.
 
 ## Follow the current room
