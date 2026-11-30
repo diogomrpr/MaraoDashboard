@@ -4,7 +4,7 @@ export function climateConfigError(variables = {}, hass) {
   const pt=languageCode(hass) === 'pt';
   if(Object.hasOwn(variables,'enable_popup') && typeof variables.enable_popup!=='boolean')return pt?'Ativar popup de climatização tem de ser um valor booleano.':'Enable climate popup must be a boolean.';
   if(variables.humidity_entity!=null && variables.humidity_entity!=='' && (typeof variables.humidity_entity!=='string' || !/^sensor\.[a-z0-9_]+$/.test(variables.humidity_entity)))return pt?'Escolha um sensor de humidade.':'Choose a humidity sensor.';
-  for(const [key,domain,label,ptLabel] of [['temperature_entity','sensor','Choose a temperature sensor.','Escolha um sensor de temperatura.'],['manual_heat_entity','switch','Choose a manual heating switch.','Escolha um switch de aquecimento manual.']]) {
+  for(const [key,domain,label,ptLabel] of [['temperature_entity','sensor','Choose a temperature sensor.','Escolha um sensor de temperatura.'],['manual_heat_entity','switch','Choose a manual heating switch.','Escolha um interruptor de aquecimento manual.']]) {
     if(variables[key]!=null&&variables[key]!==''&&(typeof variables[key]!=='string'||!new RegExp('^'+domain+'\\.[a-z0-9_]+$').test(variables[key])))return pt?ptLabel:label;
   }
   return '';
