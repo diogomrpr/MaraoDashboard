@@ -851,3 +851,5 @@ empty results and playback errors do not move the rest of the popup. Lazy loadin
 still adds events to that viewer. Native compilation uses the corresponding card
 shell and retains its footprint on failure. Raw Home Assistant cards keep their
 own implementation. Configuration changes and width/text-size changes may reflow.
+
+Optional Climate manual heating uses the bound real temperature sensor and version-1 logical-switch feedback. Missing/stale readings never display retained climate temperature. Card and owned details show confirmed/partial output status and deliberate on/off requests; only positive controller permission and complete output availability permit start. Off stays accessible during partial output loss and backend handoff while connected. Browser lifecycle never starts heat or performs recovery; the HA controller owns exclusive arbitration, persistent request/mode memory, browser-independent restoration and startup without replay. Existing cards retain their current behavior without the optional bindings.

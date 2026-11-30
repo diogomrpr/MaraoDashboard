@@ -10,6 +10,11 @@ Marao SHALL install as a self-contained HACS Dashboard resource using ordinary H
 - **THEN** native editing, Marao cards and the shared navbar are available at that dashboard's actual root
 - **AND** subsequent restarts retain saved native content without generating or refilling it
 
+#### Scenario: Background package check on a native dashboard
+- **WHEN** Marao checks or recovers the installed frontend package in the background
+- **THEN** the ordinary HA dashboard displays no Marao refresh status banner
+- **AND** an explicit manual refresh retains its own progress and error feedback
+
 ### Requirement: Administrator management API
 Dashboard conversion, native configuration writes and shared Marao settings changes SHALL require HA administrator authorization. Readable native source SHALL follow HA's disclosed authenticated-read boundary. Hiding controls or dashboards SHALL NOT be represented as source privacy. No retired Marao management endpoints SHALL be required.
 

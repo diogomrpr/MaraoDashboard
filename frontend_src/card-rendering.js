@@ -1,7 +1,7 @@
 // Bundle the shared functions used by ordinary cards in one versioned request.
 export {popupContentError} from '../custom_components/marao_dashboard/frontend/MaraoPopupContent.js';
 export {weatherMarkup, styleWeatherPopup} from '../custom_components/marao_dashboard/frontend/MaraoWeather.js';
-export {climateConfigError, climateHumidity} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
+export {climateConfigError, climateHumidity, climateManualState} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
 export {activityTimestamp, activitySources, hasActivity} from '../custom_components/marao_dashboard/frontend/MaraoActivityModel.js';
 export {accessPopupTarget, registerPopupActions} from '../custom_components/marao_dashboard/frontend/MaraoPopupView.js';
 export {popupViewError, popupGroupFromView, popupLabel} from '../custom_components/marao_dashboard/frontend/MaraoPopupLayout.js';

@@ -1,0 +1,261 @@
+# Fictional reference package. Production adapters/outputs belong to the installer.
+# Initialize the memory helper ONCE with {"v":1,"phase":"idle","previous":"off"}
+# only after confirming the zone and all outputs are off. No `initial` override:
+# HA must restore both helpers after restart. Never map an unconfirmed output.
+input_boolean:
+  sample_zone_manual_request:
+    name: Sample zone manual request
+input_text:
+  sample_zone_heat_memory:
+    name: Sample zone heat ownership
+    max: 255
+
+script:
+  marao_manual_heat:
+    alias: Marao manual heat
+    description: Serialized explicit requests and browser-independent reconciliation.
+    mode: queued
+    max: 100
+    fields:
+      zone:
+        required: true
+        selector: {text: {multiline: false}}
+      command:
+        required: true
+        selector: {select: {options: ['on', 'off', reconcile, startup]}}
+    variables:
+      zones: &zones
+        sample_zone: &sample_zone
+          climate: climate.sample_zone
+          temperature: sensor.sample_zone_temperature
+          valid: binary_sensor.sample_zone_temperature_valid
+          permission: binary_sensor.sample_heat_permitted
+          request: input_boolean.sample_zone_manual_request
+          memory: input_text.sample_zone_heat_memory
+          adapter: script.sample_climate_dispatch
+          outputs: [switch.sample_zone_output_a, switch.sample_zone_output_b]
+      z: "{{ zones.get(zone, {}) }}"
+    sequence:
+      - if: "{{ not z or command not in ['on','off','reconcile','startup'] }}"
+        then:
+          - stop: Unsupported zone or command
+            error: true
+      - variables:
+          memory: "{{ states(z.memory) | from_json({}) }}"
+          memory_ok: "{{ memory is mapping and memory.get('v') == 1 and memory.get('phase') in ['idle','entering','manual','stopping','restoring','interrupted'] and memory.get('previous') in ['heat','off'] }}"
+          requested: "{{ is_state(z.request, 'on') }}"
+          temperature_valid: "{{ is_state(z.valid, 'on') }}"
+          temperature_missing: "{{ is_state(z.valid, 'off') }}"
+          permitted: "{{ is_state(z.permission, 'on') }}"
+          mode: "{{ states(z.climate) }}"
+          all_off: "{{ z.outputs | select('is_state', 'off') | list | count == z.outputs | count }}"
+          available: "{{ (z.outputs | select('is_state', 'off') | list | count) + (z.outputs | select('is_state', 'on') | list | count) == z.outputs | count }}"
+          # One decision definition; tests evaluate this exact template.
+          plan: >-
+            {% if command == 'off' %}stop
+            {% elif not memory_ok %}reject
+            {% elif command == 'on' %}
+              {% if requested and memory.phase in ['entering','manual'] %}noop
+              {% elif temperature_missing and permitted and available and mode in ['heat','off'] and memory.phase in ['idle','interrupted'] %}start
+              {% else %}reject{% endif %}
+            {% elif memory.phase in ['idle','interrupted'] and not requested %}noop
+            {% elif not requested %}stop
+            {% elif mode in ['cool','heat_cool','dry'] %}cool_stop
+            {% elif not permitted %}stop
+            {% elif temperature_valid %}recover
+            {% elif requested and mode == 'heat' %}resuspend
+            {% elif command == 'startup' and all_off %}interrupt
+            {% else %}noop{% endif %}
+      - choose:
+          - conditions: "{{ plan | trim == 'reject' }}"
+            sequence:
+              - stop: Manual heating request rejected; retain memory and inspect feedback
+                error: true
+          - conditions: "{{ plan | trim == 'start' }}"
+            sequence:
+              - action: input_text.set_value
+                target: {entity_id: "{{ z.memory }}"}
+                data:
+                  value: "{{ dict(v=1, phase='entering', previous=mode) | to_json }}"
+              - action: input_boolean.turn_on
+                target: {entity_id: "{{ z.request }}"}
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: suspend}
+              - condition: template
+                value_template: "{{ is_state(z.climate,'off') and is_state(z.request,'on') and is_state(z.valid,'off') and is_state(z.permission,'on') }}"
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: manual_on}
+              - action: input_text.set_value
+                target: {entity_id: "{{ z.memory }}"}
+                data:
+                  value: "{{ dict(v=1, phase='manual', previous=memory.previous if memory.phase == 'entering' else mode) | to_json }}"
+          - conditions: "{{ plan | trim in ['stop','cool_stop'] }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target: {entity_id: "{{ z.request }}"}
+              - if: "{{ memory_ok }}"
+                then:
+                  - action: input_text.set_value
+                    target: {entity_id: "{{ z.memory }}"}
+                    data: {value: '{{ dict(v=1, phase="stopping", previous="off") | to_json }}'}
+              - if: "{{ mode not in ['cool','heat_cool','dry'] }}"
+                then:
+                  - action: "{{ z.adapter }}"
+                    data: {zone: "{{ zone }}", operation: suspend}
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: manual_off}
+              - if: "{{ memory_ok and z.outputs | select('is_state','off') | list | count == z.outputs | count }}"
+                then:
+                  - action: input_text.set_value
+                    target: {entity_id: "{{ z.memory }}"}
+                    data: {value: '{{ dict(v=1, phase="idle", previous="off") | to_json }}'}
+          - conditions: "{{ plan | trim == 'recover' }}"
+            sequence:
+              - action: input_text.set_value
+                target: {entity_id: "{{ z.memory }}"}
+                data: {value: '{{ dict(v=1, phase="restoring", previous=memory.previous) | to_json }}'}
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: manual_off}
+              # Keep restoring ownership on any missing/partial output. A later
+              # feedback event resumes this branch; it never turns manual heat on.
+              - condition: template
+                value_template: "{{ z.outputs | select('is_state','off') | list | count == z.outputs | count and is_state(z.request,'on') and is_state(z.valid,'on') and is_state(z.permission,'on') and states(z.climate) not in ['cool','heat_cool','dry'] }}"
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: "{{ 'restore_heat' if memory.previous == 'heat' else 'restore_off' }}"}
+              - condition: template
+                value_template: "{{ is_state(z.request,'on') and is_state(z.valid,'on') and is_state(z.permission,'on') and is_state(z.climate,memory.previous) }}"
+              - action: input_boolean.turn_off
+                target: {entity_id: "{{ z.request }}"}
+              - action: input_text.set_value
+                target: {entity_id: "{{ z.memory }}"}
+                data: {value: '{{ dict(v=1, phase="idle", previous=memory.previous) | to_json }}'}
+          - conditions: "{{ plan | trim == 'resuspend' }}"
+            sequence:
+              - action: "{{ z.adapter }}"
+                data: {zone: "{{ zone }}", operation: suspend}
+          - conditions: "{{ plan | trim == 'interrupt' }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target: {entity_id: "{{ z.request }}"}
+              - action: input_text.set_value
+                target: {entity_id: "{{ z.memory }}"}
+                data: {value: '{{ dict(v=1, phase="interrupted", previous="off") | to_json }}'}
+
+  # Replace this adapter with the existing climate script in production. Its
+  # automatic writers MUST share the ownership guard, not bypass the coordinator.
+  sample_climate_dispatch:
+    alias: Sample climate dispatch
+    mode: queued
+    fields:
+      zone: {required: true, selector: {text: {multiline: false}}}
+      operation: {required: true, selector: {select: {options: [suspend, manual_on, manual_off, restore_heat, restore_off]}}}
+    variables:
+      z: *sample_zone
+    sequence:
+      - condition: template
+        value_template: "{{ zone == 'sample_zone' }}"
+      - choose:
+          - conditions: "{{ operation in ['suspend','restore_off'] }}"
+            sequence:
+              - action: climate.set_hvac_mode
+                target: {entity_id: "{{ z.climate }}"}
+                data: {hvac_mode: 'off'}
+              - wait_template: "{{ is_state(z.climate,'off') }}"
+                timeout: '00:00:10'
+                continue_on_timeout: false
+          - conditions: "{{ operation == 'manual_on' }}"
+            sequence:
+              - condition: template
+                value_template: "{{ is_state(z.climate,'off') and is_state(z.request,'on') and is_state(z.valid,'off') and is_state(z.permission,'on') and (states(z.memory) | from_json({})).get('phase') == 'entering' and (z.outputs | select('is_state','off') | list | count) + (z.outputs | select('is_state','on') | list | count) == z.outputs | count }}"
+              - action: switch.turn_on
+                target: {entity_id: "{{ z.outputs }}"}
+          - conditions: "{{ operation == 'manual_off' }}"
+            sequence:
+              - repeat:
+                  for_each: "{{ z.outputs | select('is_state','on') | list }}"
+                  sequence:
+                    # A failure must not prevent attempts to stop other members.
+                    # Physical feedback/partial status remains authoritative.
+                    - action: switch.turn_off
+                      target: {entity_id: "{{ repeat.item }}"}
+                      continue_on_error: true
+          - conditions: "{{ operation == 'restore_heat' }}"
+            sequence:
+              - condition: template
+                value_template: "{{ is_state(z.request,'on') and is_state(z.valid,'on') and is_state(z.permission,'on') and states(z.climate) not in ['cool','heat_cool','dry'] and (states(z.memory) | from_json({})).get('phase') == 'restoring' and z.outputs | select('is_state','off') | list | count == z.outputs | count }}"
+              - action: climate.set_hvac_mode
+                target: {entity_id: "{{ z.climate }}"}
+                data: {hvac_mode: heat}
+        default:
+          - stop: Unsupported adapter operation
+            error: true
+
+template:
+  - binary_sensor:
+      - name: Sample zone temperature valid
+        unique_id: sample_zone_temperature_valid
+        # Set an explicit zone freshness policy if the integration cannot detect
+        # silence itself. Zero means no invented last-report deadline.
+        state: >-
+          {% set maximum_age_seconds = 0 %}
+          {{ is_number(states('sensor.sample_zone_temperature')) and
+             (maximum_age_seconds == 0 or
+              as_timestamp(now()) - as_timestamp(states.sensor.sample_zone_temperature.last_reported, 0) < maximum_age_seconds) }}
+    switch:
+      - name: Sample zone manual heat
+        unique_id: sample_zone_manual_heat
+        state: "{{ is_state('input_boolean.sample_zone_manual_request','on') }}"
+        availability: "{{ has_value('input_boolean.sample_zone_manual_request') and has_value('input_text.sample_zone_heat_memory') and has_value('script.marao_manual_heat') }}"
+        turn_on:
+          - action: script.marao_manual_heat
+            data: {zone: sample_zone, command: 'on'}
+        turn_off:
+          # Clear desired request immediately, before waiting behind a queued
+          # restore. Every restore checks this helper again before handing off.
+          - action: input_boolean.turn_off
+            target: {entity_id: input_boolean.sample_zone_manual_request}
+          - action: script.marao_manual_heat
+            data: {zone: sample_zone, command: 'off'}
+        attributes:
+          marao_manual_heat: >-
+            {% set memory = states('input_text.sample_zone_heat_memory') | from_json({}) %}
+            {% set phase = memory.get('phase','error') if memory is mapping and memory.get('v') == 1 and memory.get('previous') in ['heat','off'] and memory.get('phase') in ['idle','entering','manual','stopping','restoring','interrupted'] else 'error' %}
+            {% set ns = namespace(outputs=[]) %}
+            {% for entity in ['switch.sample_zone_output_a','switch.sample_zone_output_b'] %}
+              {% set value = states(entity) %}
+              {% set ns.outputs = ns.outputs + [dict(entity_id=entity,state=value if value in ['on','off','unknown','unavailable'] else 'unknown')] %}
+            {% endfor %}
+            {{ dict(version=1,climate_entity='climate.sample_zone',temperature_entity='sensor.sample_zone_temperature',temperature_valid=is_state('binary_sensor.sample_zone_temperature_valid','on'),heat_permitted=is_state('binary_sensor.sample_heat_permitted','on'),owner='automatic' if phase in ['idle','interrupted'] else 'manual' if phase == 'manual' else 'transition',phase=phase,requested=is_state('input_boolean.sample_zone_manual_request','on'),previous_mode=memory.get('previous','off') if memory is mapping else 'off',outputs=ns.outputs,error='Controller memory or handoff needs attention' if phase in ['error','entering','stopping','restoring','interrupted'] else '') }}
+
+automation:
+  - id: marao_shared_manual_heat_reconciliation
+    alias: Marao shared manual heat reconciliation
+    mode: queued
+    max: 100
+    triggers:
+      - trigger: homeassistant
+        event: start
+        id: startup
+      - trigger: time_pattern
+        minutes: '/1'
+        id: report
+      - trigger: state
+        entity_id:
+          - sensor.sample_zone_temperature
+          - binary_sensor.sample_zone_temperature_valid
+          - binary_sensor.sample_heat_permitted
+          - climate.sample_zone
+          - switch.sample_zone_output_a
+          - switch.sample_zone_output_b
+          - input_boolean.sample_zone_manual_request
+        id: report
+    variables:
+      zones: *zones
+    actions:
+      - repeat:
+          for_each: "{{ zones | list }}"
+          sequence:
+            - action: script.marao_manual_heat
+              data:
+                zone: "{{ repeat.item }}"
+                command: "{{ 'startup' if trigger.id == 'startup' else 'reconcile' }}"

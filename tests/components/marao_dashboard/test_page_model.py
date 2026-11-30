@@ -189,12 +189,12 @@ def test_optional_glance_labels_preserve_names_and_reject_nonboolean_values():
 
 def test_climate_additive_options_validate_without_rewriting_source():
     templates = {"md_climate_card": ["climate"]}
-    for options in ({}, {"humidity_entity": None}, {"humidity_entity": ""}, {"humidity_entity": "sensor.unresolved", "enable_popup": False, "future": []}):
+    for options in ({"temperature_entity": "sensor.sample", "manual_heat_entity": "switch.sample", "future": []}, {"temperature_entity": "", "manual_heat_entity": None}, {}, {"humidity_entity": None}, {"humidity_entity": ""}, {"humidity_entity": "sensor.unresolved", "enable_popup": False, "future": []}):
         source = {"config_version": 2, "name": "Climate", "landing_page": "home", "pages": [{"name": "Home", "path": "home", "entities": [{"entity_id": "climate.safe", "template": "md_climate_card", "variables": options}]}]}
         before = deepcopy(source)
         validate_pages(source, templates)
         assert source == before
-    for options in ({"humidity_entity": "light.bad"}, {"humidity_entity": []}, {"humidity_entity": 12}, {"enable_popup": "false"}, {"enable_popup": 0}):
+    for options in ({"temperature_entity": "switch.bad"}, {"manual_heat_entity": "light.bad"}, {"temperature_entity": []}, {"manual_heat_entity": 12}, {"humidity_entity": "light.bad"}, {"humidity_entity": []}, {"humidity_entity": 12}, {"enable_popup": "false"}, {"enable_popup": 0}):
         source = {"config_version": 2, "name": "Climate", "landing_page": "home", "pages": [{"name": "Home", "path": "home", "entities": [{"entity_id": "climate.safe", "template": "md_climate_card", "variables": options}]}]}
         before = deepcopy(source)
         with pytest.raises(ValueError):

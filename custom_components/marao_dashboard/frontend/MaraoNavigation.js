@@ -28,7 +28,8 @@ export function updateFrontendClient(hass) {
           || record?.surface._refreshing || record?.surface._open || record?.surface._maintenance
           || findElements('marao-dashboard-panel').some(panel => panel._dirty || panel._busy)
           || findElements('marao-popup-card').some(popup => popup._open)); },
-        status: state => {
+        // Home Assistant owns feedback on ordinary dashboards. Package checks run in the background.
+        status: record?.nativeDashboard ? undefined : state => {
           if (editor) {editor._frontendStatus(state);return;}
           if (!record?.surface._refreshing && record?.surface._refreshFeedbackState !== 'hold') record?.surface._refreshFeedback(state);
         } };

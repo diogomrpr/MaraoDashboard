@@ -3,6 +3,33 @@ path: card-test
 icon: mdi:test-tube
 theme: Marao Dashboard
 cards:
+  - type: vertical-stack
+    cards:
+      - type: custom:marao-title-card
+        name: Aquecimento manual — exemplo
+      - type: markdown
+        content: "**Só entidades fictícias.** Com a leitura desligada, usa **Ligar
+          aquecimento** e **Desligar** no cartão ou popup. Liga a leitura para
+          recuperar o modo anterior. Para ver resposta parcial, desliga uma das
+          saídas durante o aquecimento."
+      - type: custom:marao-climate-card
+        entity_id: climate.marao_dashboard_test_manual
+        name: Divisão fictícia
+        variables:
+          temperature_entity: sensor.marao_dashboard_test_manual_temperature
+          manual_heat_entity: switch.marao_dashboard_test_manual_heat
+      - type: entities
+        title: Simulação segura
+        show_header_toggle: false
+        entities:
+          - entity: input_boolean.marao_dashboard_test_manual_reading
+            name: Leitura de temperatura disponível
+          - entity: input_boolean.marao_dashboard_test_manual_permission
+            name: Controlador permite aquecer
+          - entity: input_boolean.marao_dashboard_test_manual_output_a
+            name: Saída fictícia A
+          - entity: input_boolean.marao_dashboard_test_manual_output_b
+            name: Saída fictícia B
   - type: custom:marao-entity-group-card
     id: embedded-popup-example
     name: Custom popup (simulated)

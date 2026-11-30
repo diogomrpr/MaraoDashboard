@@ -4,7 +4,7 @@ const [rendering, navigationModule, pressModule, cameraOptions, connection] = aw
 const {
   popupContentError,
   weatherMarkup, styleWeatherPopup,
-  climateConfigError, climateHumidity,
+  climateConfigError, climateHumidity, climateManualState,
   activityTimestamp, activitySources, hasActivity,
   accessPopupTarget, registerPopupActions,
   popupViewError, popupGroupFromView, popupLabel,
@@ -1193,6 +1193,15 @@ function cardStyles() {
     .body.climate-card:has(>.climate-mode-picker) {grid-template-rows:auto 1fr auto auto;grid-template-areas:'title target' 'climate target' 'modes modes' 'state state';}
     .body.climate-card>.title {grid-area:title;font-size:var(--font-size-primary,1.125rem);}
     .body.climate-card>.climate-readings {grid-area:climate;min-width:0;overflow-wrap:anywhere;}
+    .body.manual-climate {display:flex;flex-direction:column;gap:12px;min-height:0;}
+    .body.manual-climate>:not(.problem) {visibility:visible;}
+    .manual-heating {display:grid;gap:12px;pointer-events:auto;overflow-wrap:anywhere;}
+    .manual-heat-actions {display:flex;flex-wrap:wrap;gap:8px;}
+    .manual-heat-actions button {min-width:48px;min-height:48px;flex:1 1 8em;padding:12px;white-space:normal;font:inherit;color:inherit;border:0;border-radius:16px;background:var(--secondary-background-color);pointer-events:auto;}
+    .body.manual-climate.complete-problem .manual-heat-actions button {pointer-events:auto;}
+    .manual-heat-actions button:focus {outline:none;}
+    .manual-heat-actions button:disabled {color:var(--disabled-text-color);}
+    .body.manual-climate.has-problem>.problem {position:relative;inset:auto;visibility:visible;}
     .body.climate-card .current-temperature {height:auto;white-space:normal;font-size:calc(var(--font-size-primary,1.125rem) * 3.1);line-height:1.15;}
     .climate-humidity {font-size:calc(var(--font-size-primary,1.125rem) * 1.2);line-height:1.25;}
     .climate-activity {font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-primary,700);line-height:1.25;}
@@ -2192,19 +2201,20 @@ export class MaraoCard extends BaseElement {
     const stateIcon = kind === "md_sensor_card" && value === "off" ? variables.off_icon
       : ["md_sensor_card", "md_battery_card"].includes(kind) ? variables.on_icon : kind === "md_vacuum_card" ? variables.icon : "";
     const icon = text(config.icon || stateIcon || state.attributes?.icon || (exhaust ? 'mdi:air-filter' : kind === 'md_dishwasher_card' ? 'mdi:dishwasher' : ''));
+    const manual = kind === "md_climate_card" ? climateManualState(config,this._hass) : null;
     const climate = kind === "md_climate_card" ? state.attributes || {} : null;
     const customLabel = text(variables.custom_label).trim();
     const displayValue = kind === "md_room_card" ? /[:：]$/.test(customLabel) ? "" : customLabel : redundantState
       ? /[:：]$/.test(customLabel) ? "" : customLabel
       : `${variables.custom_label || variables.md_label_prefix || ""}${summary?.label || (requestedClimate?.pending ? climateModeLabel(value, this._hass) : (formattedPrimary ? energyLabel(formattedPrimary, variables, this._hass) : entityStateLabel(state, entity, kind, this._hass)))}`;
-    const climatePending = requestedClimate?.pending ? `<div class="climate-pending" role="status">${esc(localize("climate.updating", this._hass, {}, "Updating…"))}</div>` : "";
-    const measuredTemperature = climateNumber(climate?.current_temperature);
+    const climatePending = !manual?.fallback && requestedClimate?.pending ? `<div class="climate-pending" role="status">${esc(localize("climate.updating", this._hass, {}, "Updating…"))}</div>` : "";
+    const measuredTemperature = manual?.configured ? manual.temperature : climateNumber(climate?.current_temperature);
     const currentTemperature = Number.isFinite(measuredTemperature) ? `${formatEnergyNumber(measuredTemperature, undefined, this._hass)}°` : "";
     const climateReadingLabel = currentTemperature ? localize("climate.current_temperature", this._hass, { value: currentTemperature }, `Current ${currentTemperature}`) : "";
     const climateModes = Array.isArray(climate?.hvac_modes) ? climate.hvac_modes.filter(Boolean).map(text) : [];
     const climateDetail=Boolean(climate && this.climateDetail);
     const modeHeading=`${localize('climate.mode',this._hass,{},languageCode(this._hass) === 'pt'?'Modo':'Mode')} - ${climateModeLabel(value,this._hass)}`;
-    const modeButtons = climate && (climateDetail || variables.enable_popup===false && variables.show_mode_buttons!==false)
+    const modeButtons = climate && !manual?.fallback && (climateDetail || variables.enable_popup===false && variables.show_mode_buttons!==false)
       ? `<div class="climate-mode-picker"><div class="climate-mode-heading">${esc(modeHeading)}</div><div class="climate-modes" role="group" aria-label="${esc(modeHeading)}">${climateModes.map(mode=>`<button class="climate-mode${mode===value?' active':''}" type="button" data-climate-mode="${esc(mode)}" aria-label="${esc(climateModeLabel(mode,this._hass))}" aria-pressed="${mode===value}"${controlsDisabled?' disabled':''}><ha-icon icon="${esc(climateModeIcon(mode))}" aria-hidden="true"></ha-icon></button>`).join('')}</div></div>` : '';
     const shortcuts = kind === "md_wallbox_current_card"
       ? (Array.isArray(config.variables?.shortcuts) ? config.variables.shortcuts : []).map(Number).filter(Number.isFinite).slice(0, 3)
@@ -2227,15 +2237,18 @@ export class MaraoCard extends BaseElement {
       ? `<div class="scene-options marao-dropdown" data-scene-picker data-scene-identity="${esc(JSON.stringify([entity,sceneOptions]))}"><button type="button" data-scene-select aria-label="${esc(this._label(entity, config, state))}" aria-haspopup="menu" aria-expanded="false"${controlsDisabled || !sceneOptions.length ? " disabled" : ""}><span data-scene-label>${esc(entityStateLabel(state, entity, kind, this._hass))}</span><ha-icon icon="mdi:chevron-down" aria-hidden="true"></ha-icon></button><div class="marao-dropdown-options" data-scene-menu role="menu" aria-label="${esc(this._label(entity, config, state))}" hidden>${sceneOptions.map(option=>`<button type="button" role="menuitemradio" tabindex="-1" data-scene-option="${esc(option)}" aria-checked="${!controlsDisabled && option === value}"${controlsDisabled ? " disabled" : ""}><span>${esc(option)}</span><ha-icon icon="mdi:check" aria-hidden="true"></ha-icon></button>`).join('')}</div></div>`
       : "";
     const humidity=climate?climateHumidity(variables,this._hass):null;
-    const climateControls = climate ? `<div class="climate-readings"><div class="climate current-temperature" aria-label="${esc(climateReadingLabel)}">${esc(currentTemperature || '—')}</div>${humidity===null?'':`<div class="climate-humidity" aria-label="${esc(localize('climate.humidity',this._hass,{},languageCode(this._hass) === 'pt'?'Humidade':'Humidity'))}">${esc(humidity)}</div>`}</div>` : "";
-    const climateActivity = climate && config.show_state !== false
+    const ptManual=languageCode(this._hass) === 'pt';
+    const manualText=(en,pt)=>ptManual?pt:en;
+    const manualControls=manual?.fallback?`<div class="manual-heating" role="group" aria-label="${esc(manualText('Manual heating','Aquecimento manual'))}"><div class="manual-no-reading" role="status">${esc(manual.missing?manualText('No temperature reading','Sem leitura de temperatura'):manualText('Returning to automatic control','A regressar ao controlo automático'))}</div><div class="manual-output" role="status">${esc(manual.status==='on'?manualText('Heating on','Aquecimento ligado'):manual.status==='off'?manualText('Heating off','Aquecimento desligado'):manual.status==='partial'?manualText('Partial response','Resposta parcial'):manualText('Output unconfirmed','Saída não confirmada'))}${manual.valid?` · ${manual.on}/${manual.total}`:''}</div>${manual.error?`<div role="alert">${esc(manualText(manual.error,manual.error==='Manual heating controller is unavailable or incompatible.'?'O controlador de aquecimento manual está indisponível ou é incompatível.':manual.error))}</div>`:''}${variables.manual_heat_entity?`<div class="manual-heat-actions"><button type="button" data-manual-heat="on"${this.preview||!manual.canStart||this._manualHeatPending?.has('on')?' disabled':''}>${esc(manualText('Turn heating on','Ligar aquecimento'))}</button><button type="button" data-manual-heat="off"${this.preview||!manual.canStop||this._manualHeatPending?.has('off')?' disabled':''}>${esc(manualText('Turn off','Desligar'))}</button></div>`:''}${this._manualHeatPending?.size?`<div role="status">${esc(manualText('Updating…','A atualizar…'))}</div>`:''}</div>`:'';
+    const climateControls = manual?.fallback ? manualControls : climate ? `<div class="climate-readings"><div class="climate current-temperature" aria-label="${esc(climateReadingLabel)}">${esc(currentTemperature || '—')}</div>${humidity===null?'':`<div class="climate-humidity" aria-label="${esc(localize('climate.humidity',this._hass,{},languageCode(this._hass) === 'pt'?'Humidade':'Humidity'))}">${esc(humidity)}</div>`}</div>` : "";
+    const climateActivity = climate && !manual?.fallback && config.show_state !== false
       ? `<div class="climate-activity">${esc(interactionUnavailable ? '—' : climateModeLabel(climate.hvac_action || state.state, this._hass))}</div>` : "";
     const previewAvailable = !loading && !interactionUnavailable && this._hass?.connected !== false && this._hass?.connection?.connected !== false;
     const mediaAvailable = previewAvailable && value !== "off";
     let media = "";
     if (camera && this.preview) media = `<div class="camera-preview">${!interactionUnavailable && pictureURL ? `<img src="${esc(pictureURL)}" alt="${esc(this._label(entity, config, state))}">` : ''}<span>${esc(localize(!interactionUnavailable && pictureURL ? 'camera.snapshot' : loading ? 'common.loading' : 'common.unavailable', this._hass))}</span></div>`;
 
-    const range = this._range(entity, state, kind, controlsDisabled, kind === 'md_cover_card' && config.show_state !== false ? displayValue : undefined);
+    const range = manual?.fallback ? "" : this._range(entity, state, kind, controlsDisabled, kind === 'md_cover_card' && config.show_state !== false ? displayValue : undefined);
     const stateInSlider = kind === 'md_cover_card' && Boolean(range);
     const artwork = !problem && kind === "md_media_card" && (!variables.now_playing || !["idle", "off", "standby"].includes(value)) && mediaAvailable && variables.md_show_background_art !== false && state.attributes?.entity_picture
       ? `<div class="media-artwork" aria-hidden="true"><img src="${esc(state.attributes.entity_picture)}" alt=""></div>` : "";
@@ -2286,7 +2299,7 @@ export class MaraoCard extends BaseElement {
     let action = config.tap_action || (popupHash ? { action: "navigate", navigation_path: popupHash, haptic: "heavy" } : isAction ? { action: "toggle", haptic: "heavy" } : null);
     if(kind==='md_media_app_card' && !config.tap_action && typeof variables.app_source==='string' && variables.app_source.trim())action={action:'call-service',service:'media_player.select_source',data:{source:variables.app_source},haptic:'heavy'};
     if (kind === "md_climate_card" && !config.tap_action) {
-      action = climateDefaultAction(climateModes, config.variables);
+      action = manual?.fallback ? variables.mode_selector_hash?{action:'navigate',navigation_path:variables.mode_selector_hash,haptic:'heavy'}:null : climateDefaultAction(climateModes, config.variables);
     }
     if (kind === "md_toggle_graph_card" && !config.tap_action && config.variables?.toggle_entity) {
       action = { action: "toggle", entity_id: config.variables.toggle_entity, haptic: "heavy" };
@@ -2365,7 +2378,7 @@ export class MaraoCard extends BaseElement {
       ? prepareLightTint(this.shadowRoot.querySelector('ha-card'), config, appearance, !problem && serviceReady) : null;
     const surfaceState = problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem,null,!glance)}"`
       : climateOutline ? ` style="outline:4px solid ${climateOutline};outline-offset:-4px"` : "";
-    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modeButtons ? " with-climate-modes" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${climate ? "" : iconElement}`}${climateControls}${climateStatus}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modeButtons}${readingContent}${vacuumControls}${problemMessage}${dishwasherOpener}${offlineHistory}${historyControl}${climate ? "" : graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
+    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modeButtons ? " with-climate-modes" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${climate ? "" : iconElement}`}${climateControls}${climateStatus}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modeButtons}${readingContent}${vacuumControls}${problemMessage}${dishwasherOpener}${offlineHistory}${historyControl}${climate ? "" : graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
     for (const button of this.shadowRoot.querySelectorAll('[data-exhaust-action]')) button.addEventListener('click', event => {
       event.stopPropagation(); haptic('heavy'); this._coverAction(entity, button.dataset.exhaustAction);
     });
@@ -2531,6 +2544,7 @@ export class MaraoCard extends BaseElement {
       });
     }
 
+    this.shadowRoot.querySelectorAll('[data-manual-heat]').forEach(button=>button.onclick=event=>{event.stopPropagation();event.preventDefault();if(!button.disabled)this._requestManualHeat(button.dataset.manualHeat);});
     this.shadowRoot.querySelectorAll('[data-climate-mode]').forEach(button=>button.addEventListener('click',event=>{event.stopPropagation();if(!button.disabled)this._setClimateMode(entity,button.getAttribute('data-climate-mode'));}));
     this.shadowRoot.querySelectorAll("[data-number-step]").forEach((button) => {
       button.addEventListener("click", (event) => {
@@ -2651,6 +2665,7 @@ export class MaraoCard extends BaseElement {
 
   _performAction(action, entity) {
     if (this.preview) return;
+    if(this._config.template==='md_climate_card'&&climateManualState(this._config,this._hass).fallback&&isServiceAction(action))return;
     if (this._config.template === 'md_camera_card' && action?.action === 'fullscreen') { haptic('heavy'); return this._camera?.fullscreen(); }
     if(this._config.template==='md_media_app_card' && isServiceAction(action) && (action.service||action.perform_action)==='media_player.select_source'){
       const target=action.target?.entity_id||action.entity_id||action.data?.entity_id||action.service_data?.entity_id||entity;
@@ -2716,6 +2731,7 @@ export class MaraoCard extends BaseElement {
     const state = stateOf(this._hass, entity);
     haptic("heavy");
     if (kind === "md_climate_card") {
+      if(climateManualState(this._config,this._hass).fallback)return;
       if (!serviceTargetReady(this._hass, entity)) return;
       const settings = climateSettings(entity, state);
       const data = climateTemperatureChange(settings.attributes, settings.mode, direction);
@@ -2735,7 +2751,17 @@ export class MaraoCard extends BaseElement {
     return this._callService(domainOf(entity), "set_value", { entity_id: entity, value });
   }
 
+  async _requestManualHeat(command) {
+    if(this.preview||!['on','off'].includes(command))return;
+    const status=climateManualState(this._config,this._hass),target=status.target,config=this._config;
+    if(!status.fallback||!(command==='on'?status.canStart:status.canStop)||this._manualHeatPending?.has(command))return;
+    this._manualHeatPending||=new Set();this._manualHeatPending.add(command);haptic('heavy');this._render();
+    try { await this._callService('switch',command==='on'?'turn_on':'turn_off',{entity_id:target}); }
+    finally {this._manualHeatPending.delete(command);if(this._config===config)this._render();}
+  }
+
   _setClimateMode(entity, mode) {
+    if(climateManualState(this._config,this._hass).fallback)return;
     if (!serviceConnectionReady(this._hass) || !entity || !serviceTargetReady(this._hass, entity) || !stateOf(this._hass, entity).attributes?.hvac_modes?.includes(mode)) return;
     haptic("heavy");
     return this._callService("climate", "set_hvac_mode", { entity_id: entity, hvac_mode: mode });
