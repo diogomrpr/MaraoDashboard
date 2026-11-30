@@ -1,4 +1,4 @@
-// MaraoFrontend.release {"compiler_contract":1,"identity":"1855349542f327a1f1c2d56f9b0e3cca61860965850a06a39584982cb9b7a5ee","package_version":"0.40.0","preload":["MaraoAssetURL.js","MaraoNavigation.js","MaraoNativeBootstrap.js","MaraoCards.js","MaraoCardRendering.js","MaraoNativeCards.js"]}
+// MaraoFrontend.release {"compiler_contract":1,"identity":"1218c2a30effd722a61b8e240921cc4465511a236c6a9159f1300743712dff50","package_version":"0.41.0","preload":["MaraoAssetURL.js","MaraoNavigation.js","MaraoNativeBootstrap.js","MaraoCards.js","MaraoCardRendering.js","MaraoNativeCards.js"]}
 const root = new URL('./', import.meta.url);
 const manifestURL = new URL('MaraoFrontend.release.json', root);
 const preloadFiles = ["MaraoAssetURL.js","MaraoNavigation.js","MaraoNativeBootstrap.js","MaraoCards.js","MaraoCardRendering.js","MaraoNativeCards.js"];
@@ -27,7 +27,7 @@ async function readRelease() {
 const transfer = globalThis.performance?.getEntriesByName?.(import.meta.url, 'resource').at(-1);
 const freshEntry = transfer?.responseStatus === 200 && transfer.transferSize > 300 &&
   transfer.encodedBodySize > 0 && !transfer.workerStart && !transfer.deliveryType;
-const meta = freshEntry ? {"compiler_contract":1,"identity":"1855349542f327a1f1c2d56f9b0e3cca61860965850a06a39584982cb9b7a5ee","package_version":"0.40.0","preload":["MaraoAssetURL.js","MaraoNavigation.js","MaraoNativeBootstrap.js","MaraoCards.js","MaraoCardRendering.js","MaraoNativeCards.js"]} : await readRelease();
+const meta = freshEntry ? {"compiler_contract":1,"identity":"1218c2a30effd722a61b8e240921cc4465511a236c6a9159f1300743712dff50","package_version":"0.41.0","preload":["MaraoAssetURL.js","MaraoNavigation.js","MaraoNativeBootstrap.js","MaraoCards.js","MaraoCardRendering.js","MaraoNativeCards.js"]} : await readRelease();
 const fileURL = file => new URL(meta.identity + '--' + file, root);
 window.MaraoInstalledFrontendPackage = {identity:meta.identity, package_version:meta.package_version, preload:meta.preload, entryURL:import.meta.url, rootURL:root.href, baseURL:root.href, manifestURL:manifestURL.href, manifestCheckedAt:performance.now(), readRelease};
 window.MaraoFrontendPackage ||= window.MaraoInstalledFrontendPackage;
