@@ -786,6 +786,28 @@
           ]
         },
         {
+          "key": "temperature_entity",
+          "label": "Actual temperature sensor",
+          "kind": "entity",
+          "selector": "entity",
+          "advanced": false,
+          "description": "Optional authoritative sensor; never substitute a retained climate reading when missing.",
+          "domains": [
+            "sensor"
+          ]
+        },
+        {
+          "key": "manual_heat_entity",
+          "label": "Manual heating switch",
+          "kind": "entity",
+          "selector": "entity",
+          "advanced": false,
+          "description": "Optional logical zone controller with versioned permission and confirmed output feedback.",
+          "domains": [
+            "switch"
+          ]
+        },
+        {
           "key": "humidity_entity",
           "label": "Humidity sensor",
           "kind": "entity",

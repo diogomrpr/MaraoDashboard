@@ -60,6 +60,8 @@ The table lists the shared catalog fields and this card’s structured options. 
 | `variables.active_color` | Active color | color | Not set | Active color for this card. |
 | `variables.show_graph` | Temperature graph | boolean | `false` | Temperature graph for this card. |
 | `variables.graph_entity` | Graph entity | entity | Not set | Graph entity for this card. Searchable suggestions are available. |
+| `variables.temperature_entity` | Actual temperature sensor | entity | Not set | Optional authoritative sensor; never substitute a retained climate reading when missing. Searchable suggestions are available. |
+| `variables.manual_heat_entity` | Manual heating switch | entity | Not set | Optional logical zone controller with versioned permission and confirmed output feedback. Searchable suggestions are available. |
 | `variables.humidity_entity` | Humidity sensor | sensor entity | Not set | Optional reported humidity; unset/null/empty hides the reading. Searchable suggestions are available. |
 | `variables.enable_popup` | Enable climate popup | boolean | `true` | Enable built-in details. False retains targets and exposes inline modes. |
 | `variables.show_mode_buttons` | Mode buttons | boolean | `true` | Show inline modes when the popup is disabled; details retain supported choices. |
@@ -75,6 +77,8 @@ Select **Open playground**, then choose a scenario to inspect its configuration 
 | Scenario | What it demonstrates |
 | --- | --- |
 | Default | Try the configured card with fictional devices. |
+| No temperature reading | The logical controller admits an explicit request; the website does not run the HA controller. |
+| Partial heating response | An unavailable output never becomes a confirmed success; Off remains accessible. |
 | Heat and off | Idle heat shows an orange border. |
 | Temperature range | Heat/cool mode exposes a low and high target. |
 | Off | Keep the last reported temperature while the thermostat is off. |

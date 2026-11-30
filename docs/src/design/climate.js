@@ -1,6 +1,8 @@
 import {scenarios} from './scenarios.js';
 // Localized gallery labels. Card markup and behavior come from the real Marao runtime.
 export const climateScenarios=scenarios('md_climate_card',{
+  'manual-no-reading':{pt:'Sem leitura de temperatura',descriptionPt:'Comandos manuais explícitos e estado confirmado das saídas.'},
+  'manual-partial':{pt:'Resposta parcial',descriptionPt:'Desligar continua acessível quando uma saída não responde.'},
   default:{pt:'Predefinido',descriptionPt:'Leitura medida e objetivo com modos disponíveis.'},
   'single-mode':{pt:'Aquecer e desligar',descriptionPt:'Em espera no modo aquecimento, o cartão tem um contorno laranja.'},
   range:{pt:'Intervalo de temperatura',descriptionPt:'Objetivos inferior e superior no modo automático.'},

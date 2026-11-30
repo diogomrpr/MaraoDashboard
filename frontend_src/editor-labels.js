@@ -28,6 +28,7 @@ export const PT_LABELS = {
   "Summary entities": "Entidades do resumo",
   "Custom": "Personalizado",
   "Popup content must use a native Sections layout.": "O conteúdo do popup tem de usar uma disposição Secções nativa.",
+'Actual temperature sensor':'Sensor de temperatura real','Manual heating switch':'Switch de aquecimento manual','Choose a temperature sensor.':'Escolha um sensor de temperatura.','Choose a manual heating switch.':'Escolha um switch de aquecimento manual.',
   "Apple TV options":"Opções da Apple TV",
   "Add entity":"Adicionar entidade",
   "Grid group identity is ambiguous. Edit the original YAML to preserve its options.":"A identidade do grupo de grelha é ambígua. Edite o YAML original para preservar as suas opções.",
