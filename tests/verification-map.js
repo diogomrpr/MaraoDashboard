@@ -39,7 +39,7 @@ const components = {
   weather: {units:[['weather-presentation'],['weather-station'],['marao-card-visibility','configured weather|state labels use native domain']],editor:true},
   'floor-plan': { units: [['floor-plan'], ['editor-model'], ['editor-panel'], ['native-compiler']], editor: true, package: true },
   'native-source': { units: [['native-source'], ['native-compiler'], ['native-session'], ['native-strategy'], ['native-dependencies'], ['native-package'], ['native-cards'], ['native-card-editor'], ['native-bootstrap'], ['native-edit-context'], ['dashboard-settings'], ['ordinary-conversion'], ['ordinary-provenance'], ['migration-archive'], ['migration-archive-store'], ['ordinary-session'], ['ordinary-migration-ui'], ['converter']], python: ['test_frontend_compiler'], editor: true, upgrade: true },
-  'navbar-startup': { units: [['frontend-refresh'], ['marao-navbar-card'], ['marao-history-cards'], ['marao-text-scale'], ['gallery-cases'], ['package-boundary']],
+  'navbar-startup': { units: [['entry-recovery'], ['frontend-refresh'], ['marao-navbar-card'], ['marao-history-cards'], ['marao-text-scale'], ['gallery-cases'], ['package-boundary']],
     python: [], editor: true,
     browser: [
       browser('navbar-startup:ha', 'test-ha-navbar-startup'),
@@ -176,6 +176,8 @@ const rules = [
   [/^(?:frontend_src\/(?:dashboard-settings(?:-dialog|-validation)?|popup-sync|native-bootstrap|native-card-(?:metadata|language|data)|native-cards|card-composition|native-card-editor|card-form-tools|dashboard-migration-settings|migration-archive(?:-store)?|recovery-hash|ordinary-model|ordinary-provenance|ordinary-session|ordinary-migration-ui|legacy-model)\.js|tests\/frontend\/(?:dashboard-settings|migration-archive(?:-store)?|ordinary-[\w-]+|native-cards|native-card-editor|native-bootstrap|card-composition)\.test\.js)$/, ['native-source', 'navbar']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoDishwasherControls\.js$/, ['security', 'scroll']],
   [/^frontend_src\/native-card-data-plugin\.cjs$/, ['native-source', 'packaging']],
+  [/^frontend_src\/frontend-entry\.js$/, ['native-source', 'navbar-startup']],
+  [/^frontend_src\/entry-recovery\.js$|^tests\/frontend\/entry-recovery\.test\.js$/, ['navbar-startup']],
   [/^ha-test\/compact-migration-origin\.mjs$/, ['native-source']],
   [/^ha-test\/upgrade\/fixtures\/(?:ordinary-baseline|v0\.23\.4-ordinary-(?:envelope|expected|source))\.json$/, ['native-source']],
   [/^tests\/frontend\/native-edit-context\.test\.js$|^custom_components\/marao_dashboard\/frontend\/MaraoNativeContext\.js$/, ['native-source']],

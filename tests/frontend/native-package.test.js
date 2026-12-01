@@ -117,58 +117,74 @@ test('HACS staging has one complete dist graph, reproducible identity and no sta
     assert.equal(nextCli.status,0,nextCli.stderr);assert.equal(JSON.parse(nextCli.stdout).package_version,'0.22.0-beta.2');
   } finally {fs.rmSync(directory,{recursive:true,force:true});}
 });
-test('a cached HACS loader hints only installed modules until a runtime owns the document', async t => {
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'marao-loader-'));
-  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
-  const loader=path.join(directory,'MaraoFrontend.js'), identity='a'.repeat(64);
-  fs.copyFileSync(path.resolve('dist/MaraoFrontend.js'),loader);
-  for(const file of ['MaraoNativeDashboard.js','MaraoDashboard.js']) fs.writeFileSync(path.join(directory,identity+'--'+file),'export {};');
-  const resolver=identity+'--MaraoAssetURL.js';
-  const original={window:globalThis.window,document:globalThis.document,fetch:globalThis.fetch};
-  t.after(()=>Object.assign(globalThis,original));
-  const hints=[],requests=[];
-  let entryText='// Previously installed loader without an embedded release record';
-  globalThis.fetch=async(url,options)=>{
-    assert.equal(options.cache,'no-store');
-    const file=path.basename(new URL(url).pathname);
+test('a cached HACS loader finds the installed graph on HTTPS and across rollbacks', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'marao-loader-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  const built = await buildFrontend(path.join(directory, 'package'));
+  const dist = path.join(built.destination, 'dist'), loader = path.join(directory, 'MaraoFrontend.js');
+  const source = fs.readFileSync(path.join(dist, 'MaraoFrontend.js'), 'utf8');
+  fs.writeFileSync(loader, source);
+  const marker = '// MaraoFrontend.release ';
+  const delivered = JSON.parse(source.split('\n', 1)[0].slice(marker.length));
+  const inventory = JSON.parse(fs.readFileSync(path.join(dist, 'MaraoFrontend.release.json')));
+  assert.equal(delivered.identity, inventory.identity);
+  assert.ok(inventory.files['MaraoFrontend.js']);
+
+  const installed = 'a'.repeat(64), resolver = installed+'--MaraoAssetURL.js';
+  const hints = [], requests = [];
+  let response = new Response("const manifestURL = new URL('MaraoFrontend.release.json', import.meta.url);",
+    {headers:{'Content-Type':'text/javascript; charset=utf-8'}});
+  const original = {window:globalThis.window, document:globalThis.document, fetch:globalThis.fetch, performance:globalThis.performance};
+  t.after(() => Object.assign(globalThis, original));
+  globalThis.window = {};
+  globalThis.document = {createElement:()=>({}), head:{append:link => hints.push(link.href)}};
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(input);
+    assert.equal(options.cache, 'no-store');
+    assert.ok(url.searchParams.get('marao_release'), 'A stale worker or intermediary cannot select the old URL key');
+    const file = path.basename(url.pathname);
     requests.push(file);
-    if(file==='MaraoFrontend.js')return new Response(entryText);
-    assert.equal(file,'MaraoFrontend.release.json');
-    return Response.json({compiler_contract:1,identity,files:{[resolver]:'checksum'}});
+    if (file === 'MaraoFrontend.js') return response.clone();
+    assert.equal(file, 'MaraoFrontend.release.json');
+    return Response.json({compiler_contract:1, identity:installed, files:{[resolver]:'checksum', [installed+'--MaraoNativeDashboard.js']:'checksum', [installed+'--MaraoDashboard.js']:'checksum'}});
   };
-  globalThis.window={};
-  globalThis.document={createElement:()=>({}),head:{append:link=>hints.push([link.rel,path.basename(new URL(link.href).pathname)])}};
-  await import(pathToFileURL(loader));
-  assert.deepEqual(hints,[['modulepreload',resolver]],'An older install can omit newer bootstrap modules');
-  window.MaraoDashboardRuntime={};
-  await import(pathToFileURL(loader).href+'?second-registration');
-  assert.equal(hints.length,1,'A second resource keeps the active graph');
-  assert.deepEqual(requests,['MaraoFrontend.js','MaraoFrontend.release.json','MaraoFrontend.js','MaraoFrontend.release.json']);
-  const meta=JSON.parse(fs.readFileSync(path.resolve('dist/MaraoFrontend.release.json')));
-  entryText=fs.readFileSync(path.resolve('dist/MaraoFrontend.js'),'utf8');
-  const readRelease=window.MaraoInstalledFrontendPackage.readRelease;
-  requests.length=0;
-  const current=await readRelease();
-  assert.equal(current.identity,meta.identity);
-  assert.equal(current.package_version,meta.package_version);
-  assert.ok(current.preload.every(file=>Object.hasOwn(meta.files,meta.identity+'--'+file)));
-  const previousPerformance=globalThis.performance;
-  t.after(()=>{globalThis.performance=previousPerformance;});
-  const timing={responseStatus:200,transferSize:1300,encodedBodySize:1000,workerStart:0,deliveryType:''};
-  globalThis.performance={now:()=>0,getEntriesByName:()=>[timing]};
-  for(const file of ['MaraoNativeDashboard.js','MaraoDashboard.js']) fs.writeFileSync(path.join(directory,meta.identity+'--'+file),'export {};');
-  await import(pathToFileURL(loader).href+'?fresh-network');
-  assert.equal(requests.length,1,'A full same-origin network response already identifies its version');
-  timing.workerStart=1;
-  await import(pathToFileURL(loader).href+'?service-worker');
-  assert.equal(requests.length,2,'A worker-served response still checks the installed version');
-  requests.length=0;
-  const different='b'.repeat(64);
-  entryText=entryText.replace(meta.identity,different);
-  assert.equal((await readRelease()).identity,different,'Same-length replacement is visible on the next check');
-  entryText=entryText.replace(different,'invalid');
-  await assert.rejects(readRelease(),/Invalid Marao frontend identity/);
-  assert.deepEqual(requests,Array(2).fill('MaraoFrontend.js'),'Reads the current release record without downloading the hash inventory');
+  for (const file of ['MaraoNativeDashboard.js', 'MaraoDashboard.js']) {
+    fs.writeFileSync(path.join(directory, installed+'--'+file), 'export {};');
+  }
+  await Promise.all(['?first','?duplicate'].map(query => import(pathToFileURL(loader).href+query)));
+  assert.deepEqual(requests, ['MaraoFrontend.js','MaraoFrontend.release.json'], 'Duplicate registrations share one version lookup');
+  assert.deepEqual(hints.map(url => path.basename(new URL(url).pathname)), [resolver], 'A rollback only hints files present in the old inventory');
+  assert.equal(window.MaraoInstalledFrontendPackage.identity, installed);
+  const {readRelease} = window.MaraoInstalledFrontendPackage;
+  requests.length = 0;
+  response = new Response(marker+JSON.stringify(delivered));
+  assert.equal((await readRelease()).identity, delivered.identity);
+  response = new Response(marker+JSON.stringify({...delivered, identity:'invalid'}));
+  await assert.rejects(readRelease(), /Invalid Marao frontend identity/);
+  response = new Response('<!doctype html><title>Proxy sign-in</title>');
+  await assert.rejects(readRelease(), /Unrecognized Marao frontend resource/);
+  response = new Response(null, {status:503});
+  await assert.rejects(readRelease(), /503/);
+  assert.deepEqual(requests, Array(4).fill('MaraoFrontend.js'), 'A corrupt or unavailable current release stays a visible error');
+
+  // A proxy can answer 200 with a complete but obsolete registered entry.
+  // Exercise that timing with the same startup function that the candidate bundled.
+  const {startFrontend} = await import('../../frontend_src/frontend-entry.js');
+  const timing = {responseStatus:200, transferSize:1300, encodedBodySize:1000, workerStart:0, deliveryType:''};
+  globalThis.performance = {now:()=>0, getEntriesByName:()=>[timing]};
+  response = new Response(marker+JSON.stringify({...delivered, identity:installed}));
+  for (const [origin, selected, discovery] of [
+    ['https://outside.example', installed, true],
+    ['http://192.168.0.28', delivered.identity, false],
+  ]) {
+    globalThis.window = {};
+    requests.length = 0;
+    const modules = [];
+    await startFrontend(origin+'/hacsfiles/MaraoDashboard/MaraoFrontend.js?hacstag=1', delivered, url => modules.push(url.href));
+    assert.deepEqual(requests, discovery ? ['MaraoFrontend.js'] : []);
+    assert.deepEqual(modules, ['MaraoNativeDashboard.js','MaraoDashboard.js'].map(file =>
+      origin+'/hacsfiles/MaraoDashboard/'+selected+'--'+file));
+  }
 });
 
 test('Duplicate frontend entry points share one document runtime without mixing graph ownership', async t => {

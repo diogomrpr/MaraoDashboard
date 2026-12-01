@@ -2,6 +2,27 @@
 
 ## ADDED Requirements
 
+### Requirement: Recovery while the HACS frontend starts
+
+When the registered HACS resource executes and Home Assistant exposes an active dashboard with Marao navigation enabled, Marao SHALL provide a visible bottom navbar control to clear the frontend cache and reload while the configured navbar is unavailable. Rendering this control SHALL be independent of release information, other Marao modules and card initialization. Recovery SHALL use the current dashboard and preserve existing edit, modal and unsaved-work protections.
+
+#### Scenario: External address opens with a failed dependency
+
+- **WHEN** Home Assistant shows the dashboard and the registered Marao resource runs, but a release check or a required navigation or card script stalls or fails
+- **THEN** the user can reach cache recovery at the bottom of the active dashboard before the configured navbar appears
+- **AND** underlying configuration and loading errors remain visible
+
+#### Scenario: Configured navbar takes ownership
+
+- **WHEN** the configured navbar becomes available
+- **THEN** it replaces the temporary control and uses the dashboard's saved destinations
+- **AND** only one navbar owns recovery on the page
+
+#### Scenario: Navigation is disabled or the user leaves
+
+- **WHEN** the active dashboard has deliberately empty navigation or the user leaves the dashboard that owns recovery
+- **THEN** Marao releases the temporary control and Home Assistant retains control of its shell
+
 ### Requirement: Navbar is the first usable Marao surface
 Once HA supplies a valid nonempty navbar configuration, Marao SHALL make navigation and its frontend-refresh hold the first usable Marao surface, independently of optional dashboard content readiness. This SHALL work for generated, native-dashboard and standalone native navbar hosts without waiting for entity data or a server-side card-compilation response.
 

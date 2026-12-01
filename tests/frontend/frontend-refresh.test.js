@@ -224,7 +224,11 @@ test('native cache refresh replaces the exact startup loader HTTP cache entry be
   e.host.MaraoFrontendPackage={rootURL:base,manifestURL:base+'MaraoFrontend.release.json'};
   e.host.performance.getEntriesByType=()=>[{name:'https://else.invalid/MaraoFrontend.js'}, {name:registered}];
   e.host.caches={keys:async()=>{order.push('clear');return [];}};
-  e.host.fetch=async(url,options)=>{e.requests.push([url,options]);return {ok:true,text:async()=>{order.push('loader-consumed');return 'fresh startup';}};};
+  e.host.fetch=async(url,options)=>{
+    e.requests.push([url,options]);
+    if (new URL(url).pathname === '/manifest.json') return Response.json({name:'Home Assistant'});
+    return {ok:true,headers:new Headers({'content-type':'text/javascript'}),text:async()=>{order.push('loader-consumed');return 'fresh startup';}};
+  };
   const replace=e.host.location.replace;e.host.location.replace=url=>{order.push('navigate');replace(url);};
   await e.run();
   assert.equal(e.requests.length,2);assert.equal(e.requests[1][0],registered);
@@ -235,8 +239,37 @@ test('native cache refresh replaces the exact startup loader HTTP cache entry be
 test('a missing startup loader reports failure instead of reloading the old cached package',async t=>{
   const e=environment(t),base=e.host.location.origin+'/hacsfiles/example/';
   e.host.MaraoFrontendPackage={rootURL:base,manifestURL:base+'MaraoFrontend.release.json',entryURL:base+'MaraoFrontend.js?hacstag=registered'};
-  e.host.fetch=async(url,options)=>{if(options.method==='GET')assert.equal(url,e.host.MaraoFrontendPackage.entryURL);return {ok:options.method==='HEAD',text:async()=>''};};
+  e.host.fetch=async url=>{
+    if (new URL(url).pathname === '/manifest.json') return Response.json({name:'Home Assistant'});
+    assert.equal(url,e.host.MaraoFrontendPackage.entryURL);
+    return new Response(null,{status:404});
+  };
   await assert.rejects(e.run(),{code:'failed'});assert.equal(e.urls.length,0);assert.equal(e.statuses.at(-1),'failed');
+});
+
+test('entry recovery clears the registered HACS folder before any package metadata loads', async t=>{
+  const e=environment(t), rootURL=e.host.location.origin+'/hacsfiles/marao/';
+  const packageInfo={rootURL,entryURL:rootURL+'MaraoFrontend.js?hacstag=123',manifestURL:rootURL+'MaraoFrontend.release.json'};
+  const cached=[rootURL+'old--MaraoNavigation.js',e.host.location.origin+'/hacsfiles/other/card.js'];
+  const deleted=[];
+  e.host.caches={keys:async()=>['file-cache'],open:async()=>({
+    keys:async()=>cached.map(request), delete:async entry=>deleted.push(entry.url),
+  })};
+  let loginPage=true;
+  e.host.fetch=async (url,options)=>{
+    if (url === packageInfo.entryURL) return new Response('export {};',{headers:{'content-type':'text/javascript'}});
+    assert.equal(new URL(url).pathname,'/manifest.json');
+    assert.equal(options.cache,'no-store');
+    return loginPage ? new Response('<html></html>',{headers:{'content-type':'text/html'}}) : Response.json({name:'Home Assistant'});
+  };
+  await assert.rejects(refreshFrontend({host:e.host,packageInfo}),{code:'offline'});
+  assert.deepEqual(deleted,[]);
+  loginPage=false;
+  const pending=refreshFrontend({host:e.host,packageInfo});
+  assert.equal(e.run(),pending,'The navbar handoff shares the in-flight reload');
+  await pending;
+  assert.deepEqual(deleted,[cached[0]]);
+  assert.equal(e.urls.length,1);
 });
 
 test('supported native reset unloads without a second web navigation', async t => {

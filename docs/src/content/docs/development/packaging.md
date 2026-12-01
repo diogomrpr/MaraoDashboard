@@ -11,7 +11,7 @@ HACS installs the flat frontend graph in `dist/`. It does not install the retain
 npm run build:hacs
 ```
 
-The build regenerates editor bundles, stages the native frontend and replaces root `dist/` and `hacs.json`. The stable loader reads `MaraoFrontend.release.json`; its content identity and file hashes describe the complete graph. Do not edit generated distribution files or combine assets from different builds.
+The build regenerates editor bundles, stages the native frontend and replaces root `dist/` and `hacs.json`. The stable loader includes the cache recovery control. Its first line identifies the installed release for startup and update checks. The full file inventory and hashes are in `MaraoFrontend.release.json`. Distribute the files from the same build together.
 
 Build the standalone offline converter with:
 

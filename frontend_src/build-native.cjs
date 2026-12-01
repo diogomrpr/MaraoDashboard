@@ -36,7 +36,15 @@ async function buildFrontend(destination = path.join(root,'ha-test/.cache/native
     else if (item.isFile()) files.push(relative);
   }};
   visit(frontend);
+  // The stable entry must mount recovery before its first network dependency.
+  // Hash the compiled bytes so every bundled recovery dependency participates in the identity.
+  const entryBundle = await esbuild.build({
+    stdin:{contents:"import {startFrontend} from './frontend-entry.js'; await startFrontend(import.meta.url, MARAO_RELEASE);",resolveDir:__dirname},
+    bundle:true, write:false, format:'esm', platform:'browser', target:'es2022', minify:true, legalComments:'eof',
+  });
+  const stableEntry = entryBundle.outputFiles[0].text;
   const digest = crypto.createHash('sha256');
+  digest.update(stableEntry);
   digest.update('package_version\0'+version+'\0');
   digest.update(fs.readFileSync(__filename));
   const mediaHashes = new Map();
@@ -99,51 +107,9 @@ Object.setPrototypeOf(AssetURL, globalThis.URL);
     'MaraoCards.js', 'MaraoCardRendering.js', 'MaraoNativeCards.js'];
   const descriptor = {compiler_contract:1, identity, package_version:version,
     preload:preloadFiles.filter(file => fs.existsSync(path.join(dist,identity+'--'+file)))};
-  const loader = `${releaseMarker}${JSON.stringify(descriptor)}
-const root = new URL('./', import.meta.url);
-const manifestURL = new URL('MaraoFrontend.release.json', root);
-const preloadFiles = ${JSON.stringify(preloadFiles)};
-async function readRelease() {
-  const options = {cache:'no-store', credentials:'same-origin'};
-  const entry = await fetch(new URL('MaraoFrontend.js', root), options);
-  if (!entry.ok) throw new Error('Marao frontend installation is incomplete.');
-  const firstLine = (await entry.text()).split('\\n', 1)[0];
-  const marker = ${JSON.stringify(releaseMarker)};
-  let meta;
-  if (firstLine.startsWith(marker)) {
-    meta = JSON.parse(firstLine.slice(marker.length));
-    if (!Array.isArray(meta.preload)) throw new Error('Invalid Marao release descriptor.');
-  } else {
-    // Older entries have no record. Their full manifest is authoritative.
-    const response = await fetch(manifestURL, options);
-    if (!response.ok) throw new Error('Marao frontend installation is incomplete.');
-    meta = await response.json();
-    meta.preload = preloadFiles.filter(file => Object.hasOwn(meta.files || {}, meta.identity+'--'+file));
-  }
-  if (meta.compiler_contract !== 1 || typeof meta.identity !== 'string' || !/^[a-f0-9]{64}$/.test(meta.identity)) throw new Error('Invalid Marao frontend identity.');
-  return meta;
-}
-// A full network response already delivered this exact entry. Cached, worker
-// and unobservable responses still discover the installed release explicitly.
-const transfer = globalThis.performance?.getEntriesByName?.(import.meta.url, 'resource').at(-1);
-const freshEntry = transfer?.responseStatus === 200 && transfer.transferSize > 300 &&
-  transfer.encodedBodySize > 0 && !transfer.workerStart && !transfer.deliveryType;
-const meta = freshEntry ? ${JSON.stringify(descriptor)} : await readRelease();
-const fileURL = file => new URL(meta.identity + '--' + file, root);
-window.MaraoInstalledFrontendPackage = {identity:meta.identity, package_version:meta.package_version, preload:meta.preload, entryURL:import.meta.url, rootURL:root.href, baseURL:root.href, manifestURL:manifestURL.href, manifestCheckedAt:performance.now(), readRelease};
-window.MaraoFrontendPackage ||= window.MaraoInstalledFrontendPackage;
-if (!window.MaraoDashboardRuntime && globalThis.document?.head) {
-  for (const file of preloadFiles) {
-    if (!meta.preload.includes(file)) continue;
-    const link = document.createElement('link');
-    link.rel = 'modulepreload';
-    link.href = fileURL(file).href;
-    document.head.append(link);
-  }
-}
-await Promise.all(['MaraoNativeDashboard.js', 'MaraoDashboard.js'].map(file => import(fileURL(file))));
-`;
-  fs.writeFileSync(path.join(dist,'MaraoFrontend.js'),loader);
+  const record = JSON.stringify(descriptor);
+  // Older cached loaders also use this first-line record to select the installed graph.
+  fs.writeFileSync(path.join(dist,'MaraoFrontend.js'),releaseMarker + record + '\nconst MARAO_RELEASE=' + record + ';\n' + stableEntry);
   fs.writeFileSync(path.join(dist,'MaraoAuthoring.json'),JSON.stringify({authoring_contract:1,package_version:version,identity,assets:{metadata:names['MaraoAuthoring.metadata.json'],schema:names['MaraoAuthoring.schema.json'],guide:names['MaraoAuthoring.md'],module:names['MaraoAuthoring.js'],cli:names['MaraoAuthoringCLI.mjs']}})+'\n');
   const hashes = Object.fromEntries(fs.readdirSync(dist).sort().map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(dist,file))).digest('hex')]));
   fs.writeFileSync(path.join(dist,'MaraoFrontend.release.json'),JSON.stringify({identity,package_version:version,compiler_contract:1,authoring:'MaraoAuthoring.json',files:hashes})+'\n');
