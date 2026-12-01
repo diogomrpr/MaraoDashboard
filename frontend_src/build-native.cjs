@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
+const {assetResolver, buildCore, coreFacade} = require('./build-frontend-core.cjs');
 const root = path.resolve(__dirname,'..');
 const hash = value => crypto.createHash('sha256').update(value).digest('base64');
 
@@ -36,15 +37,7 @@ async function buildFrontend(destination = path.join(root,'ha-test/.cache/native
     else if (item.isFile()) files.push(relative);
   }};
   visit(frontend);
-  // The stable entry must mount recovery before its first network dependency.
-  // Hash the compiled bytes so every bundled recovery dependency participates in the identity.
-  const entryBundle = await esbuild.build({
-    stdin:{contents:"import {startFrontend} from './frontend-entry.js'; await startFrontend(import.meta.url, MARAO_RELEASE);",resolveDir:__dirname},
-    bundle:true, write:false, format:'esm', platform:'browser', target:'es2022', minify:true, legalComments:'eof',
-  });
-  const stableEntry = entryBundle.outputFiles[0].text;
   const digest = crypto.createHash('sha256');
-  digest.update(stableEntry);
   digest.update('package_version\0'+version+'\0');
   digest.update(fs.readFileSync(__filename));
   const mediaHashes = new Map();
@@ -55,6 +48,8 @@ async function buildFrontend(destination = path.join(root,'ha-test/.cache/native
       mediaHashes.set(file, crypto.createHash('sha256').update(bytes).digest('hex'));
     }
   }
+  const {code:coreCode, coreFiles} = await buildCore(frontend, files, mediaHashes);
+  digest.update(coreCode).update(fs.readFileSync(require.resolve('./build-frontend-core.cjs')));
   const identity = digest.digest('hex');
   fs.rmSync(destination,{recursive:true,force:true});
   // Any attached release asset makes HACS prefer assets: upload the entire flat graph together.
@@ -65,26 +60,29 @@ async function buildFrontend(destination = path.join(root,'ha-test/.cache/native
   const names = Object.fromEntries(files.map(file=>[file,`${mediaHashes.get(file) || identity}--${file.replaceAll('/','--')}`]));
   if (new Set(files.map(file=>file.replaceAll('/','--'))).size !== files.length) throw new Error('Ambiguous flat asset names.');
   const resolver = `${identity}--MaraoAssetURL.js`;
-  const resolverEntries = files.map(file => mediaHashes.has(file) ? [file, mediaHashes.get(file)] : [file]);
-  fs.writeFileSync(path.join(dist,resolver),`const files = new Map(${JSON.stringify(resolverEntries)});
-const root = new globalThis.URL('./', import.meta.url);
-export function AssetURL(input, base) {
-  const url = new globalThis.URL(input, base);
-  if (url.origin === root.origin && url.pathname.startsWith(root.pathname)) {
-    const file = url.pathname.slice(root.pathname.length);
-    if (files.has(file)) url.pathname = root.pathname + (files.get(file) || '${identity}') + '--' + file.replaceAll('/', '--');
-  }
-  return url;
-}
-AssetURL.prototype = globalThis.URL.prototype;
-Object.setPrototypeOf(AssetURL, globalThis.URL);
-`);
+  fs.writeFileSync(path.join(dist, resolver), assetResolver(files, mediaHashes, JSON.stringify(identity)));
   const temporary = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'marao-flat-build-'));
   try {
     const inject = path.join(temporary,'url.js');
     fs.writeFileSync(inject,`export {AssetURL as URL} from './${resolver}';`);
-    const compiled = await esbuild.build({entryPoints:Object.fromEntries(files.filter(file=>file.endsWith('.js')).map(file=>[names[file].slice(0,-3),sourceFile(file)])),outdir:dist,bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'eof',inject:[inject],external:[`./${resolver}`],logLevel:'silent'});
-    for (const output of compiled.outputFiles) fs.writeFileSync(output.path,output.contents);
+    const compiled = await esbuild.build({
+      entryPoints:Object.fromEntries(files.filter(file=>file.endsWith('.js')).map(file=>[names[file].slice(0,-3),sourceFile(file)])),
+      outdir:dist, bundle:true, write:false, metafile:true, format:'esm', platform:'browser', target:'es2022',
+      minify:true, legalComments:'eof', inject:[inject], external:[`./${resolver}`], logLevel:'silent',
+      plugins:[{name:'marao-shared-core', setup(build) {
+        build.onResolve({filter:/^\.\.?\//}, args => {
+          const file = path.relative(frontend, path.resolve(args.resolveDir, args.path)).split(path.sep).join('/');
+          if (coreFiles.has(file)) return {path:'./'+names[file],external:true};
+        });
+      }}],
+    });
+    const details = new Map(Object.entries(compiled.metafile.outputs).map(([file, info]) => [path.resolve(file), info]));
+    const originalNames = new Map(Object.entries(names).map(([file, flat]) => [flat, file]));
+    for (const output of compiled.outputFiles) {
+      const file = originalNames.get(path.basename(output.path));
+      const contents = coreFiles.has(file) ? coreFacade(file, details.get(output.path).exports, identity) : output.contents;
+      fs.writeFileSync(output.path, contents);
+    }
   } finally {fs.rmSync(temporary,{recursive:true,force:true});}
   for (const file of files.filter(file=>!file.endsWith('.js'))) {
     if (file.endsWith('.css')) {
@@ -103,13 +101,12 @@ Object.setPrototypeOf(AssetURL, globalThis.URL);
   // Every HACS version installs the same entry name. A cached loader can read
   // this public record from the current installation, including after rollback.
   const releaseMarker = '// MaraoFrontend.release ';
-  const preloadFiles = ['MaraoAssetURL.js', 'MaraoNavigation.js', 'MaraoNativeBootstrap.js',
-    'MaraoCards.js', 'MaraoCardRendering.js', 'MaraoNativeCards.js'];
-  const descriptor = {compiler_contract:1, identity, package_version:version,
-    preload:preloadFiles.filter(file => fs.existsSync(path.join(dist,identity+'--'+file)))};
-  const record = JSON.stringify(descriptor);
-  // Older cached loaders also use this first-line record to select the installed graph.
-  fs.writeFileSync(path.join(dist,'MaraoFrontend.js'),releaseMarker + record + '\nconst MARAO_RELEASE=' + record + ';\n' + stableEntry);
+  const record = JSON.stringify({compiler_contract:1, identity, package_version:version, preload:[]});
+  const entry = releaseMarker + record + '\nconst MARAO_RELEASE=' + record + ';\n' + coreCode;
+  fs.writeFileSync(path.join(dist,'MaraoFrontend.js'),entry);
+  // Cached pre-bundle loaders request immutable module names. Those facades
+  // can share this exact version even after another release replaces the entry.
+  fs.writeFileSync(path.join(dist,identity+'--MaraoCore.js'),entry);
   fs.writeFileSync(path.join(dist,'MaraoAuthoring.json'),JSON.stringify({authoring_contract:1,package_version:version,identity,assets:{metadata:names['MaraoAuthoring.metadata.json'],schema:names['MaraoAuthoring.schema.json'],guide:names['MaraoAuthoring.md'],module:names['MaraoAuthoring.js'],cli:names['MaraoAuthoringCLI.mjs']}})+'\n');
   const hashes = Object.fromEntries(fs.readdirSync(dist).sort().map(file=>[file,crypto.createHash('sha256').update(fs.readFileSync(path.join(dist,file))).digest('hex')]));
   fs.writeFileSync(path.join(dist,'MaraoFrontend.release.json'),JSON.stringify({identity,package_version:version,compiler_contract:1,authoring:'MaraoAuthoring.json',files:hashes})+'\n');

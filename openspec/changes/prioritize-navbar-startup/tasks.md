@@ -1,6 +1,12 @@
 # Tasks
 
-Implement this as the next navbar/recovery priority, before further camera-quality work. Batch the related runtime/native/gesture changes, adding each group's checks and documentation alongside its implementation. All tasks are pending; planning validation is not runtime proof.
+## Installed HACS core and optional requests
+
+- [x] Package configured navigation, guarded recovery and ordinary Marao card controls together in the registered HACS resource.
+- [x] Request additional JavaScript when the active view, opened sheet or editor uses the feature.
+- [x] Verify in local Chromium that configured routes, an ordinary light and a sensor render with every secondary script and release probe blocked. Exercise dirty-work protection and an actual cache-busting reload, a failed and successful editor request, and the same raw timeline route with its runtime unavailable and available.
+
+- [x] Install the packaged core on disposable Home Assistant and confirm its configured navbar, ordinary cards and one cache recovery reload with the secondary scripts blocked.
 
 ## 1. Record scope and compatibility
 

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const frontend = path.resolve(__dirname, '../custom_components/marao_dashboard/frontend');
-const source = fs.readFileSync(path.join(frontend, 'MaraoRuntime.js'), 'utf8');
+const source = fs.readFileSync(path.join(frontend, 'MaraoRuntimeCore.js'), 'utf8');
 const navigation = fs.readFileSync(path.join(frontend, 'MaraoNavigation.js'), 'utf8');
 const navigationTranslations = navigation.slice(navigation.indexOf('export const navigationTranslations = ') + 'export const navigationTranslations = '.length, navigation.indexOf('export function navigationLocalize')).trim().replace(/;$/, '');
 const localization = 'const navigationTranslations = ' + navigationTranslations + ';\n' + source.slice(source.indexOf('const TRANSLATIONS ='), source.indexOf('const POPUP_SCROLL_GUARD_VERSION'));

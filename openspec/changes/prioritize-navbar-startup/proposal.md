@@ -7,6 +7,7 @@ Marao's navbar contains the frontend reload action, so delaying or losing it als
 ## What Changes
 
 - Make navbar startup the next implementation priority, ahead of further camera-quality work. Register minimal generated/native navigation and reload before starting optional card, history, camera-event or editor work, and activate it as soon as saved configuration is available.
+- Ship configured navigation, guarded cache recovery and ordinary cards in the registered HACS resource. An active specialty card, opened popup or editor requests its own additional code. A second script or release probe can fail without removing the current navigation and ordinary controls.
 - Render a native navbar from its existing validated route configuration without waiting for `marao_dashboard/native/card`, entity metadata or entity-state readiness.
 - Retain one usable navbar during same-dashboard view replacement and content failures; hand over configuration without duplicate controls or reload handlers. Release it and restore normal HA chrome when leaving its owning context.
 - Ensure a continuous three-second hold works on every visible part of the horizontal pill: background, padding, gaps, selected/unselected destinations, icon descendants and More. Prevent Android URL/link previews, context menus, text selection or dragging from interrupting an eligible hold. Preserve ordinary taps, keyboard activation, overflow scrolling and existing cancellation rules.

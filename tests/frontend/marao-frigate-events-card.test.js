@@ -11,7 +11,7 @@ source = source.replace('await import(new URL(`./MaraoCards.js${new URL(import.m
 source = source.replaceAll('import.meta.url', JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoFrigateEventsCard.js', import.meta.url).href));
 globalThis.navigationTranslations = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).navigationTranslations;
 const dashboardSource = await fs.readFile(
-  new URL("../../custom_components/marao_dashboard/frontend/MaraoRuntime.js", import.meta.url),
+  new URL("../../custom_components/marao_dashboard/frontend/MaraoRuntimeCore.js", import.meta.url),
   "utf8",
 );
 const {

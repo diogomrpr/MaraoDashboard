@@ -12,12 +12,12 @@ function harness(window, environment = {}) {
   registerCardMetadata(picker, {type:'marao-light-card'}, 'Light');
   const source=fs.readFileSync(new URL('../../frontend_src/native-bootstrap.js',import.meta.url),'utf8')
     .replace(/^import .*;\n/gm,'')
-    .replace(/const query = .*?;\nconst navigation = .*?;\n/,'')
+    .replace(/const query = [\s\S]*?(?=const controllers)/,'')
     .replaceAll('export function ','function ');
   const context={window,readSettings:readDashboardSettings,languageCode,refreshCardMetadata:hass=>refreshCardMetadata(hass,picker),createPopupCoordinator:()=>({sync(){},dispose(){}}),navigation:{setDashboardNavigation:(root,config)=>calls.push({root,config})},location:{pathname:'/marao-dashboard/empty'},queueMicrotask(){}};
   Object.assign(context,environment);
   context.globalThis=context;
-  vm.runInNewContext(source+';globalThis.attach=attachDashboardHost;globalThis.compatible=nativeHostCompatible;globalThis.findHost=findDashboardHost;globalThis.waitForPaint=waitForInitialViewPaint;',context);
+  vm.runInNewContext(source+';globalThis.attach=attachDashboardHost;globalThis.compatible=nativeHostCompatible;globalThis.findHost=findDashboardHost;',context);
   return {...context,calls,picker};
 }
 
@@ -48,27 +48,16 @@ test('native host refuses incomplete host APIs and releases its navbar after lea
   const controller=h.attach(root);h.location.pathname='/other-dashboard/0';controller.hostUpdated();assert.equal(h.calls.at(-1).config,null);
 });
 
-test('new ordinary views paint before background content and mounted views or specialty demand release it',async()=>{
-  const window=new EventTarget(), document=new EventTarget();
-  window.MaraoNativeBootstrap={};
-  document.querySelector=()=>({hass:{panels:{'marao-dashboard':{component_name:'lovelace'}}}});
-  const frames=[],views=[];let mutated;
-  const h=harness(window,{document,setTimeout,clearTimeout,requestAnimationFrame:callback=>frames.push(callback),
-    MutationObserver:class {constructor(callback){mutated=callback;} observe(){} disconnect(){}}
-  });
-  const demand=new AbortController();
-  const first=h.waitForPaint(demand.signal);
-  const viewRoot={querySelectorAll:()=>views};
-  const root={isConnected:true,panel:{url_path:'marao-dashboard'},shadowRoot:viewRoot,lovelace:{current_view:1,config:{views:[]},setEditMode(){}},addController(){},removeController(){}};
-  h.attach(root);views.push({index:0},{index:1,hidden:true});mutated();assert.equal(frames.length,0);
-  views.push({});mutated();
-  assert.equal(frames.length,1);frames.shift()();assert.equal(frames.length,1);frames.shift()();await first;
-  const mounted=h.waitForPaint(demand.signal);frames.shift()();frames.shift()();await mounted;
-  root.lovelace.config.views=[{}, {sections:[{cards:[{type:'custom:marao-weather-card'}]}]}];
-  const paint=Promise.withResolvers();let painted=false;
-  const content=h.waitForPaint(demand.signal,paint.promise).then(()=>{painted=true;});
-  frames.shift()();frames.shift()();await Promise.resolve();assert.equal(painted,false);
-  paint.resolve();await content;assert.equal(frames.length,0);
-  views.length=0;
-  const requested=h.waitForPaint(demand.signal);demand.abort();await requested;assert.equal(frames.length,0);
+test('raw card demand follows the active view even on dashboards without Marao settings', () => {
+  const requests = [], window = {MaraoDashboardRuntime:{loadViewContent:view => requests.push(view.path)}};
+  const h = harness(window), views = [{path:'empty'}, {path:'events', cards:[{type:'custom:marao-camera-events-card'}]}];
+  const root = {isConnected:true, panel:{url_path:'marao-dashboard'}, lovelace:{config:{views}, setEditMode(){}},
+    addController(){}, removeController(){}};
+  const controller = h.attach(root);
+  assert.deepEqual(requests, ['empty']);
+  h.location.pathname = '/marao-dashboard/events';
+  controller.hostUpdated(); controller.hostUpdated();
+  assert.deepEqual(requests, ['empty','events']);
+  h.location.pathname = '/other-dashboard/empty'; controller.hostUpdated();
+  assert.deepEqual(requests, ['empty','events']);
 });

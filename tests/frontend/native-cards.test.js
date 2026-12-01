@@ -94,7 +94,10 @@ test('native registration retains existing generic renderers and hides only cata
   const thirdParty = {type:'other-card',name:'Other',description:'Other'};
   globalThis.window = { customCards: [thirdParty] };
   registerNativeCards(); registerNativeCards();
-  assert.equal(registry.size, 42);
+  assert.equal(registry.size, 43);
+  const Events = registry.get('marao-camera-events-card');
+  assert.deepEqual(Events.getStubConfig({states:{}}, [], []), {type:'custom:marao-camera-events-card', cameras:[]});
+  assert.equal(typeof Events.getConfigElement, 'function');
   assert.equal(registry.get('marao-card'), runtime);
   assert.equal(window.customCards.length, catalog.cards.filter(card => !card.hidden).length+2);
   assert.equal(window.customCards.filter(card=>card.type==='marao-camera-events-card').length,1);
@@ -284,8 +287,8 @@ test('native cards wait only for their requested renderer, including the older w
   globalThis.document={createElement:()=>({setConfig(config){this.config=config;}})};
   for (const supportsDemand of [true, false]) {
     available = false;
-    const feature = Promise.withResolvers(), whole = Promise.withResolvers(), requests = [], observed = [];
-    globalThis.window = {MaraoDashboardRuntime:{ready:whole.promise, observeCard:surface => observed.push(surface)}};
+    const feature = Promise.withResolvers(), whole = Promise.withResolvers(), requests = [];
+    globalThis.window = {MaraoDashboardRuntime:{ready:whole.promise}};
     if (supportsDemand) window.MaraoDashboardRuntime.requestContent = types => {
       requests.push(types);
       return feature.promise;
@@ -302,7 +305,6 @@ test('native cards wait only for their requested renderer, including the older w
     await rendering;
     assert.equal(helperCalls,0);
     assert.equal(content.children[0].config.type,'custom:marao-energy-period-card');
-    assert.deepEqual(observed, [content.children[0]]);
   }
 });
 

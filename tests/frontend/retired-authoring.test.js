@@ -10,7 +10,7 @@ test('native authoring has one catalog owner while shared renderers and legacy c
   }
   const cards = await fs.readFile(new URL('custom_components/marao_dashboard/frontend/MaraoCards.js', root), 'utf8');
   assert.match(cards, /\["marao-card", MaraoCard\]/);
-  const runtime=await fs.readFile(new URL('custom_components/marao_dashboard/frontend/MaraoRuntime.js',root),'utf8');
+  const runtime=await fs.readFile(new URL('custom_components/marao_dashboard/frontend/MaraoDashboard.js',root),'utf8');
   assert.match(runtime,/MaraoNativeCards\.js/);
   const native=await fs.readFile(new URL('frontend_src/native-cards.js',root),'utf8');
   assert.match(native,/window\.customCards/);assert.match(native,/if \(picker && !entry\.hidden/);

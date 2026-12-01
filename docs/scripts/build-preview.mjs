@@ -10,6 +10,9 @@ const docs=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=
 const mime={'.svg':'image/svg+xml','.png':'image/png','.ttf':'font/ttf','.css':'text/css','.woff2':'font/woff2'};
 const dataURL=async filename=>`data:${mime[path.extname(filename)]||'application/octet-stream'};base64,${(await fs.readFile(filename)).toString('base64')}`;
 const staticImport=/import\(new URL\((`[^`]+`|'[^']+'|"[^"]+")(?:\s*\+\s*new URL\(import\.meta\.url\)\.search)?,\s*import\.meta\.url\)(?:\.href)?\)/g;
+// Retryable runtime imports assign their URL before adding a retry parameter.
+// Match the assigned variable in both editable sources and generated bundles.
+const assignedImport=/(\b(?:const|let|var)\s+([\w$]+)\s*=\s*new URL\(`\.\/(Marao\w+\.js)[^`]*`,\s*import\.meta\.url\);[^{}]*?)\bimport\(\2(?:\.href)?\)/g;
 
 /** Bundle the existing runtime, adapting only its host/asset boundaries for an opaque frame. */
 export async function buildPreview({design=false,published=false}={}){
@@ -35,14 +38,20 @@ export async function buildPreview({design=false,published=false}={}){
       if(!args.path.startsWith(frontend)&&!args.path.startsWith(path.join(root,'frontend_src')))return;
       let source=await fs.readFile(args.path,'utf8');
       const filenames=[...new Set([...source.matchAll(/['"](Marao[\w]+\.js)['"]/g)].map(match=>match[1]))];
+      const loadBundledFile=`({${filenames.map(file=>JSON.stringify(file)+':()=>import('+JSON.stringify('./'+file)+')').join(',')}})[file]()`;
+      source=source.replace(assignedImport,(_,prefix,variable,file)=>prefix+'import('+JSON.stringify('./'+file)+')');
       source=source.replace(staticImport,(expression,quoted)=>{
         const input=quoted.slice(1,-1),literal=/^\.\/(Marao\w+\.js)/.exec(input);
         if(literal)return `import(${JSON.stringify('./'+literal[1])})`;
-        if(input.startsWith('./${file}'))return `({${filenames.map(file=>JSON.stringify(file)+':()=>import('+JSON.stringify('./'+file)+')').join(',')}})[file]()`;
+        if(input.startsWith('./${file}'))return loadBundledFile;
         throw new Error('Unrecognized runtime import in '+path.basename(args.path)+': '+expression);
       });
+      if(['MaraoCards.js','MaraoDashboard.js'].includes(path.basename(args.path))){
+        // The dashboard and popup retry loaders build a URL before importing.
+        // Their offline implementations are already included in this frame.
+        source=source.replace(/\bimport\(url\)/g,loadBundledFile);
+      }
       if(path.basename(args.path)==='MaraoCards.js'){
-        source=source.replace('lightColorModule ||= import(url.href)','lightColorModule ||= import("./MaraoLightColor.js")').replace('historyChartModule ||= import(url.href)','historyChartModule ||= import("./MaraoHistoryChart.js")').replace('activityModule ||= import(url.href)','activityModule ||= import("./MaraoActivity.js")');
         const files=await fs.readdir(path.join(frontend,'media-apps')),images={};
         for(const file of files)if(/\.(png|svg)$/.test(file))images[file]=await dataURL(path.join(frontend,'media-apps',file));
         source=source.replace('new URL(`./media-apps/${app.file || `${app.id}.png`}${new URL(import.meta.url).search}`, import.meta.url).href',`(${JSON.stringify(images)})[app.file || app.id+'.png']`);
@@ -52,7 +61,7 @@ export async function buildPreview({design=false,published=false}={}){
       if(['MaraoFrontendUpdates.js','MaraoFrontendRefresh.js'].includes(path.basename(args.path)))source=source.replace(/\bhost\.fetch\(/g,'globalThis.__maraoPreview.fetch(').replace(/\bhost\.sessionStorage\b/g,'globalThis.__maraoPreview.storage');
       source=source.replace(/(?<![\w$.])location\.(pathname|href|hash|origin|search)/g,'globalThis.__maraoPreview.location.$1');
       if(path.basename(args.path)==='MaraoFloorPlanCard.js')source=source.replace('image.src=`/api/image/serve/${config.image_id}/original`','image.src=globalThis.__maraoPreview.asset("floorplan")');
-      if(path.basename(args.path)==='MaraoRuntime.js'){
+      if(path.basename(args.path)==='MaraoRuntimeCore.js'){
         const font=await dataURL(path.join(frontend,'fonts/Montserrat.woff2'));
         const css='@font-face{font-family:Montserrat;src:url('+font+') format("woff2");font-weight:100 900;font-display:swap}';
         source=source.replace(/new URL\(`\.\/MaraoFonts\.css[^`]*`,\s*import\.meta\.url\)\.href/,JSON.stringify('data:text/css;base64,'+Buffer.from(css).toString('base64')));
@@ -66,7 +75,8 @@ export async function buildPreview({design=false,published=false}={}){
   }};
   const result=await build({entryPoints:[path.join(docs,'playground/preview-entry.js')],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'eof',plugins:[plugin],define:{__MARAO_VERSION__:JSON.stringify(version),__MARAO_DESIGN_PREVIEW__:JSON.stringify(design)},logLevel:'warning'});
   const script=result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
-  if(/import\(new URL|import\(\w+\.href\)/.test(script))throw new Error('Preview contains an unbundled runtime import: '+script.slice(script.search(/import\(new URL|import\(\w+\.href\)/),script.search(/import\(new URL|import\(\w+\.href\)/)+220));
+  const externalImport=script.search(/\bimport\s*\(/);
+  if(externalImport!==-1)throw new Error('Preview contains an unbundled runtime import: '+script.slice(externalImport,externalImport+220));
   const hash=createHash('sha256').update(script).digest('base64');
   const policy=`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`;
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>Marao card preview</title><style>html{font-family:Montserrat,system-ui,sans-serif;color:var(--primary-text-color,#263338);background:var(--primary-background-color,#f3f3ee)}body{margin:0;min-width:0;min-height:460px}*{box-sizing:border-box}#status{padding:0 16px 12px;overflow-wrap:anywhere;font-size:14px}#status:empty{display:none}home-assistant{display:block;min-height:420px}</style></head><body><main id="preview"></main><p id="status" role="status"></p><script type="module">${script}</script></body></html>`;

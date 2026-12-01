@@ -1,4 +1,5 @@
-const {bindPressFeedback,pressStyles}=await import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`,import.meta.url));
+const {bindPressFeedback,pressStyles}=await (globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule('MaraoPressFeedback.js')
+  ?? import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`,import.meta.url)));
 export const dropdownStyles = `${pressStyles}
 .marao-dropdown{position:relative;min-width:0}
 .marao-dropdown button{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;width:100%;min-width:48px;padding:12px;border:0;border-radius:12px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;text-align:start;cursor:pointer;overflow-wrap:anywhere}

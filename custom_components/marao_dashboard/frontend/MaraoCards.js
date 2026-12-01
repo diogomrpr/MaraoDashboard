@@ -1,6 +1,8 @@
+const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
+  ?? (file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url)));
 const [rendering, navigationModule, pressModule, cameraOptions, connection] = await Promise.all([
   'MaraoCardRendering.js', 'MaraoNavigation.js', 'MaraoPressFeedback.js', 'MaraoCameraOptions.js', 'MaraoConnection.js',
-].map(file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url))));
+].map(loadCore));
 const {
   popupContentError,
   weatherMarkup, styleWeatherPopup,
@@ -1622,7 +1624,6 @@ export class MaraoCard extends BaseElement {
     this._press.cancel();
     if (!surface) {
       this.shadowRoot.innerHTML = markup;
-      globalThis.window?.MaraoDashboardRuntime?.observeCard?.(this.shadowRoot.querySelector('ha-card'));
       this._renderedMarkup = markup; this._renderedBindings = bindings; this._renderedConfig = this._config;
       return;
     }

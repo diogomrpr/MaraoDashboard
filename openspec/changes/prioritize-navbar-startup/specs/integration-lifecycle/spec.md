@@ -1,9 +1,15 @@
 # Spec Delta
 
-## ADDED Requirements
+## MODIFIED Requirements
 
 ### Requirement: Independent navigation and recovery bootstrap
 Marao SHALL initialize navigation and frontend recovery through a minimal critical path independent of optional cards, history, media, event providers and editors. Localized feedback, gesture ownership and recovery protections SHALL work on that path. An optional-resource failure SHALL remain diagnosable without disabling the critical surface or triggering automatic reload loops.
+
+#### Scenario: An external client receives only the registered HACS resource
+
+- **WHEN** Home Assistant supplies an ordinary dashboard's configuration and state, and the browser executes its registered Marao JavaScript file
+- **THEN** the embedded core registers the existing ordinary card types and configured navbar without waiting for a release lookup or a versioned module
+- **AND** a later request for an editor or specialty feature uses the running core's package identity
 
 #### Scenario: A content dependency is withheld
 - **WHEN** optional module requests are blocked after HA provides a saved navbar configuration

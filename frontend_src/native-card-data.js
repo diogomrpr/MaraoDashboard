@@ -15,7 +15,7 @@ export const nativeCardEntries = /* @__PURE__ */ catalog.cards.map(card => {
 function pickerTranslations(entries) {
   const labels = new Set(['Camera Events', 'Browse explicitly selected camera events.',
     'Choose an entity in the card editor.', 'Choose an app source in the card editor.',
-    'Upload a floor-plan image.', 'Choose a Plex server folder.', 'Loading Home Assistant cards…']);
+    'Upload a floor-plan image.', 'Choose a Plex server folder.', 'Loading Home Assistant cards…', 'Check the selected room page']);
   for (const {label, description} of entries) {
     labels.add(label);
     if (description) labels.add(description);

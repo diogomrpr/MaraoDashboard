@@ -71,16 +71,16 @@ async function run({desktopOnly=false,channel}={}){
  const base=`http://127.0.0.1:${server.address().port}`;
  try{for(const engine of desktopOnly?[]:[chromium,webkit]){
    const browser=await engine.launch();const context=await browser.newContext({viewport:{width:360,height:800},hasTouch:true,isMobile:true});const page=await context.newPage();
-   const errors=[],held=[];let refreshes=0;
+   const errors=[], requestedCore=Promise.withResolvers();let refreshes=0;
    page.on('pageerror',error=>errors.push(error.message));
-   await page.route('**/MaraoRuntime.js*',route=>held.push(route));
+   await page.route('**/MaraoRuntimeCore.js*',route=>requestedCore.resolve(route));
    await page.route('**/MaraoFrontendRefresh.js',route=>{if(route.request().method()==='HEAD'){refreshes++;return route.fulfill({status:503,body:'deliberately offline'});}return route.continue();});
    try{
      await page.goto(`http://127.0.0.1:${server.address().port}/marao-dashboard/overview`);await page.waitForFunction(()=>window.ready);
      const bar=page.locator('[data-marao-navigation-surface]'),nav=bar.locator('.nav');await nav.waitFor({state:'visible'});
-     assert.equal(await bar.count(),1);assert.equal(await page.evaluate(()=>compiles),0);assert.equal(held.length,1);
-     const timing=await page.evaluate(()=>({registered:definitions['marao-navbar-card'],optional:performance.getEntriesByType('resource').find(r=>r.name.includes('MaraoRuntime.js'))?.startTime}));
-     assert.ok(timing.registered,'Recovery registers while runtime remains blocked');
+     assert.equal(await bar.count(),1);assert.equal(await page.evaluate(()=>compiles),0);
+     const held = await requestedCore.promise;
+     assert.ok(await page.evaluate(()=>definitions['marao-navbar-card']), 'Recovery registers with ordinary content blocked');
      assert.equal(await nav.locator('a[href],[draggable=true],[title]').count(),0);
      const refresh=page.getByRole('button',{name:'Limpar cache e atualizar',exact:true});
      await refresh.waitFor({state:'visible'});
@@ -104,7 +104,7 @@ async function run({desktopOnly=false,channel}={}){
      await nav.locator('[data-route="0"]').tap();assert.equal(new URL(page.url()).pathname,'/marao-dashboard/overview');
      await refresh.waitFor({state:'visible'});
      await page.evaluate(()=>{root.lovelace.editMode=true;host.hass=hass;});await page.waitForFunction(()=>root.shadowRoot.querySelector('[data-marao-navigation-surface]').hidden && header.style.display==='block');await page.evaluate(()=>{root.lovelace.editMode=false;host.hass=hass;});await nav.waitFor({state:'visible'});await page.waitForFunction(()=>header.style.display==='none');
-     await held.shift().fulfill({status:503,body:'deliberate optional module failure'});await page.getByRole('alert').waitFor();assert.ok(await nav.isVisible());
+     await held.fulfill({status:503,body:'deliberate content module failure'});await page.getByRole('alert').waitFor();assert.ok(await nav.isVisible());
      assert.equal(await page.evaluate(()=>services),0);assert.deepEqual(errors,[]);
      await page.evaluate(()=>{history.pushState({},'','/marao-dashboard/empty');dispatchEvent(new Event('location-changed'));});await bar.waitFor({state:'detached'});
      assert.equal(await page.evaluate(()=>root.shadowRoot.querySelector('#view').style.getPropertyValue('padding-bottom')),'');

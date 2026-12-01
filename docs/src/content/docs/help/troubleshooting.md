@@ -15,7 +15,9 @@ If the resource fails to load, check the browser's reported URL and status. Do n
 
 If Home Assistant's view tabs appear, Home Assistant has loaded the dashboard. Marao's cards and floating navbar also depend on a HACS JavaScript resource. A failed download can affect all of them together while dashboards using built-in cards continue to work. The external address has its own browser cache. After an update it can refer to files from an older release.
 
-On a dashboard with Marao navigation enabled, use the cache and reload button at the bottom if the configured navbar hasn't appeared. This recovery button can run even when the release information or card scripts fail to load. The configured navbar takes its place once ready. If the browser cannot execute the registered `MaraoFrontend.js` itself, open the Companion app settings and select **Reset frontend cache**, or hard-refresh the external address in a browser. [Home Assistant cache recovery instructions](https://www.home-assistant.io/faq/#the-home-assistant-user-interface-is-acting-weird)
+The registered `MaraoFrontend.js` contains the configured navbar, its cache recovery action, and ordinary card controls such as lights and sensors. These work as soon as Home Assistant supplies their configuration, even if a release check or a separate script fails. Opening a feature such as the card editor loads its own code on demand.
+
+On a dashboard with Marao navigation enabled, use the main page's cache button or hold the navbar for two seconds to reach cache recovery. If only the bottom **Clear cache and reload** button is available, tap it. If the browser cannot execute `MaraoFrontend.js` itself, open the Companion app settings and select **Reset frontend cache**, or hard-refresh the external address in a browser. [Home Assistant cache recovery instructions](https://www.home-assistant.io/faq/#the-home-assistant-user-interface-is-acting-weird)
 
 If the problem persists, these details help identify the cause.
 

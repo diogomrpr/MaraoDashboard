@@ -133,10 +133,17 @@ async function assertCurrentFrontend(page, expected = fingerprint(path.join(repo
   const ready = await page.waitForFunction(expected => {
     const urls = performance.getEntriesByType("resource").map(entry => new URL(entry.name));
     const native=/^[a-f0-9]{64}$/.test(expected);
-    if(native && window.MaraoFrontendPackage?.identity!==expected) return false;
-    const required=native?["MaraoNativeDashboard.js","MaraoNativeBootstrap.js","MaraoNativeCards.js","MaraoDashboard.js"]:["MaraoDashboard.js", "MaraoCards.js", "MaraoFrigateEventsCard.js"];
-    return required.every(file =>
-      urls.some(url => native ? url.pathname.endsWith('/'+expected+'--'+file) : url.pathname.endsWith("/" + file) && url.searchParams.get("v") === expected));
+    if (native) {
+      if (window.MaraoFrontendPackage?.identity !== expected) return false;
+      if (globalThis[Symbol.for('marao.frontendCore')]?.identity === expected) {
+        return ['marao-navbar-card','marao-light-card','marao-sensor-card'].every(tag => Boolean(customElements.get(tag)))
+          && Boolean(window.MaraoDashboard?.popupScrollGuardInstalled && window.MaraoNativeBootstrap);
+      }
+      const modules = ['MaraoNativeDashboard.js','MaraoNativeBootstrap.js','MaraoNativeCards.js','MaraoDashboard.js'];
+      return modules.every(file => urls.some(url => url.pathname.endsWith('/'+expected+'--'+file)));
+    }
+    return ['MaraoDashboard.js', 'MaraoCards.js'].every(file =>
+      urls.some(url => url.pathname.endsWith('/'+file) && url.searchParams.get('v') === expected));
   }, expected, { timeout: 15000, polling: 50 });
   await ready.dispose();
 }

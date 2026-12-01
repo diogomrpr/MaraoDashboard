@@ -3,14 +3,19 @@ import {findNativeHost,nativeDashboardConfig,nativeEditing} from '../custom_comp
 import { energyUnits, nativeCardEntries } from './native-card-data.js';
 import { uid } from './schedule-model.js';
 import { composeNativeCard, nativeCardDescriptor, nativeCardType, validateNativeCardConfig } from './card-composition.js';
-import {nativeCandidates, nativeCardLabel, registerCardMetadata, refreshCardMetadata} from './native-card-metadata.js';
+import {cameraEventsStub, nativeCandidates, nativeCardLabel, registerCardMetadata, refreshCardMetadata} from './native-card-metadata.js';
 import {isAccess} from '../custom_components/marao_dashboard/frontend/MaraoSource.js';
 import { resolveRoomPageLights } from './room-page-lights.js';
 
 const copy = value => structuredClone(value);
 const query = new URL(import.meta.url).search;
 let themeModule;
-const loadTheme = () => themeModule ||= import(new URL(`./MaraoTheme.js${query}`, import.meta.url)).catch(error => { themeModule = null; throw error; });
+function loadTheme() {
+  const owner = globalThis[Symbol.for('marao.frontendCore')];
+  return themeModule ||= (owner && owner.identity === window.MaraoFrontendPackage?.identity
+    ? owner.loadCoreModule('MaraoTheme.js') : import(new URL(`./MaraoTheme.js${query}`, import.meta.url)))
+    .catch(error => { themeModule = null; throw error; });
+}
 const HTMLElementBase = globalThis.HTMLElement || class {};
 const compact = new Set(['md_base_card', 'md_light_card', 'md_sensor_card', 'md_switch_card', 'md_number_card',
   'md_battery_card', 'md_navigation_card', 'md_room_card', 'md_entity_group_card', 'md_scene_collection_card', 'md_media_app_card']);
@@ -283,7 +288,6 @@ export class MaraoNativeCard extends HTMLElementBase {
         surface.style.cssText = 'padding:16px;box-sizing:border-box;height:100%;font-family:var(--primary-font-family,inherit);background:var(--ha-card-background);border-radius:var(--ha-card-border-radius,24px)';
         message.textContent = nativeCardLabel(this._setup, this._hass); surface.append(message);
         this._content.replaceChildren(surface); this._forward();
-        globalThis.window?.MaraoDashboardRuntime?.observeCard?.(surface);
         return;
       }
       const { card, popups } = composeNativeCard(this._config, { ...context, instanceId: this._instanceId });
@@ -311,13 +315,10 @@ export class MaraoNativeCard extends HTMLElementBase {
       if (context.roomLights?.missing) {
         const alert = document.createElement('p');
         alert.setAttribute('role', 'alert');
-        alert.textContent = editorLabel('Check the selected room page', this._hass) + ': ' + context.roomLights.missing;
+        alert.textContent = nativeCardLabel('Check the selected room page', this._hass) + ': ' + context.roomLights.missing;
         this._details.prepend(alert);
       }
       this._forward();
-      // A dedicated renderer can paint without using the generic card surface.
-      const first = children[0];
-      globalThis.window?.MaraoDashboardRuntime?.observeCard?.(first.shadowRoot?.querySelector('ha-card') || first);
     } catch (error) {
       if (version !== this._renderVersion) return;
       this._children = []; this._details.replaceChildren();
@@ -337,9 +338,54 @@ export class MaraoNativeCard extends HTMLElementBase {
   }
 }
 
+// The raw Camera Events card is also a picker entry. Its editor and a newly
+// created preview must work before the active view contains a saved event card.
+class CameraEventsEntry extends HTMLElementBase {
+  static getStubConfig(hass, entities, fallback) {return cameraEventsStub(hass, entities, fallback);}
+  static getConfigElement() {return MaraoNativeCard.getConfigElement();}
+  getGridOptions() {return {columns:12, rows:8, min_rows:4};}
+  getCardSize() {return 8;}
+  setConfig(config) {
+    this._config = config;
+    if (this._card) this._card.setConfig(config);
+    else this._mount();
+  }
+  set hass(value) {this._hass = value; if (this._card) this._card.hass = value;}
+  set preview(value) {this._preview = value; if (this._card) this._card.preview = value;}
+  connectedCallback() {this._mount();}
+  async _mount() {
+    if (!this.isConnected || !this._config || this._card || this._loading) return;
+    const host = this.shadowRoot || this.attachShadow({mode:'open'});
+    this._loading = true;
+    try {
+      const runtime = globalThis.window?.MaraoDashboardRuntime;
+      if (runtime?.requestContent) await runtime.requestContent(['custom:marao-camera-events-card']);
+      else await import(new URL(`./MaraoFrigateEventsCard.js${query}`, import.meta.url));
+      if (!this.isConnected) return;
+      const card = document.createElement('marao-frigate-events-card');
+      card.nativeOwner = this.nativeOwner || this;
+      card.preview = this._preview;
+      card.setConfig(this._config);
+      if (this._hass) card.hass = this._hass;
+      host.replaceChildren(card);
+      this._card = card;
+    } catch (error) {
+      if (!this.isConnected) return;
+      const message = document.createElement('p');message.setAttribute('role','alert');
+      message.textContent = error.message;
+      const retry = document.createElement('button');retry.type = 'button';
+      retry.style.cssText = 'min-height:48px;min-width:48px;font:inherit';
+      retry.textContent = languageCode(this._hass) === 'pt' ? 'Tentar novamente' : 'Retry';
+      retry.onclick = () => {window.MaraoDashboard?.haptic?.('heavy'); this._mount();};
+      host.replaceChildren(message, retry);
+    } finally {this._loading = false;}
+  }
+}
+
 export function registerNativeCards() {
   if (!globalThis.customElements) return;
   const picker = globalThis.window && (window.customCards ||= []);
+  if (!customElements.get('marao-camera-events-card')) customElements.define('marao-camera-events-card', CameraEventsEntry);
   for (const entry of nativeCardEntries) {
     const type = nativeCardType(entry.id).slice(7);
     if (!customElements.get(type)) {
