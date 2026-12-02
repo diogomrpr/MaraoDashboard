@@ -1,3 +1,4 @@
+import {registerSpecialtyRenderer} from './MaraoFeatureRuntime.js';
 const { languageCode, formatLocale } = await import(new URL(`./MaraoLocale.js${new URL(import.meta.url).search}`, import.meta.url));
 const {cameraEventsStub,refreshCardMetadata}=await import(new URL(`./MaraoNativeCardMetadata.js${new URL(import.meta.url).search}`,import.meta.url));
 const {normalizeEventSources,eventTimestamp,mergeSourceEvents,filterEventRows,customEventRange,eventWord}=await import(new URL(`./MaraoEventModel.js${new URL(import.meta.url).search}`,import.meta.url));
@@ -1084,15 +1085,7 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
 export class MaraoCameraEventsCard extends MaraoFrigateEventsCard {}
 
 export function registerMaraoCameraEventCards() {
-  if (globalThis.customElements && !globalThis.customElements.get("marao-frigate-events-card")) {
-    globalThis.customElements.define("marao-frigate-events-card", MaraoFrigateEventsCard);
-  }
-
-  if (globalThis.customElements && !globalThis.customElements.get("marao-camera-events-card")) {
-    globalThis.customElements.define("marao-camera-events-card", MaraoCameraEventsCard);
-  }
-
-
+  registerSpecialtyRenderer('marao-camera-events-card', MaraoFrigateEventsCard);
 }
 
 registerMaraoCameraEventCards();

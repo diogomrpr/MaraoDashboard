@@ -87,7 +87,6 @@ async function render(message){
   if(!allowed.has(message.config?.type))throw new Error('Choose a public Marao card.');
   if(!message.states||Array.isArray(message.states)||typeof message.states!=='object')throw new Error('Invalid fictional entity states.');
   const revision=++renderRevision;
-  await window.MaraoDashboardRuntime.requestContent([message.config.type]);
   if (revision !== renderRevision) return;
   viewEvents?.abort();viewEvents=null;holder.style.removeProperty('min-height');
   request=message;lastHeight=0;simulation?.dispose();simulation=null;card?.remove();card=null;holder.replaceChildren();status.textContent='';globalThis.__maraoPreview.reset();
@@ -145,7 +144,7 @@ globalThis.addEventListener('message',async event=>{
   try{await runtimeReady;await render(message);}catch(error){status.textContent=error.message;send('error',{message:error.message,token:message.token,id:message.id});}
 });
 // The isolated frame has no Lovelace resource loader. Use the dashboard's
-// feature selection with bundled imports available inside the offline frame.
+// mounted specialty cards use the imports available inside the offline frame.
 runtimeReady=(async () => {
   const {installFeatureRuntime} = await import('../../custom_components/marao_dashboard/frontend/MaraoFeatureRuntime.js');
   const files = {

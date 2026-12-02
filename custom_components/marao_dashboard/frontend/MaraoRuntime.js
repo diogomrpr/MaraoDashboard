@@ -1,3 +1,4 @@
+import {registerSpecialtyRenderer} from './MaraoFeatureRuntime.js';
 // Historical resources can point directly at this module. Give them the same
 // navbar, ordinary cards and feature activation as the registered entry.
 const query = new URL(import.meta.url).search;
@@ -375,9 +376,7 @@ class MaraoStateTimelineCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("marao-state-timeline-card")) {
-  customElements.define("marao-state-timeline-card", MaraoStateTimelineCard);
-}
+registerSpecialtyRenderer('marao-state-timeline-card', MaraoStateTimelineCard);
 
 function energyTariff(config, hass, preferences) {
   const currency = hass?.config?.currency;
@@ -829,6 +828,4 @@ class MaraoEnergyPeriodCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("marao-energy-period-card")) {
-  customElements.define("marao-energy-period-card", MaraoEnergyPeriodCard);
-}
+registerSpecialtyRenderer('marao-energy-period-card', MaraoEnergyPeriodCard);

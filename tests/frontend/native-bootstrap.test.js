@@ -48,16 +48,16 @@ test('native host refuses incomplete host APIs and releases its navbar after lea
   const controller=h.attach(root);h.location.pathname='/other-dashboard/0';controller.hostUpdated();assert.equal(h.calls.at(-1).config,null);
 });
 
-test('raw card demand follows the active view even on dashboards without Marao settings', () => {
-  const requests = [], window = {MaraoDashboardRuntime:{loadViewContent:view => requests.push(view.path)}};
+test('native dashboard discovery leaves requests for raw cards to mounted elements', () => {
+  const requests = [], window = {MaraoDashboardRuntime:{requestFeature:file => requests.push(file),loadViewContent:view => requests.push(view.path)}};
   const h = harness(window), views = [{path:'empty'}, {path:'events', cards:[{type:'custom:marao-camera-events-card'}]}];
   const root = {isConnected:true, panel:{url_path:'marao-dashboard'}, lovelace:{config:{views}, setEditMode(){}},
     addController(){}, removeController(){}};
   const controller = h.attach(root);
-  assert.deepEqual(requests, ['empty']);
+  assert.deepEqual(requests, []);
   h.location.pathname = '/marao-dashboard/events';
   controller.hostUpdated(); controller.hostUpdated();
-  assert.deepEqual(requests, ['empty','events']);
+  assert.deepEqual(requests, []);
   h.location.pathname = '/other-dashboard/empty'; controller.hostUpdated();
-  assert.deepEqual(requests, ['empty','events']);
+  assert.deepEqual(requests, []);
 });

@@ -3,7 +3,7 @@ import {findNativeHost,nativeDashboardConfig,nativeEditing} from '../custom_comp
 import { energyUnits, nativeCardEntries } from './native-card-data.js';
 import { uid } from './schedule-model.js';
 import { composeNativeCard, nativeCardDescriptor, nativeCardType, validateNativeCardConfig } from './card-composition.js';
-import {cameraEventsStub, nativeCandidates, nativeCardLabel, registerCardMetadata, refreshCardMetadata} from './native-card-metadata.js';
+import {nativeCandidates, nativeCardLabel, registerCardMetadata, refreshCardMetadata} from './native-card-metadata.js';
 import {isAccess} from '../custom_components/marao_dashboard/frontend/MaraoSource.js';
 import { resolveRoomPageLights } from './room-page-lights.js';
 
@@ -296,7 +296,7 @@ export class MaraoNativeCard extends HTMLElementBase {
       if (configs.some(config => config.type.startsWith('custom:marao-') && !customElements.get(config.type.slice(7))) && window.MaraoDashboardRuntime?.ready) {
         this._content.innerHTML = '<ha-card role="status" style="display:grid;place-items:center;height:100%;min-height:56px"><ha-circular-progress active></ha-circular-progress></ha-card>';
         this._content.querySelector('[role="status"]').setAttribute('aria-label',nativeCardLabel('Loading Home Assistant cards…',this._hass));
-        await (window.MaraoDashboardRuntime.requestContent?.(configs.map(config => config.type), this._content.firstElementChild) || window.MaraoDashboardRuntime.ready);
+        await window.MaraoDashboardRuntime.ready;
         if (version !== this._renderVersion) return;
       }
       const local = configs.every(config => config.type.startsWith('custom:') && customElements.get(config.type.slice(7)));
@@ -338,54 +338,9 @@ export class MaraoNativeCard extends HTMLElementBase {
   }
 }
 
-// The raw Camera Events card is also a picker entry. Its editor and a newly
-// created preview must work before the active view contains a saved event card.
-class CameraEventsEntry extends HTMLElementBase {
-  static getStubConfig(hass, entities, fallback) {return cameraEventsStub(hass, entities, fallback);}
-  static getConfigElement() {return MaraoNativeCard.getConfigElement();}
-  getGridOptions() {return {columns:12, rows:8, min_rows:4};}
-  getCardSize() {return 8;}
-  setConfig(config) {
-    this._config = config;
-    if (this._card) this._card.setConfig(config);
-    else this._mount();
-  }
-  set hass(value) {this._hass = value; if (this._card) this._card.hass = value;}
-  set preview(value) {this._preview = value; if (this._card) this._card.preview = value;}
-  connectedCallback() {this._mount();}
-  async _mount() {
-    if (!this.isConnected || !this._config || this._card || this._loading) return;
-    const host = this.shadowRoot || this.attachShadow({mode:'open'});
-    this._loading = true;
-    try {
-      const runtime = globalThis.window?.MaraoDashboardRuntime;
-      if (runtime?.requestContent) await runtime.requestContent(['custom:marao-camera-events-card']);
-      else await import(new URL(`./MaraoFrigateEventsCard.js${query}`, import.meta.url));
-      if (!this.isConnected) return;
-      const card = document.createElement('marao-frigate-events-card');
-      card.nativeOwner = this.nativeOwner || this;
-      card.preview = this._preview;
-      card.setConfig(this._config);
-      if (this._hass) card.hass = this._hass;
-      host.replaceChildren(card);
-      this._card = card;
-    } catch (error) {
-      if (!this.isConnected) return;
-      const message = document.createElement('p');message.setAttribute('role','alert');
-      message.textContent = error.message;
-      const retry = document.createElement('button');retry.type = 'button';
-      retry.style.cssText = 'min-height:48px;min-width:48px;font:inherit';
-      retry.textContent = languageCode(this._hass) === 'pt' ? 'Tentar novamente' : 'Retry';
-      retry.onclick = () => {window.MaraoDashboard?.haptic?.('heavy'); this._mount();};
-      host.replaceChildren(message, retry);
-    } finally {this._loading = false;}
-  }
-}
-
 export function registerNativeCards() {
   if (!globalThis.customElements) return;
   const picker = globalThis.window && (window.customCards ||= []);
-  if (!customElements.get('marao-camera-events-card')) customElements.define('marao-camera-events-card', CameraEventsEntry);
   for (const entry of nativeCardEntries) {
     const type = nativeCardType(entry.id).slice(7);
     if (!customElements.get(type)) {

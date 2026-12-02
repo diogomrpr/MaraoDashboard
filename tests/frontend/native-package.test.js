@@ -166,12 +166,15 @@ test('duplicate frontend entries share one core and fetch only each requested fe
   t.after(() => {Object.assign(globalThis, previous);fs.rmSync(directory, {recursive:true,force:true});});
   globalThis.window = {modules:[]};
   const registryWait = Promise.withResolvers(), registryReady = Promise.withResolvers();
+  const registry = new Map();
   globalThis.customElements = {
-    get: () => undefined,
+    get: tag => registry.get(tag),
+    define: (tag, element) => registry.set(tag, element),
     whenDefined(tag) {assert.equal(tag, 'home-assistant'); registryWait.resolve(); return registryReady.promise;},
   };
   const source = file => new URL('../../custom_components/marao_dashboard/frontend/' + file, import.meta.url);
-  fs.copyFileSync(source('MaraoFeatureRuntime.js'), path.join(directory,'MaraoFeatureRuntime.js'));
+  for (const file of ['MaraoFeatureRuntime.js','MaraoLocale.js']) fs.copyFileSync(source(file),path.join(directory,file));
+  fs.writeFileSync(path.join(directory,'MaraoNativeCardMetadata.js'), 'export function cameraEventsStub() {} export function refreshCardMetadata() {}');
   const nativeName = 'a'.repeat(64) + '--MaraoDashboard.js';
   for (const name of [nativeName,'MaraoDashboard.js']) fs.copyFileSync(source('MaraoDashboard.js'), path.join(directory,name));
   const write = (file, exports = '') => fs.writeFileSync(path.join(directory,file), `window.modules.push('${file}');${exports}`);
@@ -183,7 +186,8 @@ test('duplicate frontend entries share one core and fetch only each requested fe
   write('MaraoFloorPlanCard.js', "if (!new URL(import.meta.url).searchParams.has('marao_retry')) throw Error('failed evaluation');");
   const first = import(pathToFileURL(path.join(directory,nativeName)));
   await registryWait.promise;
-  assert.deepEqual(window.modules, [], 'Wait for Home Assistant before registering the dashboard');
+  assert.deepEqual(window.modules, [], 'Wait for Home Assistant before loading the dashboard runtime');
+  assert.equal(registry.size, 6, 'Raw hosts are already available to Home Assistant');
   registryReady.resolve();
   const native = await first;
   const legacy = await import(pathToFileURL(path.join(directory,'MaraoDashboard.js')));
@@ -191,17 +195,16 @@ test('duplicate frontend entries share one core and fetch only each requested fe
   await native.runtimeReady;
   assert.equal(window.MaraoFrontendPackage.identity, 'a'.repeat(64));
   assert.deepEqual(new Set(window.modules), new Set(['MaraoNavigation.js','MaraoCards.js','MaraoRuntimeCore.js','MaraoNativeCards.js','MaraoNativeBootstrap.js','MaraoCameraPreloadConfig.js']));
-  const popup = {type:'custom:marao-popup-card', cards:[{type:'custom:marao-camera-events-card'}]};
-  await window.MaraoDashboardRuntime.loadViewContent({sections:[{cards:[{type:'custom:marao-card'},popup]}]});
+  const {requestFeature} = window.MaraoDashboardRuntime;
   assert.equal(window.modules.includes('MaraoFrigateEventsCard.js'), false);
-  await window.MaraoDashboardRuntime.loadViewContent({cards:popup.cards});
+  await requestFeature('MaraoFrigateEventsCard.js');
   assert.equal(window.modules.at(-1), 'MaraoFrigateEventsCard.js');
-  await window.MaraoDashboardRuntime.requestContent(['custom:marao-energy-period-card']);
+  await requestFeature('MaraoRuntime.js');
   assert.equal(window.modules.at(-1), 'MaraoRuntime.js');
   assert.equal(window.modules.includes('MaraoFloorPlanCard.js'), false);
   assert.equal(window.modules.includes('MaraoSchedules.js'), false);
-  await assert.rejects(window.MaraoDashboardRuntime.requestContent(['custom:marao-floor-plan-card']), /failed evaluation/);
-  await window.MaraoDashboardRuntime.requestContent(['custom:marao-floor-plan-card']);
+  await assert.rejects(requestFeature('MaraoFloorPlanCard.js'), /failed evaluation/);
+  await requestFeature('MaraoFloorPlanCard.js');
   assert.equal(window.modules.filter(file => file === 'MaraoFloorPlanCard.js').length, 2);
   const register = window.syncPreload;
   register({root:{lovelace:{config:{wanted:false}}}});

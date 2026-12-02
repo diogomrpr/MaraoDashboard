@@ -74,7 +74,11 @@ test('a cold entry mounts a localized control before any imports and hands off o
   assert.equal(recovery().children[1].textContent, 'Limpar cache e atualizar');
   const sync = () => observers[0].fn();
   let buttonReady = false;
-  real = {hasAttribute:() => false, shadowRoot:{querySelector:() => buttonReady ? {getClientRects:() => [1]} : null}};
+  real = {isConnected:true, hasAttribute:() => false, shadowRoot:{querySelectorAll:selector => {
+    assert.match(selector, /data-usable-overflow/);
+    assert.match(selector, /aria-disabled/);
+    return buttonReady ? [{getClientRects:() => []}, {getClientRects:() => [1]}] : [];
+  }}};
   sync();
   assert.ok(recovery(), 'a partially initialized real navbar must leave the fallback usable');
   buttonReady = true; sync();

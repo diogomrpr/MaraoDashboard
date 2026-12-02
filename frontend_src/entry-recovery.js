@@ -1,4 +1,5 @@
 import {refreshFrontend} from '../custom_components/marao_dashboard/frontend/MaraoFrontendRefresh.js';
+import {navbarHasUsableDestination} from '../custom_components/marao_dashboard/frontend/MaraoNavbarReady.js';
 import {languageCode} from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 
 const words = {
@@ -34,8 +35,7 @@ export function needsEntryRecovery(root, pathname) {
   if (!root?.isConnected || !root.shadowRoot || !panel || root.lovelace?.editMode
     || (root.panel?.url_path || root.panel?.config?.url_path) !== panel) return false;
   const real = root.shadowRoot.querySelector('[data-marao-navigation-surface]');
-  if (real && !real.hidden && !real.hasAttribute('data-empty') && !real.hasAttribute('data-configuration-error')
-    && real.shadowRoot?.querySelector('.nav button')?.getClientRects().length) return false;
+  if (navbarHasUsableDestination(real)) return false;
   const config = root.lovelace?.rawConfig || root.lovelace?.config;
   if (!config) return false;
   if (Object.hasOwn(config, 'marao')) return wantsNavigation(config.marao?.navbar);
@@ -120,7 +120,8 @@ export function installEntryRecovery({entryURL, manifestURL}) {
       surfaceChanges.disconnect();
       if (real) {
         surfaceChanges.observe(real, {attributes:true, attributeFilter:['hidden','data-empty','data-configuration-error']});
-        if (real.shadowRoot) surfaceChanges.observe(real.shadowRoot, {childList:true, subtree:true});
+        if (real.shadowRoot) surfaceChanges.observe(real.shadowRoot, {childList:true, subtree:true, attributes:true,
+          attributeFilter:['disabled','aria-disabled','data-usable-overflow']});
       }
       observedSurface = real;
     }

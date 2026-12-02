@@ -19,7 +19,7 @@ function mountDashboard() {
   const routes = [{path:'/marao-dashboard/home',label:'Home'}, {path:'/marao-dashboard/studio',label:'Studio'}];
   const timeline = {type:'custom:marao-state-timeline-card',entity:'light.desk',name:'Desk history'};
   const config = {marao:{version:1,navbar:{routes}}, views:[
-    {path:'home', sections:[{type:'grid', cards}]}, {path:'studio', cards:[...cards, timeline]},
+    {path:'home', sections:[{type:'grid', cards:[...cards, timeline]}]}, {path:'studio', cards:[...cards, timeline]},
   ]};
   const hass = {
     language:'en', user:{id:'fixture',is_admin:false}, connected:true,
@@ -53,6 +53,16 @@ function mountDashboard() {
   root.addController = controller => controllers.add(controller);
   root.removeController = controller => controllers.delete(controller);
   panel.shadowRoot.append(root);
+  const header = document.createElement('header');
+  header.className = 'header';
+  for (const route of routes) {
+    const tab = document.createElement('a'); tab.href = route.path; tab.textContent = route.label;
+    tab.addEventListener('click', event => {
+      event.preventDefault(); history.pushState(null, '', route.path); window.dispatchEvent(new Event('location-changed'));
+    });
+    header.append(tab);
+  }
+  root.shadowRoot.append(header);
   const view = document.createElement('div'), content = document.createElement('hui-view');
   view.id='view'; content.index=0; view.append(content); root.shadowRoot.append(view);
   function mountCard(cardConfig) {
@@ -73,7 +83,7 @@ function mountDashboard() {
   });
 }
 
-async function check(browser, dist, broken) {
+async function check(browser, dist, broken, blockEntry = false) {
   const context = await browser.newContext({viewport:{width:393,height:852}, isMobile:true, hasTouch:true});
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -99,15 +109,24 @@ async function check(browser, dist, broken) {
     const probe = url.searchParams.has('marao_release') || file === 'MaraoFrontend.release.json';
     const module = file.endsWith('.js') && file !== 'MaraoFrontend.js';
     if (module) scripts.push(file.replace(/^[a-f0-9]{64}--/, ''));
+    if (blockEntry && file === 'MaraoFrontend.js') return route.fulfill({status:503,body:'Fixture entry unavailable'});
     if (broken && (module || probe)) return route.fulfill({status:503,body:'Fixture dependency unavailable'});
     return route.fulfill({path:path.join(dist,file)});
   });
   try {
     await page.goto(address, {waitUntil:'domcontentloaded'});
+    const tabs = page.locator('hui-root .header');
+    if (blockEntry) {
+      await tabs.getByRole('link',{name:'Studio'}).click();
+      assert.equal(new URL(page.url()).pathname,'/marao-dashboard/studio');
+      await tabs.getByRole('link',{name:'Home'}).waitFor();
+      return;
+    }
     const nav = page.locator('[data-marao-navigation-surface]');
     const home = nav.getByRole('button',{name:'Home',exact:true});
     const sensor = page.locator('marao-sensor-card');
     await home.waitFor();
+    await tabs.waitFor({state:'hidden'});
     await nav.getByRole('button',{name:'Studio',exact:true}).waitFor();
     await page.locator('marao-light-card').getByText('Desk lamp',{exact:true}).waitFor();
     await sensor.getByText('Room reading',{exact:true}).waitFor();
@@ -147,7 +166,9 @@ async function check(browser, dist, broken) {
     const requested = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('--MaraoRuntime.js'));
     await nav.getByRole('button',{name:'Studio',exact:true}).click();
     assert.equal((await requested).status(), broken ? 503 : 200);
-    if (!broken) await page.locator('marao-state-timeline-card ha-card').getByText('Desk history',{exact:true}).waitFor();
+    if (broken) await page.locator('marao-state-timeline-card').getByRole('button',{name:'Retry'}).waitFor();
+    else await page.locator('marao-state-timeline-card ha-card').getByText('Desk history',{exact:true}).waitFor();
+    await tabs.waitFor({state:'hidden'});
     await home.waitFor();
     await sensor.getByText('Room reading',{exact:true}).waitFor();
     assert.ok(!scripts.some(name => /Editor|FloorPlan|Schedule|Frigate|MediaApps/.test(name)),
@@ -168,9 +189,10 @@ async function run(candidate) {
       candidate = path.join(temporary,'dist');
     }
     browser = await chromium.launch();
+    await check(browser, candidate, false, true);
     await check(browser, candidate, true);
     await check(browser, candidate, false);
-    console.log('HACS core rendered configured navigation and ordinary cards, recovered with broken dependencies, and loaded the editor and timeline on demand.');
+    console.log('Native tabs remained usable with the entry blocked. Packaged Marao navigation survived a failed optional renderer, and the timeline loaded only when mounted.');
   } finally {
     await browser?.close();
     if (temporary) await fs.rm(temporary, {recursive:true,force:true});

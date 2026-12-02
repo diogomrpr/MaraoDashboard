@@ -37,8 +37,8 @@ test("mode feedback is immediate across cards, without changing measurements or 
   assert.match(main.shadowRoot.innerHTML, /class="state">Cool</);
   assert.match(main.shadowRoot.innerHTML, /role="status"[^>]*>Updating/);
   const sheet = climateCard(t, hass, { show_mode_buttons: true, enable_popup: false });
-  assert.match(sheet.shadowRoot.innerHTML, /climate-mode active[^>]*data-climate-mode="cool"/);
-  assert.match(sheet.shadowRoot.innerHTML, /class="climate current-temperature"[^>]*>20°</);
+  assert.match(sheet.shadowRoot.innerHTML, /data-climate-mode-open[^>]*data-current-mode="cool"/);
+  assert.match(sheet.shadowRoot.innerHTML, /class="climate current-temperature"[^>]*>20</);
   assert.deepEqual(state, reportedClimate("off"));
   acknowledge(); await pending;
   assert.match(main.shadowRoot.innerHTML, /Updating/);
@@ -408,18 +408,75 @@ test("seasonal backgrounds follow active device state and preserve custom colors
   assert.equal(stateAppearance('md_access_card', 'unlocked', {}, {}).background, 'var(--color-red)');
 });
 
-test("climate modes use named icon buttons and retain measured/target slots", t => {
+test("inline climate shows one mode trigger, keeps choices in the modal and retains temperature controls", t => {
   const card = climateCard(t, { states: { [climateEntity]: reportedClimate("heat") } }, { enable_popup: false });
   const html=card.shadowRoot.innerHTML.split('</style>')[1];
-  assert.match(html, /class="climate-mode-heading">Mode - Heat</);
-  assert.match(html, /data-climate-mode="heat"[^>]*aria-label="Heat"[^>]*aria-pressed="true"/);
-  assert.doesNotMatch(html, /data-scene-select|role="menuitemradio"/);
+  const [visible, choices] = html.split('<template>');
+  assert.equal((visible.match(/data-climate-mode-open/g) || []).length, 1);
+  assert.match(visible, /aria-label="Mode - Heat" aria-haspopup="dialog"/);
+  assert.doesNotMatch(visible, /data-climate-mode=/);
+  assert.match(choices, /data-climate-mode="heat" aria-pressed="true"/);
   assert.equal((html.match(/data-climate-mode=/g)||[]).length,4);
-  assert.match(html, /class="climate current-temperature" aria-label="[^"]*20°">20°</);
-  assert.match(html, /class="climate-status"><div class="climate-activity">Idle</);
+  assert.match(html, /class="climate current-temperature" aria-label="[^"]*20">20</);
+  assert.match(html, /class="climate-activity">Idle</);
   assert.equal(displayedTarget(card), "21");
+  card.setConfig({template:"md_climate_card",entity:climateEntity,variables:{enable_popup:false,show_mode_buttons:false}});
+  assert.doesNotMatch(card.shadowRoot.innerHTML.split('</style>')[1], /data-climate-mode-open/);
   assert.equal(climateDefaultAction(['heat','cool'],{enable_popup:false,mode_selector_hash:'#saved'}),null);
   assert.equal(climateDefaultAction(['heat'],{enable_popup:false}).data.hvac_mode,'heat');
+});
+
+test('climate popup countdowns start and cancel the selected helper once', async t => {
+  const variables = {enable_timers:true, on_timer_entity:'timer.room_on', off_timer_entity:'timer.room_off'};
+  const calls = [];
+  let release;
+  const hass = {
+    states:{[climateEntity]:reportedClimate(), 'timer.room_on':{state:'idle'}, 'timer.room_off':{state:'idle'}},
+    callService:(...args) => { calls.push(args.slice(0,3)); return new Promise(resolve => { release = resolve; }); }
+  };
+  const card = climateCard(t, hass, variables);
+  const markup = () => card.shadowRoot.innerHTML.split('</style>')[1];
+  assert.doesNotMatch(markup(), /data-climate-timer=/);
+  assert.equal(climateDefaultAction(['heat'], {...variables, mode_selector_hash:'#room'}).action,'navigate');
+  card.climateDetail = true;
+  card._render();
+  assert.match(markup(), /data-climate-mode-open[^>]*aria-label="Mode - Heat" aria-haspopup="dialog"/);
+  const options = [...markup().matchAll(/data-climate-mode="([^"]+)"[^>]*aria-pressed="(true|false)"[^>]*><ha-icon icon="([^"]+)"[^>]*><\/ha-icon><span>([^<]+)<\/span>/g)];
+  assert.deepEqual(options.map(match => match.slice(1)), [
+    ['off', 'false', 'mdi:power', 'Off'], ['heat', 'true', 'mdi:fire', 'Heat'],
+    ['cool', 'false', 'mdi:snowflake', 'Cool'], ['heat_cool', 'false', 'mdi:sun-snowflake-variant', 'Heat cool'],
+  ]);
+  assert.match(markup(), /data-climate-timer="on"/);
+  assert.match(markup(), /data-climate-timer="off"/);
+  assert.doesNotMatch(markup(), /data-timer-duration/);
+  assert.match(markup(), /data-climate-timer="off"[^>]+aria-haspopup="dialog"/);
+  for (const [action, minutes, expected] of [['off',30,1800], ['on',75,4500], ['off',2880,172800]]) {
+    const helper = variables[action + '_timer_entity'];
+    const pending = card._requestClimateTimer(action,'start',minutes);
+    await card._requestClimateTimer(action,'start',minutes);
+    assert.deepEqual(calls.splice(0), [['timer','start',{entity_id:helper,duration:expected}]]);
+    release(); await pending;
+    hass.states = {...hass.states, [helper]:{state:'active', attributes:{finishes_at:'2026-12-01T22:30:00Z'}}};
+    card.hass = {...hass};
+    assert.match(markup(), new RegExp('Cancel ' + action + ' timer'));
+    assert.match(markup(), /<marao-climate-countdown data-until="/);
+    assert.doesNotMatch(markup(), /class="climate-timer-status"/);
+    await card._requestClimateTimer(action,'start',minutes);
+    const cancel = card._requestClimateTimer(action,'cancel');
+    assert.deepEqual(calls.splice(0), [['timer','cancel',{entity_id:helper}]]);
+    release(); await cancel;
+    hass.states = {...hass.states, [helper]:{state:'idle'}};
+    card.hass = {...hass};
+    assert.doesNotMatch(markup(), /<marao-climate-countdown/);
+  }
+  assert.deepEqual(card._timerDurations, {off:2880, on:75});
+  await card._requestClimateTimer('on','start',0);
+  assert.deepEqual(calls, []);
+  card.setConfig({template:'md_climate_card',entity:climateEntity,variables:{...variables,enable_timers:false}});
+  assert.doesNotMatch(markup(), /data-climate-timer=/);
+  assert.match(markup(), /data-climate-mode-open[^>]*aria-label="Mode - Heat" aria-haspopup="dialog"/);
+  await card._requestClimateTimer('off','cancel');
+  assert.deepEqual(calls, []);
 });
 
 test('humidity follows only the selected sensor and retains usable thermostat controls',t=>{

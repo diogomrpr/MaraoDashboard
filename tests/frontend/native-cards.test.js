@@ -1,3 +1,4 @@
+import {installFeatureRuntime} from '../../custom_components/marao_dashboard/frontend/MaraoFeatureRuntime.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cards as documentedCards} from '../../docs/examples/manifest.js';
@@ -93,8 +94,9 @@ test('native registration retains existing generic renderers and hides only cata
   globalThis.customElements = { get: name => registry.get(name), define: (name, value) => registry.set(name, value) };
   const thirdParty = {type:'other-card',name:'Other',description:'Other'};
   globalThis.window = { customCards: [thirdParty] };
+  installFeatureRuntime(() => assert.fail('registering a card cannot fetch its renderer'));
   registerNativeCards(); registerNativeCards();
-  assert.equal(registry.size, 43);
+  assert.equal(registry.size, 46);
   const Events = registry.get('marao-camera-events-card');
   assert.deepEqual(Events.getStubConfig({states:{}}, [], []), {type:'custom:marao-camera-events-card', cameras:[]});
   assert.equal(typeof Events.getConfigElement, 'function');
@@ -278,34 +280,30 @@ test('invalid access actions and mismatched native identities fail before compos
   assert.throws(() => composeNativeCard(config('md_light_card', { entity_id: 'light.test' })), /occurrence identity/);
 });
 
-test('native cards wait only for their requested renderer, including the older whole-runtime fallback', async t => {
+test('native adapters mount registered hosts and wait for startup only when a tag is absent', async t => {
   const previous={customElements:globalThis.customElements,document:globalThis.document,window:globalThis.window,loadCardHelpers:globalThis.loadCardHelpers};
   t.after(()=>Object.assign(globalThis,previous));
-  let available=false,helperCalls=0;
+  let available=true;
   globalThis.customElements={get:name=>name!=='marao-energy-period-card'||available};
-  globalThis.loadCardHelpers=()=>{helperCalls++;throw Error('A missing custom element would become a native error card');};
+  globalThis.loadCardHelpers=()=>assert.fail('A registered Marao card should not require native fallback helpers');
   globalThis.document={createElement:()=>({setConfig(config){this.config=config;}})};
-  for (const supportsDemand of [true, false]) {
-    available = false;
-    const feature = Promise.withResolvers(), whole = Promise.withResolvers(), requests = [];
-    globalThis.window = {MaraoDashboardRuntime:{ready:whole.promise}};
-    if (supportsDemand) window.MaraoDashboardRuntime.requestContent = types => {
-      requests.push(types);
-      return feature.promise;
-    };
-    const content={querySelector:()=>({setAttribute(){}}),replaceChildren(...children){this.children=children;}};
-    const owner=Object.assign(Object.create(MaraoNativeCard.prototype),{_config:config('md_energy_period_card',{entity_id:'sensor.test'}),_instanceId:'delayed',_renderVersion:0,_children:[],_content:content,_details:{replaceChildren(){}},_forward(){}});
-    const rendering=owner._mount({dashboardRoot:'test-home',entities:[],language:'en'});
-    assert.match(content.innerHTML,/ha-circular-progress active/);
-    assert.equal(helperCalls,0);
-    assert.equal(content.children,undefined);
-    assert.deepEqual(requests,supportsDemand ? [['custom:marao-energy-period-card','custom:marao-popup-card']] : []);
-    available=true;
-    (supportsDemand ? feature : whole).resolve();
-    await rendering;
-    assert.equal(helperCalls,0);
-    assert.equal(content.children[0].config.type,'custom:marao-energy-period-card');
-  }
+  const ready = Promise.withResolvers();
+  globalThis.window = {MaraoDashboardRuntime:{ready:ready.promise, requestFeature() {assert.fail('Only mounted hosts may fetch a renderer');}}};
+  const content={querySelector:()=>({setAttribute(){}}),replaceChildren(...children){this.children=children;}};
+  const owner=Object.assign(Object.create(MaraoNativeCard.prototype),{_config:config('md_energy_period_card',{entity_id:'sensor.test'}),_instanceId:'delayed',_renderVersion:0,_children:[],_content:content,_details:{replaceChildren(){}},_forward(){}});
+  const context = {dashboardRoot:'test-home',entities:[],language:'en'};
+  await owner._mount(context);
+  const mounted = content.children[0];
+  assert.equal(mounted.config.type,'custom:marao-energy-period-card');
+  available = false;
+  const rendering = owner._mount(context);
+  assert.match(content.innerHTML,/ha-circular-progress active/);
+  assert.equal(content.children[0],mounted);
+  available = true;
+  ready.resolve();
+  await rendering;
+  assert.notEqual(content.children[0],mounted);
+  assert.equal(content.children[0].config.type,'custom:marao-energy-period-card');
 });
 
 test('camera popup columns forward explicitly while omission retains released output',async()=>{
@@ -477,4 +475,16 @@ test('Plex library is independent, owns only library content and preserves exist
   assert.equal(legacy.card.type,'vertical-stack');
   assert.ok(legacy.card.cards.some(card=>card.type==='custom:marao-plex-watch-card'&&card.full===false));
   assert.deepEqual(saved,before);
+});
+
+
+test('climate countdown helpers survive validation and compilation with saved options intact', () => {
+  const variables = {enable_timers:true, on_timer_entity:'timer.safe_on', off_timer_entity:'timer.safe_off', future:{keep:[]}};
+  const card = config('md_climate_card', {entity_id:'climate.test', variables});
+  assert.doesNotThrow(() => validateNativeCardConfig(card));
+  assert.deepEqual(compose(card).popups[0].cards[0].variables.future, {keep:[]});
+  assert.equal(compose(card).popups[0].cards[0].variables.on_timer_entity, 'timer.safe_on');
+  assert.equal(compose(card).popups[0].cards[0].variables.off_timer_entity, 'timer.safe_off');
+  assert.deepEqual(card.variables, variables);
+  assert.throws(() => validateNativeCardConfig({...card, variables:{...variables, off_timer_entity:variables.on_timer_entity}}), /separate on and off timer helpers/);
 });

@@ -1,3 +1,4 @@
+import {registerSpecialtyRenderer} from './MaraoFeatureRuntime.js';
 const query = new URL(import.meta.url).search;
 const [{floorPlanErrors, imageBounds, floorPosition}, {floorText}, {lightColorAppearance,prepareLightTint,clearLightTint,lightRingStyles,lightRingMarkup,observeLightToggle,clearLightToggle}, actions, {navigate}, {bindPressFeedback,pressStyles}] = await Promise.all([
   import(new URL(`./MaraoFloorPlan.js${query}`,import.meta.url)),
@@ -126,4 +127,4 @@ export class MaraoFloorPlanCard extends (globalThis.HTMLElement || class {}) {
     this._overlap=boxes.some((box,i)=>boxes.slice(i+1).some(other=>Math.abs(box.x-other.x)<(box.w+other.w)/2 && Math.abs(box.y-other.y)<(box.h+other.h)/2));this._render();
   }
 }
-if(globalThis.customElements && !customElements.get('marao-floor-plan-card'))customElements.define('marao-floor-plan-card',MaraoFloorPlanCard);
+registerSpecialtyRenderer('marao-floor-plan-card', MaraoFloorPlanCard);

@@ -1,3 +1,5 @@
+import {installFeatureRuntime} from './MaraoFeatureRuntime.js';
+
 const query = new URL(import.meta.url).search;
 if (!window.MaraoDashboardRuntime) {
   const url = new globalThis.URL(import.meta.url);
@@ -22,14 +24,13 @@ if (!window.MaraoDashboardRuntime) {
   const loadCore = file => core ? core.loadCoreModule(file) : load(file);
   // Claim the document before the first await. Both the historical resource
   // and a HACS entry can be registered in the same HA session.
-  const state = window.MaraoDashboardRuntime = {};
+  window.MaraoDashboardRuntime = {};
+  const state = installFeatureRuntime(load);
   state.navigation = (async () => {
     if (!customElements.get('home-assistant')) await customElements.whenDefined('home-assistant');
     return loadCore('MaraoNavigation.js');
   })();
   state.ready = state.navigation.then(async navigation => {
-    const {installFeatureRuntime} = await loadCore('MaraoFeatureRuntime.js');
-    installFeatureRuntime(load);
     const cards = await loadCore('MaraoCards.js');
     cards.registerMaraoCards();
     await Promise.all(['MaraoRuntimeCore.js','MaraoNativeCards.js','MaraoNativeBootstrap.js'].map(loadCore));

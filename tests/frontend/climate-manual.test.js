@@ -35,10 +35,38 @@ test('shared card and popup fallback retain confirmed status and deliberate, rev
  const {MaraoCard}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const card=new MaraoCard(),hass=fixture(),calls=[];let finish;
  hass.language='pt';hass.callService=(...args)=>{calls.push(args);return new Promise(resolve=>{finish=resolve;});};card.hass=hass;card.setConfig(config);
- for(const detail of [false,true]){card.climateDetail=detail;card._render();const markup=card.shadowRoot.innerHTML.split('</style>')[1];assert.match(markup,/Sem leitura de temperatura/);assert.match(markup,/Aquecimento desligado/);assert.doesNotMatch(markup,/current-temperature[^>]*>22|number-stepper|data-climate-mode=/);}
+ for (const detail of [false, true]) {
+   card.climateDetail = detail;
+   card._render();
+   const markup = card.shadowRoot.innerHTML.split('</style>')[1];
+   assert.match(markup, /class="climate current-temperature" aria-label="Sem leitura de temperatura">--</);
+   assert.match(markup, /Aquecimento desligado/);
+   assert.match(markup, /class="control number-control climate-number-control"><button[^>]+data-manual-heat="on"[^>]+role="switch"[^>]+aria-checked="false"/);
+   assert.doesNotMatch(markup, /number-stepper|data-climate-mode=/);
+ }
  assert.equal(calls.length,0);const pending=card._requestManualHeat('on');card._requestManualHeat('on');assert.equal(calls.length,1);assert.deepEqual(calls[0].slice(0,3),['switch','turn_on',{entity_id:'switch.sample'}]);finish();await pending;
  const report=hass.states['switch.sample'].attributes.marao_manual_heat;report.requested=true;report.owner='manual';report.phase='manual';report.outputs[0].state='on';report.outputs[1].state='unavailable';card.hass={...hass};assert.match(card.shadowRoot.innerHTML,/Resposta parcial/);
+ assert.match(card.shadowRoot.innerHTML, /data-manual-heat="off" aria-label="Desligar aquecimento">/);
  const off=card._requestManualHeat('off');assert.deepEqual(calls[1].slice(0,3),['switch','turn_off',{entity_id:'switch.sample'}]);finish();await off;
  hass.connected=false;card.hass={...hass};await card._requestManualHeat('on');await card._requestManualHeat('off');assert.equal(calls.length,2);
  hass.connected=true;card.hass={...hass};card.preview=true;await card._requestManualHeat('off');assert.equal(calls.length,2);
+});
+
+test('a thermostat with no bound sensor uses its supported power control while its reading is missing', () => {
+  const ordinary = {...config, variables:{}};
+  const hass = fixture();
+  const thermostat = hass.states['climate.sample'];
+  thermostat.attributes.current_temperature = null;
+  let power = climateManualState(ordinary, hass);
+  assert.equal(power.command, 'off');
+  assert.equal(power.powerMode, 'off');
+  assert.equal(power.canStop, true);
+  thermostat.state = 'off';
+  thermostat.attributes.supported_features = 256;
+  power = climateManualState(ordinary, hass);
+  assert.equal(power.command, 'on');
+  assert.equal(power.powerService, 'turn_on');
+  assert.equal(power.canStart, true);
+  thermostat.attributes.current_temperature = 0;
+  assert.equal(climateManualState(ordinary, hass).missing, false);
 });

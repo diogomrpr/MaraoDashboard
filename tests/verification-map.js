@@ -179,7 +179,7 @@ const rules = [
   [/^frontend_src\/native-card-data-plugin\.cjs$/, ['native-source', 'packaging']],
   [/^frontend_src\/frontend-entry\.js$/, ['native-source', 'navbar-startup']],
   [/^frontend_src\/build-frontend-core\.cjs$/, ['packaging', 'native-source', 'navbar-startup']],
-  [/^custom_components\/marao_dashboard\/frontend\/Marao(?:FeatureRuntime|RuntimeCore)\.js$/, ['native-source', 'navbar-startup']],
+  [/^custom_components\/marao_dashboard\/frontend\/Marao(?:FeatureRuntime|RuntimeCore|NavbarReady)\.js$/, ['native-source', 'navbar-startup']],
   [/^tests\/frontend\/feature-runtime\.test\.js$/, ['navbar-startup']],
   [/^frontend_src\/entry-recovery\.js$|^tests\/frontend\/entry-recovery\.test\.js$/, ['navbar-startup']],
   [/^ha-test\/compact-migration-origin\.mjs$/, ['native-source']],

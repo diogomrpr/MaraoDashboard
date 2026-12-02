@@ -25,6 +25,7 @@ export const unsupported=operation=>new Error(`Not available in the website prev
 
 export function createSimulation({states={},config={},scenario={},language='en',theme='light',dashboard={},onChange=()=>{},onService}={}) {
   const flags=scenario.simulation||{}, store=clone(safePreviewData(states)), records=new Map(),helpers={input_select:[],timer:[]},subscriptions=new Set();let helperCount=0,disposed=false;
+  const climateTimeouts = new Map();
   const now=()=>new Date().toISOString();
   const cycleFinish='sensor.demo_dishwasher_finish';
   const finishIn=minutes=>new Date(Date.now()+minutes*60_000).toISOString();
@@ -51,6 +52,16 @@ export function createSimulation({states={},config={},scenario={},language='en',
   let hass={language,locale:{language,number_format:'language',time_format:'24',date_format:'language',first_weekday:'monday'},user:{id:'demo-user',name:'Alex (fictional)',is_admin:true},connected:!flags.disconnected,connection,states:flags.loading?undefined:store,entities:registry,devices:Object.fromEntries(Object.values(registry).map(e=>[e.device_id,{id:e.device_id,name:e.name,manufacturer:'Marao demo'}])),areas:{living_room:{name:'Living room'},kitchen:{name:'Kitchen'}},services:simulatedServices,themes:{darkMode:theme==='dark'},config:{time_zone:'Europe/Lisbon',unit_system:{temperature:'°C',length:'km',mass:'kg',volume:'L'},currency:'EUR',components:['automation','timer','input_select','weather']},localize:()=>undefined,hassUrl:path=>String(path).startsWith('/api/plex_image_proxy/')?plexPoster(path):String(path).startsWith('data:image/')?path:cameraImage,formatEntityState:(state,value=state?.state)=>dishwasherPrograms[value]?.[language==='pt'?1:0]||value||'',formatEntityAttributeValue:(state,key)=>String(state?.attributes?.[key]??''),callService,callWS,callApi};
 
   function targets(data){return [...new Set([data.entity_id].flat().filter(id=>typeof id==='string'))];}
+  function scheduleClimateExpiry(id, end) {
+    // Browser timeouts have a signed 32-bit millisecond limit.
+    const delay = Math.min(2147483647, Math.max(0, end - Date.now()));
+    climateTimeouts.set(id, setTimeout(() => {
+      if (disposed || store[id]?.state !== 'active' || Date.parse(store[id].attributes.finishes_at) !== end) return;
+      if (Date.now() < end) scheduleClimateExpiry(id, end);
+      else callService('timer','finish',{entity_id:id}).catch(error=>{ if (!disposed) console.error(error); });
+    }, delay));
+  }
+
   async function callService(domain,service,data={}) {
     onService?.({domain,service,data:clone(data)});
     await dataGuard(`${domain}.${service}`);
@@ -100,6 +111,12 @@ export function createSimulation({states={},config={},scenario={},language='en',
         write('sensor.dishwasher',value==='on'?'ready':'inactive');
         write(activeProgram,'unknown');
       }
+      if (domain === 'switch' && attrs.marao_manual_heat?.version === 1 && ['turn_on','turn_off'].includes(service)) {
+        const report = attrs.marao_manual_heat;
+        const requested = service === 'turn_on';
+        next.marao_manual_heat = {...report, requested, owner:requested ? 'manual' : 'automatic', phase:requested ? 'manual' : 'idle',
+          outputs:report.outputs.map(output => ['on','off'].includes(output.state) ? {...output, state:value} : output)};
+      }
       if(domain==='light'&&service==='turn_on'){
         next={...data,...('brightness_pct'in data?{brightness:Math.round(data.brightness_pct*2.55)}:{})};
         if(Array.isArray(data.hs_color)){
@@ -130,7 +147,25 @@ export function createSimulation({states={},config={},scenario={},language='en',
         if(service==='media_next_track'||service==='media_previous_track')next.media_title=service==='media_next_track'?'Another morning':'A morning at home';if(service==='play_media'){value='playing';next.source=data.media_content_id;}
       }
       if(domain==='vacuum'){value=({start:'cleaning',pause:'paused',stop:'idle',return_to_base:'docked',send_command:'cleaning'})[service]||value;if(service==='set_fan_speed')next.fan_speed=data.fan_speed;}
-      if(domain==='timer')value=service==='start'?'active':'idle';
+      if(domain==='timer') {
+        value=service==='start'?'active':'idle';
+        const climate = config.entity_id || config.entity;
+        const action = ['on','off'].find(choice => config.variables?.[choice + '_timer_entity'] === id);
+        if (action && climate?.startsWith('climate.')) {
+          clearTimeout(climateTimeouts.get(id));
+          climateTimeouts.delete(id);
+          next.finishes_at = null;
+          if (service === 'start') {
+            const delay = Number(data.duration) * 1000;
+            if (!Number.isFinite(delay) || delay <= 0) throw unsupported('invalid countdown');
+            const end = Date.now() + delay;
+            next.finishes_at = new Date(end).toISOString();
+            scheduleClimateExpiry(id, end);
+          } else if (service === 'finish' && state.state === 'active') {
+            await callService('climate','turn_' + action,{entity_id:climate});
+          }
+        }
+      }
       if(domain==='scene'||domain==='button')value=now();
       delete next.entity_id;write(id,value,next,lightContext?.id);
     }
@@ -205,5 +240,5 @@ export function createSimulation({states={},config={},scenario={},language='en',
     const record=controllerConfig(manifest);records.set(record.id,record);write('automation.'+record.id,'on',{id:record.id,friendly_name:record.alias});
   }
   seedSchedules();
-  return {get hass(){return hass;},get states(){return store;},dispose(){disposed=true;subscriptions.clear();},callService,callWS,callApi};
+  return {get hass(){return hass;},get states(){return store;},dispose(){disposed=true;subscriptions.clear();for(const timeout of climateTimeouts.values())clearTimeout(timeout);climateTimeouts.clear();},callService,callWS,callApi};
 }

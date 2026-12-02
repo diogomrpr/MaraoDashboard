@@ -11,6 +11,8 @@ Confirm HACS installed the **Dashboard** package, the `MaraoFrontend.js` resourc
 
 If the resource fails to load, check the browser's reported URL and status. Do not add a second resource URL to compensate for an incomplete installation.
 
+If the registered resource cannot load, use Home Assistant’s own view tabs to navigate the dashboard. When only a specialty card fails, the Marao navbar stays available. Use **Retry** on the affected card to reload its renderer.
+
 ## The external URL shows “Configuration error” on several cards
 
 If Home Assistant's view tabs appear, Home Assistant has loaded the dashboard. Marao's cards and floating navbar also depend on a HACS JavaScript resource. A failed download can affect all of them together while dashboards using built-in cards continue to work. The external address has its own browser cache. After an update it can refer to files from an older release.

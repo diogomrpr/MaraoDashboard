@@ -23,22 +23,6 @@ export function findDashboardHost(path) {
   return matches.length===1 ? matches[0].root : null;
 }
 
-function syncViewContent(controller, root) {
-  const runtime = globalThis.window?.MaraoDashboardRuntime;
-  if (!runtime?.loadViewContent) return;
-  const views = root.lovelace?.config?.views || root.lovelace?.rawConfig?.views;
-  if (!Array.isArray(views)) return;
-  let page;
-  try {page = decodeURIComponent(location.pathname.split('/')[2] || '');} catch {return;}
-  const view = page ? views.find((item, index) => String(item?.path ?? index) === page) : views[0];
-  if (controller.contentView === view && controller.contentPath === location.pathname) return;
-  controller.contentView = view;
-  controller.contentPath = location.pathname;
-  // HA can mount a raw custom card without ever creating a native Marao adapter.
-  // Its current view (including ordinary dashboards without Marao settings) owns the request.
-  if (view) runtime.loadViewContent(view);
-}
-
 export function attachDashboardHost(root) {
   if (controllers.has(root)) return controllers.get(root);
   if (!nativeHostCompatible(root)) return undefined;
@@ -58,7 +42,6 @@ export function attachDashboardHost(root) {
       const path = rootPath(), config = root.lovelace?.rawConfig || root.lovelace?.config;
       const ownPath = root.panel?.url_path || root.panel?.config?.url_path || this.path;
       if (!root.isConnected || ownPath && ownPath !== path) {navigation.setDashboardNavigation(root, null);return;}
-      syncViewContent(this, root);
       if (!config || config.strategy) {navigation.setDashboardNavigation(root, null);return;}
       this.path ||= path;
       try {

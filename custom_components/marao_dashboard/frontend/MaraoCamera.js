@@ -1,4 +1,4 @@
-const { cameraOptions, cameraPoster, validFrigateStream } = await import(new URL(`./MaraoCameraOptions.js${new URL(import.meta.url).search}`, import.meta.url));
+const { cameraFeedbackStyles, cameraOptions, cameraPoster, validFrigateStream } = await import(new URL(`./MaraoCameraOptions.js${new URL(import.meta.url).search}`, import.meta.url));
 
 // Rechecked 2026-10-18: frontend/src/components/{ha-camera-stream,ha-hls-player,
 // ha-web-rtc-player}.ts on home-assistant/frontend (dev); older hass binding retained.
@@ -319,9 +319,10 @@ export class CameraPlayback {
       .camera-fullscreen-close{display:none}.camera-stage:modal .camera-fullscreen-close{display:block;position:absolute;z-index:3;top:env(safe-area-inset-top,0px);right:env(safe-area-inset-right,0px);width:48px;height:48px;border:0;border-radius:50%;background:#222;color:#fff;font-size:24px;pointer-events:auto}
       .camera-stage>ha-camera-stream,.camera-stage>video,.camera-poster{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
       .camera-poster{z-index:1;background:#000}.camera-poster[hidden]{display:none}
-      .camera-feedback{box-sizing:border-box;display:flex;align-items:center;flex-wrap:wrap;gap:8px;position:absolute;z-index:2;inset:auto 0 0;max-height:100%;overflow:auto;padding:8px;background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color,#000);overflow-wrap:anywhere;font-size:var(--font-size-secondary,1rem);line-height:1.25;pointer-events:auto}
-      .camera-feedback[hidden]{display:none}.camera-live[data-camera-state="buffering"] .camera-feedback{inset:auto auto 8px 8px;max-width:calc(100% - 16px);border-radius:8px}
-      .camera-feedback span{flex:1 1 9em;min-width:0}.camera-feedback button{position:relative;z-index:3;box-sizing:border-box;min-width:48px;min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere;pointer-events:auto}
+      ${cameraFeedbackStyles}
+      .camera-feedback{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+      .camera-feedback[hidden]{display:none}
+      .camera-feedback span{flex:1 1 auto;min-width:0}.camera-feedback button{position:relative;z-index:3;box-sizing:border-box;min-width:48px;min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere;pointer-events:auto}
       </style><dialog open role="presentation" class="camera-stage"><img class="camera-poster" alt="" hidden><div class="camera-feedback" role="status"><span></span></div></dialog>`;
     this.stage = slot.querySelector('.camera-stage'); this.poster = slot.querySelector('.camera-poster'); this.feedback = slot.querySelector('.camera-feedback');
     if (initialPoster) {

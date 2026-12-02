@@ -1,3 +1,4 @@
+import {navbarHasUsableDestination} from '../../custom_components/marao_dashboard/frontend/MaraoNavbarReady.js';
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -57,7 +58,7 @@ test("navbar and sheets share live host-aware bottom spacing on Android and iPho
   assert.match(source, /var\(--marao-safe-area-inset-\$\{side\}, var\(--safe-area-inset-\$\{side\}, env\(safe-area-inset-\$\{side\}, 0px\)\)\)/);
   assert.match(source, /max\(24px, calc\(\(\$\{safeArea\("bottom"\)\} - 20px\) \* 2\)\)/);
   assert.match(cardsSource, /padding:max\(50px, \$\{safeArea\("top"\)\}\) max\(8px, \$\{safeArea\("right"\)\}\) 8px max\(8px, \$\{safeArea\("left"\)\}\)/);
-  assert.match(cardsSource, /\.marao-popup-scroll\{[^}]*overflow:auto;padding:0 8px max\(\$\{navbarBottomGap\(\)\}, \$\{safeArea\("bottom"\)\}\)/);
+  assert.match(cardsSource, /\.marao-popup-scroll\{[^}]*overflow:auto;padding:0 8px max\(var\(--marao-popup-bottom-gap,\$\{navbarBottomGap\(\)\}\), \$\{safeArea\("bottom"\)\}\)/);
   assert.doesNotMatch(cardsSource, /host\.style\.paddingBottom|padding-bottom:max\(8px/);
   assert.match(cardsSource, /max-height:min\(\$\{esc\(this\._config\.max_height\)\}, 100%\)/);
 });
@@ -118,9 +119,9 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   const root = { localName: "hui-root", lovelace: { config: { views: [{ path: "overview" }, { path: "energy" }] } }, shadowRoot: {
     querySelectorAll: () => [currentHeader], querySelector: () => currentView,
   } };
-  let navRect, navBottom = 24;
-  const navbar = () => ({ isConnected: true, getClientRects: () => [{}], parentElement: root,
-    shadowRoot: { querySelector: () => navRect ? {getBoundingClientRect: () => navRect} : null },
+  let navRect, navBottom = 24, usable = true;
+  const navbar = () => ({ isConnected: true, hasAttribute: () => false, getClientRects: () => [{}], parentElement: root,
+    shadowRoot: { querySelectorAll: () => usable ? [{getClientRects: () => [1]}] : [], querySelector: () => navRect ? {getBoundingClientRect: () => navRect} : null },
     _config: { routes: [{ url: "/marao-dashboard/overview" }] },
   });
   const first = navbar(), second = navbar();
@@ -130,11 +131,11 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
     dispatchEvent() {},
   };
   let timers = 0;
-  const functions = new Function("window", "getComputedStyle", "setInterval", "clearInterval", "safeArea", "navbarMainPage", "navbarBottomGap",
+  const functions = new Function("window", "getComputedStyle", "setInterval", "clearInterval", "safeArea", "navbarMainPage", "navbarBottomGap", "navbarHasUsableDestination",
     source.slice(source.indexOf("const fullscreenUsers"), source.indexOf("export function registerNavigation")).replaceAll("export ", "")
     + ";return {registerFullscreen,unregisterFullscreen,applyFullscreen};")(window,
       node => ({ bottom: `${navBottom}px`, getPropertyValue: property => node.style?.getPropertyValue(property) || "0px" }),
-      () => { timers++; return 1; }, () => { timers--; }, side => `var(--safe-${side})`, navbarMainPage, () => "24px");
+      () => { timers++; return 1; }, () => { timers--; }, side => `var(--safe-${side})`, navbarMainPage, () => "24px", navbarHasUsableDestination);
   functions.registerFullscreen(first);
   assert.equal(view.style.getPropertyValue("flex-direction"), "column", "The main-page refresh row sits above the full-width view");
   assert.equal(header.style.getPropertyValue("display"), "none");
@@ -146,6 +147,10 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   assert.deepEqual(view.style.values.get("flex-direction"), ["row", "important"], "Secondary pages retain their original layout");
   assert.equal(view.style.getPropertyValue("padding-top"), "max(8px, var(--safe-top))", "Secondary pages retain the safe area without refresh-button clearance");
   assert.equal(header.style.getPropertyValue("display"), "none");
+  usable = false;
+  functions.applyFullscreen();
+  assert.deepEqual(header.style.values.get("display"), ["flex", "important"], "A secondary view without a usable destination restores HA navigation");
+  usable = true;
   window.location.pathname = "/marao-dashboard/overview";
   events.get("location-changed")();
   assert.equal(view.style.getPropertyValue("padding-top"), "max(8px, var(--safe-top))", "The main page uses the in-flow refresh row rather than extra top clearance");
