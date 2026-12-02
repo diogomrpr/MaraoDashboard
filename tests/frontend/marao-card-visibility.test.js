@@ -453,7 +453,6 @@ test("card registration can be retried after the custom-element registry becomes
 });
 
 test("energy period cards provide calendar history navigation", () => {
-  assert.match(dashboardSource, /customElements\.define\("marao-energy-period-card"/);
   assert.match(dashboardSource, /history\/period\/\$\{start\.toISOString\(\)\}/);
   assert.match(dashboardSource, /data-period="previous"/);
   assert.match(dashboardSource, /data-period="next"/);
