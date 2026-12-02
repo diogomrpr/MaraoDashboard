@@ -11,6 +11,22 @@ Confirm HACS installed the **Dashboard** package, the `MaraoFrontend.js` resourc
 
 If the resource fails to load, check the browser's reported URL and status. Do not add a second resource URL to compensate for an incomplete installation.
 
+If the registered resource cannot load, use Home Assistant’s own view tabs to navigate the dashboard. When only a specialty card fails, the Marao navbar stays available. Use **Retry** on the affected card to reload its renderer.
+
+## The external URL shows “Configuration error” on several cards
+
+If Home Assistant's view tabs appear, Home Assistant has loaded the dashboard. Marao's cards and floating navbar also depend on a HACS JavaScript resource. A failed download can affect all of them together while dashboards using built-in cards continue to work. The external address has its own browser cache. After an update it can refer to files from an older release.
+
+The registered `MaraoFrontend.js` contains the configured navbar, its cache recovery action, and ordinary card controls such as lights and sensors. These work as soon as Home Assistant supplies their configuration, even if a release check or a separate script fails. Opening a feature such as the card editor loads its own code on demand.
+
+On a dashboard with Marao navigation enabled, use the main page's cache button or hold the navbar for two seconds to reach cache recovery. If only the bottom **Clear cache and reload** button is available, tap it. If the browser cannot execute `MaraoFrontend.js` itself, open the Companion app settings and select **Reset frontend cache**, or hard-refresh the external address in a browser. [Home Assistant cache recovery instructions](https://www.home-assistant.io/faq/#the-home-assistant-user-interface-is-acting-weird)
+
+If the problem persists, these details help identify the cause.
+
+- Open one affected card in Home Assistant's dashboard editor and read its preview error. **Custom element doesn't exist** points to a card that failed to register. A message naming an invalid option points to that card's configuration. The normal dashboard can show the same generic **Configuration error** for either.
+- In the browser's Network panel, reload the external address and look for the first failed request under `/hacsfiles/`. Check the filename, HTTP status and response type. A `404` for a versioned script can indicate missing release files or an older cached filename. A `403` or an HTML sign-in page in place of JavaScript points to the external access path. If all scripts arrived, check the first Marao error in the browser console.
+- When reporting the problem, include the failing filename, status and error text. Remove private hostnames, query strings and entity identifiers.
+
 ## A card is unknown or unavailable
 
 Check its exact `entity_id` in Home Assistant and confirm that the entity itself works. A missing reference is retained so it can be corrected; it is not silently replaced with another device. A disconnected Home Assistant disables device actions until the connection returns.

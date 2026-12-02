@@ -40,3 +40,9 @@ export function cameraPoster(state, entity, compact) {
   params.set('width', '640');
   return path + '?' + params.toString();
 }
+
+export const cameraFeedbackStyles = `
+.camera-feedback{box-sizing:border-box;position:absolute;z-index:2;inset:auto auto 8px 8px;width:max-content;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;margin:0;padding:8px;border-radius:10px;background:rgba(0,0,0,.78);color:#fff;font-size:var(--font-size-secondary,1rem);line-height:1.25;overflow-wrap:anywhere;pointer-events:auto}
+.camera-feedback[hidden]{display:none}
+.camera-feedback button{box-sizing:border-box;min-width:48px;min-height:48px;max-width:100%;font:inherit;white-space:normal;overflow-wrap:anywhere;pointer-events:auto}
+`;

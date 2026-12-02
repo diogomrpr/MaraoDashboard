@@ -117,124 +117,142 @@ test('HACS staging has one complete dist graph, reproducible identity and no sta
     assert.equal(nextCli.status,0,nextCli.stderr);assert.equal(JSON.parse(nextCli.stdout).package_version,'0.22.0-beta.2');
   } finally {fs.rmSync(directory,{recursive:true,force:true});}
 });
-test('a cached HACS loader hints only installed modules until a runtime owns the document', async t => {
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'marao-loader-'));
-  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
-  const loader=path.join(directory,'MaraoFrontend.js'), identity='a'.repeat(64);
-  fs.copyFileSync(path.resolve('dist/MaraoFrontend.js'),loader);
-  for(const file of ['MaraoNativeDashboard.js','MaraoDashboard.js']) fs.writeFileSync(path.join(directory,identity+'--'+file),'export {};');
-  const resolver=identity+'--MaraoAssetURL.js';
-  const original={window:globalThis.window,document:globalThis.document,fetch:globalThis.fetch};
-  t.after(()=>Object.assign(globalThis,original));
-  const hints=[],requests=[];
-  let entryText='// Previously installed loader without an embedded release record';
-  globalThis.fetch=async(url,options)=>{
-    assert.equal(options.cache,'no-store');
-    const file=path.basename(new URL(url).pathname);
-    requests.push(file);
-    if(file==='MaraoFrontend.js')return new Response(entryText);
-    assert.equal(file,'MaraoFrontend.release.json');
-    return Response.json({compiler_contract:1,identity,files:{[resolver]:'checksum'}});
+test('a cached HACS core starts with its own identity and checks the installed inventory independently', async t => {
+  const {startFrontend} = await import('../../frontend_src/frontend-entry.js');
+  const previous = {window:globalThis.window, fetch:globalThis.fetch};
+  t.after(() => Object.assign(globalThis, previous));
+  const delivered = {identity:'a'.repeat(64), package_version:'test'};
+  const installed = 'b'.repeat(64);
+  const files = Object.fromEntries(['MaraoNativeDashboard.js','MaraoDashboard.js'].map(file => [installed+'--'+file,'checksum']));
+  const requested = [];
+  let response = Response.json({identity:installed, compiler_contract:1, files});
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/hacsfiles/Marao/MaraoFrontend.release.json');
+    assert.ok(url.searchParams.get('marao_release'));
+    assert.equal(options.cache, 'no-store');
+    requested.push(url);
+    return response.clone();
   };
-  globalThis.window={};
-  globalThis.document={createElement:()=>({}),head:{append:link=>hints.push([link.rel,path.basename(new URL(link.href).pathname)])}};
-  await import(pathToFileURL(loader));
-  assert.deepEqual(hints,[['modulepreload',resolver]],'An older install can omit newer bootstrap modules');
-  window.MaraoDashboardRuntime={};
-  await import(pathToFileURL(loader).href+'?second-registration');
-  assert.equal(hints.length,1,'A second resource keeps the active graph');
-  assert.deepEqual(requests,['MaraoFrontend.js','MaraoFrontend.release.json','MaraoFrontend.js','MaraoFrontend.release.json']);
-  const meta=JSON.parse(fs.readFileSync(path.resolve('dist/MaraoFrontend.release.json')));
-  entryText=fs.readFileSync(path.resolve('dist/MaraoFrontend.js'),'utf8');
-  const readRelease=window.MaraoInstalledFrontendPackage.readRelease;
-  requests.length=0;
-  const current=await readRelease();
-  assert.equal(current.identity,meta.identity);
-  assert.equal(current.package_version,meta.package_version);
-  assert.ok(current.preload.every(file=>Object.hasOwn(meta.files,meta.identity+'--'+file)));
-  const previousPerformance=globalThis.performance;
-  t.after(()=>{globalThis.performance=previousPerformance;});
-  const timing={responseStatus:200,transferSize:1300,encodedBodySize:1000,workerStart:0,deliveryType:''};
-  globalThis.performance={now:()=>0,getEntriesByName:()=>[timing]};
-  for(const file of ['MaraoNativeDashboard.js','MaraoDashboard.js']) fs.writeFileSync(path.join(directory,meta.identity+'--'+file),'export {};');
-  await import(pathToFileURL(loader).href+'?fresh-network');
-  assert.equal(requests.length,1,'A full same-origin network response already identifies its version');
-  timing.workerStart=1;
-  await import(pathToFileURL(loader).href+'?service-worker');
-  assert.equal(requests.length,2,'A worker-served response still checks the installed version');
-  requests.length=0;
-  const different='b'.repeat(64);
-  entryText=entryText.replace(meta.identity,different);
-  assert.equal((await readRelease()).identity,different,'Same-length replacement is visible on the next check');
-  entryText=entryText.replace(different,'invalid');
-  await assert.rejects(readRelease(),/Invalid Marao frontend identity/);
-  assert.deepEqual(requests,Array(2).fill('MaraoFrontend.js'),'Reads the current release record without downloading the hash inventory');
+  for (const origin of ['https://outside.example', 'http://192.168.0.28']) {
+    globalThis.window = {};
+    const modules = [];
+    const loadCore = file => modules.push(file);
+    const entry = origin+'/hacsfiles/Marao/MaraoFrontend.js';
+    await Promise.all(['?first','?duplicate'].map(query => startFrontend(entry+query, delivered, loadCore)));
+    assert.deepEqual(modules, ['MaraoDashboard.js','MaraoNativeDashboard.js']);
+    assert.equal(requested.length, 0, 'Startup and duplicate registration must work with no release lookup');
+    assert.equal(window.MaraoFrontendPackage.identity, delivered.identity);
+    const current = await window.MaraoInstalledFrontendPackage.readRelease();
+    assert.equal(current.identity, installed, 'The background check detects an upgrade or rollback');
+    assert.equal(window.MaraoFrontendPackage.identity, delivered.identity, 'Only a reload may replace the active graph');
+    assert.equal(requested.pop().origin, origin);
+  }
+  const {readRelease} = window.MaraoInstalledFrontendPackage;
+  response = Response.json({identity:'invalid', compiler_contract:1, files});
+  await assert.rejects(readRelease(), /Invalid Marao frontend identity/);
+  response = Response.json({identity:installed, compiler_contract:1, files:{}});
+  await assert.rejects(readRelease(), /Incomplete Marao frontend inventory/);
+  response = new Response('<!doctype html><title>Proxy sign-in</title>');
+  await assert.rejects(readRelease(), SyntaxError);
+  response = new Response(null, {status:503});
+  await assert.rejects(readRelease(), /503/);
+  assert.equal(window.MaraoFrontendPackage.identity, delivered.identity);
 });
 
-test('Duplicate frontend entry points share one document runtime without mixing graph ownership', async t => {
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'marao-runtime-owner-'));
-  const previousWindow=globalThis.window, previousRegistry=globalThis.customElements, previousDocument=globalThis.document;
-  const preloads=[];
-  const runtimeGate=Promise.withResolvers(),runtimeStarted=Promise.withResolvers(),mounted=Promise.withResolvers();
-  const previousObserver=globalThis.IntersectionObserver, previousFrame=globalThis.requestAnimationFrame;
-  const observed=new Map();
-  globalThis.IntersectionObserver=class {
-    constructor(callback){this.callback=callback;}
-    observe(el){observed.set(el,this.callback);}
-    disconnect(){}
+test('duplicate frontend entries share one core and fetch only each requested feature', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'marao-runtime-owner-'));
+  const previous = {window:globalThis.window, customElements:globalThis.customElements};
+  t.after(() => {Object.assign(globalThis, previous);fs.rmSync(directory, {recursive:true,force:true});});
+  globalThis.window = {modules:[]};
+  const registryWait = Promise.withResolvers(), registryReady = Promise.withResolvers();
+  const registry = new Map();
+  globalThis.customElements = {
+    get: tag => registry.get(tag),
+    define: (tag, element) => registry.set(tag, element),
+    whenDefined(tag) {assert.equal(tag, 'home-assistant'); registryWait.resolve(); return registryReady.promise;},
   };
-  globalThis.requestAnimationFrame=callback=>queueMicrotask(callback);
-  try {
-    const entry=fs.readFileSync(new URL('../../custom_components/marao_dashboard/frontend/MaraoDashboard.js',import.meta.url),'utf8');
-    fs.writeFileSync(path.join(directory,'MaraoNavigation.js'),'globalThis.nativeNavigationLoads=(globalThis.nativeNavigationLoads||0)+1;export const navigationLocalize=()=>"Error";export const findElements=()=>[];');
-    fs.writeFileSync(path.join(directory,'MaraoCards.js'),'export function registerMaraoCards(){globalThis.nativeBasicRegistrations=(globalThis.nativeBasicRegistrations||0)+1;}');
-    for(const name of ['MaraoFloorPlanCard.js','MaraoSchedules.js','MaraoFrigateEventsCard.js']) {
-      fs.writeFileSync(path.join(directory,name),'globalThis.firstSpecialtyRegistration ??= globalThis.nativeCardLoads || 0;');
+  const source = file => new URL('../../custom_components/marao_dashboard/frontend/' + file, import.meta.url);
+  for (const file of ['MaraoFeatureRuntime.js','MaraoLocale.js']) fs.copyFileSync(source(file),path.join(directory,file));
+  fs.writeFileSync(path.join(directory,'MaraoNativeCardMetadata.js'), 'export function cameraEventsStub() {} export function refreshCardMetadata() {}');
+  const nativeName = 'a'.repeat(64) + '--MaraoDashboard.js';
+  for (const name of [nativeName,'MaraoDashboard.js']) fs.copyFileSync(source('MaraoDashboard.js'), path.join(directory,name));
+  const write = (file, exports = '') => fs.writeFileSync(path.join(directory,file), `window.modules.push('${file}');${exports}`);
+  write('MaraoCards.js','export function registerMaraoCards() {}');
+  write('MaraoNavigation.js','export function registerCameraPreloader(fn) {if (window.syncPreload) window.preloadReady(); window.syncPreload = fn;}');
+  write('MaraoCameraPreloadConfig.js','export const preloadCameras = config => new Set(config.wanted ? [1] : []);');
+  write('MaraoCameraPreload.js','export function syncCameraPreload(){}');
+  for (const file of ['MaraoNativeBootstrap.js','MaraoNativeCards.js','MaraoRuntimeCore.js','MaraoRuntime.js','MaraoSchedules.js','MaraoFrigateEventsCard.js']) write(file);
+  write('MaraoFloorPlanCard.js', "if (!new URL(import.meta.url).searchParams.has('marao_retry')) throw Error('failed evaluation');");
+  const first = import(pathToFileURL(path.join(directory,nativeName)));
+  await registryWait.promise;
+  assert.deepEqual(window.modules, [], 'Wait for Home Assistant before loading the dashboard runtime');
+  assert.equal(registry.size, 6, 'Raw hosts are already available to Home Assistant');
+  registryReady.resolve();
+  const native = await first;
+  const legacy = await import(pathToFileURL(path.join(directory,'MaraoDashboard.js')));
+  assert.equal(native.runtimeReady, legacy.runtimeReady);
+  await native.runtimeReady;
+  assert.equal(window.MaraoFrontendPackage.identity, 'a'.repeat(64));
+  assert.deepEqual(new Set(window.modules), new Set(['MaraoNavigation.js','MaraoCards.js','MaraoRuntimeCore.js','MaraoNativeCards.js','MaraoNativeBootstrap.js','MaraoCameraPreloadConfig.js']));
+  const {requestFeature} = window.MaraoDashboardRuntime;
+  assert.equal(window.modules.includes('MaraoFrigateEventsCard.js'), false);
+  await requestFeature('MaraoFrigateEventsCard.js');
+  assert.equal(window.modules.at(-1), 'MaraoFrigateEventsCard.js');
+  await requestFeature('MaraoRuntime.js');
+  assert.equal(window.modules.at(-1), 'MaraoRuntime.js');
+  assert.equal(window.modules.includes('MaraoFloorPlanCard.js'), false);
+  assert.equal(window.modules.includes('MaraoSchedules.js'), false);
+  await assert.rejects(requestFeature('MaraoFloorPlanCard.js'), /failed evaluation/);
+  await requestFeature('MaraoFloorPlanCard.js');
+  assert.equal(window.modules.filter(file => file === 'MaraoFloorPlanCard.js').length, 2);
+  const register = window.syncPreload;
+  register({root:{lovelace:{config:{wanted:false}}}});
+  assert.equal(window.modules.includes('MaraoCameraPreload.js'), false);
+  const registered = Promise.withResolvers();
+  window.preloadReady = registered.resolve;
+  register({root:{lovelace:{config:{wanted:true}}}});
+  await registered.promise;
+  assert.equal(window.modules.includes('MaraoCameraPreload.js'), true);
+});
+
+test('historical HACS startup awaiting both immutable entries completes and installs recovery', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'marao-historical-loader-'));
+  t.after(() => fs.rmSync(directory, {recursive:true, force:true}));
+  const {identity} = await buildFrontend(directory), dist = path.join(directory, 'dist');
+  const key = Symbol.for('marao.frontendCore');
+  const globals = ['window','location','document','HTMLElement','customElements','MutationObserver', key];
+  const previous = new Map(globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  t.after(() => {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
     }
-    fs.writeFileSync(path.join(directory,'MaraoNativeCards.js'),'globalThis.nativeCardLoads=(globalThis.nativeCardLoads||0)+1;');
-    fs.writeFileSync(path.join(directory,'MaraoRuntime.js'),'globalThis.nativeRuntimeLoads=(globalThis.nativeRuntimeLoads||0)+1;globalThis.nativeRuntimeStarted.resolve();await globalThis.nativeRuntimeGate;');
-    globalThis.nativeRuntimeGate=runtimeGate.promise;globalThis.nativeRuntimeStarted=runtimeStarted;
-    globalThis.customElements={get:()=>true};globalThis.window={MaraoNativeBootstrap:{waitForInitialViewPaint(signal,paint){mounted.resolve();return paint;}}};
-    globalThis.document={createElement:()=>({}),head:{append:link=>preloads.push([link.rel,path.basename(new URL(link.href).pathname)])}};
-    const names=['a'.repeat(64)+'--MaraoDashboard.js','MaraoDashboard.js'];
-    for (const name of names) fs.writeFileSync(path.join(directory,name),entry);
-    const native=await import(pathToFileURL(path.join(directory,names[0])));
-    const active=window.MaraoFrontendPackage;
-    const legacy=await import(pathToFileURL(path.join(directory,names[1])));
-    assert.equal(native.runtimeReady,legacy.runtimeReady);
-    await mounted.promise;
-    const runtime=window.MaraoDashboardRuntime, belowFold={}, onScreen={};
-    const hiddenFeature=runtime.requestContent(['custom:marao-schedules-runtime'],belowFold);
-    const visibleFeature=runtime.requestContent(['custom:marao-energy-period-card'],onScreen);
-    observed.get(belowFold)([{isIntersecting:false}]);
-    observed.get(onScreen)([{isIntersecting:true}]);
-    await runtimeStarted.promise;
-    assert.equal(globalThis.firstSpecialtyRegistration,undefined,'Only the on-screen specialty starts');
-    const oldViewport=[globalThis.innerWidth,globalThis.innerHeight];
-    t.after(()=>{[globalThis.innerWidth,globalThis.innerHeight]=oldViewport;});
-    globalThis.innerWidth=393;globalThis.innerHeight=852;
-    const firstHit=Promise.withResolvers();let covered=true;
-    const button={matches:()=>false,getBoundingClientRect:()=>({left:0,top:0,right:100,bottom:50})};
-    globalThis.document.elementFromPoint=()=>{firstHit.resolve();return covered?null:button;};
-    const surface={isConnected:true,querySelectorAll:()=>[button]};runtime.observeCard(surface);
-    observed.get(surface)([{isIntersecting:true,target:surface}]);
-    await firstHit.promise;
-    assert.equal(globalThis.firstSpecialtyRegistration,undefined,'A covered card cannot accept a tap yet');
-    covered=false;
-    await hiddenFeature;
-    assert.deepEqual(preloads,[['modulepreload','MaraoCardRendering.js'],['modulepreload','MaraoNativeCards.js']],
-      'One owner hints the two unconditional dependencies before specialty registration');
-    assert.equal(globalThis.nativeBasicRegistrations,1,'Basic cards register before a delayed runtime download completes');
-    assert.equal(globalThis.nativeCardLoads,1);
-    runtimeGate.resolve();await visibleFeature;await native.runtimeReady;
-    assert.equal(globalThis.firstSpecialtyRegistration,1,'Ordinary card adapters can render before specialty modules begin evaluating');
-    assert.equal(globalThis.nativeNavigationLoads,1);assert.equal(globalThis.nativeRuntimeLoads,1);
-    assert.equal(window.MaraoFrontendPackage,active);assert.equal(active.identity,'a'.repeat(64));
-  } finally {
-    globalThis.window=previousWindow;globalThis.customElements=previousRegistry;globalThis.document=previousDocument;
-    globalThis.IntersectionObserver=previousObserver;globalThis.requestAnimationFrame=previousFrame;
-    runtimeGate.resolve();
-    for(const key of ['firstSpecialtyRegistration','nativeNavigationLoads','nativeRuntimeLoads','nativeBasicRegistrations','nativeCardLoads','nativeRuntimeGate','nativeRuntimeStarted'])delete globalThis[key];
-    fs.rmSync(directory,{recursive:true,force:true});
-  }
+  });
+  const entryURL = pathToFileURL(path.join(dist, 'MaraoFrontend.js')).href;
+  const installed = {identity, entryURL, manifestURL:new URL('MaraoFrontend.release.json', entryURL).href};
+  const registry = new Map();
+  globalThis.HTMLElement = class {};
+  globalThis.customElements = {get:name => registry.get(name), define:(name, type) => registry.set(name, type),
+    whenDefined:() => new Promise(() => {})};
+  globalThis.MutationObserver = class {observe() {} disconnect() {}};
+  globalThis.document = {documentElement:{}, querySelector:() => null, querySelectorAll:() => []};
+  globalThis.location = new URL('https://outside.example/marao-dashboard/home');
+  globalThis.window = Object.assign(new EventTarget(), {
+    location, MaraoInstalledFrontendPackage:installed, MaraoFrontendPackage:installed,
+    MaraoNativeBootstrap:{}, MaraoDashboardRuntime:{navigation:Promise.resolve(), ready:Promise.resolve()},
+  });
+  delete globalThis[key];
+  // A cached resource owns this promise before either import finishes. The
+  // immutable core can mount recovery, but cannot await the loader that imported it.
+  const entries = ['MaraoNativeDashboard.js','MaraoDashboard.js'];
+  window.MaraoHacsStartup = Promise.all(entries.map(file => import(pathToFileURL(path.join(dist, identity+'--'+file)))));
+  let timeout;
+  try {
+    await Promise.race([window.MaraoHacsStartup, new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Immutable Marao core awaited its historical loader')), 2000);
+    })]);
+  } finally { clearTimeout(timeout); }
+  assert.equal(window.MaraoEntryRecovery, true);
+  assert.ok(customElements.get('ll-strategy-dashboard-marao-dashboard'));
 });

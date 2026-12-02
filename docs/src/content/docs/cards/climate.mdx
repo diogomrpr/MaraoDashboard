@@ -35,9 +35,43 @@ While the thermostat reports idle, the card and its details show the mode color 
 
 The Climate card shows the current temperature with a degree symbol, such as `20°`, and the optional humidity percentage beside the vertical target selector. The bold activity label sits at the bottom. Targets are unitless. The normal scalar selector has 8px above and below it. Long names, ranges, graphs and enlarged text can make the card taller.
 
+When the temperature reading is missing, the card and its details show `--` in the usual reading position. A power switch takes the place of the target selector. With a configured manual heating controller, the card uses the heating color when all outputs report on. It uses the normal off background when they report off. Partial or unconfirmed output keeps the background neutral and the activity line shows the reported status. A thermostat using its own reading offers its supported power controls.
+
 Choose **Humidity sensor** to show that sensor's reported percentage on the card and in details. Missing or invalid readings show a neutral dash without disabling the thermostat. Clearing the selection hides humidity.
 
-**Enable climate popup** defaults to enabled. Details show readings first, supported modes next, and activity and the same target selector at the bottom. Disabling it exposes supported modes inline unless **Mode buttons** is explicitly false. Mode choices use named 48px icon buttons and a localized selected-mode heading. Narrow layouts wrap them. Custom actions, popup references and authored layouts remain saved when the popup is disabled.
+**Enable climate popup** defaults to enabled. The whole popup uses the same mode color as the thermostat, from the header through the readings and open pickers. Off uses the neutral card background. The thermostat name sits beside Close in the header. The current temperature sits directly below it on the same left edge. Tap the current mode to expand the chooser from the button across the popup body. The header stays visible. The chooser shows the supported modes in two columns, each with an icon and a name. Tap a mode to apply it, or use Back on the left of the header to return. The × on the right closes the thermostat. With countdown timers disabled, the mode button sits beside the temperature selector. With the built-in thermostat popup disabled, the card shows one button with the current mode’s icon and name. Tap it to open the mode chooser directly. Select a mode to return to the card, or close the chooser to keep the current mode. Turn off **Mode selector** to hide the button. Custom actions, popup references and authored layouts remain saved when the popup is disabled.
+
+## Countdown timers
+
+Turn on **Enable countdown timers** to stack **On timer** above **Off timer**. The buttons have the same pill-shaped corners as the temperature selector. They fill the left column with a 6px gap between them. The stack lines up with the top and bottom of the temperature selector. The on timer has a play symbol inside its timer icon and the off timer has a stop symbol. The mode button sits above the timer buttons. Tap either idle timer button to expand its hours and minutes wheels from that button to fill the popup below the header. Scroll the wheels or tap a visible value, then tap **Start timer** to start that countdown. Back returns to the thermostat, and × closes the popup. Both discard an unconfirmed time. Each button initially offers 30 minutes and remembers its own last confirmed duration while these details are open.
+
+A running button shows a timer icon and its remaining time. Tap it to cancel that timer immediately. The other timer continues independently. Closing the popup leaves the countdown running in Home Assistant.
+
+Select two distinct Home Assistant [Timer helpers](https://www.home-assistant.io/integrations/timer/) and connect their finished events to the thermostat’s power actions. The gallery has both connections set up for its fictional thermostat. For your own thermostat, create the two helpers in **Settings → Devices & services → Helpers**, select them in the card editor and add an automation like this one. Replace the three example entity IDs with yours and choose power actions your thermostat supports.
+
+```yaml
+alias: Living room climate countdowns
+triggers:
+  - trigger: event
+    event_type: timer.finished
+    event_data: {entity_id: timer.living_room_on}
+    id: 'on'
+  - trigger: event
+    event_type: timer.finished
+    event_data: {entity_id: timer.living_room_off}
+    id: 'off'
+actions:
+  - choose:
+      - conditions: "{{ trigger.id == 'on' }}"
+        sequence:
+          - action: climate.turn_on
+            target: {entity_id: climate.living_room}
+      - conditions: "{{ trigger.id == 'off' }}"
+        sequence:
+          - action: climate.turn_off
+            target: {entity_id: climate.living_room}
+mode: queued
+```
 ## Settings
 
 The table lists the shared catalog fields and this card’s structured options. **Not set** means the example does not impose a value; Home Assistant and Marao use the entity’s capabilities and the card’s normal behavior. Structured values remain editable as YAML.
@@ -63,8 +97,11 @@ The table lists the shared catalog fields and this card’s structured options. 
 | `variables.temperature_entity` | Actual temperature sensor | entity | Not set | Optional authoritative sensor; never substitute a retained climate reading when missing. Searchable suggestions are available. |
 | `variables.manual_heat_entity` | Manual heating switch | entity | Not set | Optional logical zone controller with versioned permission and confirmed output feedback. Searchable suggestions are available. |
 | `variables.humidity_entity` | Humidity sensor | sensor entity | Not set | Optional reported humidity; unset/null/empty hides the reading. Searchable suggestions are available. |
-| `variables.enable_popup` | Enable climate popup | boolean | `true` | Enable built-in details. False retains targets and exposes inline modes. |
-| `variables.show_mode_buttons` | Mode buttons | boolean | `true` | Show inline modes when the popup is disabled; details retain supported choices. |
+| `variables.enable_popup` | Enable climate popup | boolean | `true` | Enable built-in details. When disabled, the card keeps its temperature controls and can show a mode selector. |
+| `variables.enable_timers` | Enable countdown timers | boolean | `false` | Show on and off countdowns beside the popup temperature control. |
+| `variables.on_timer_entity` | On timer helper | entity | Not set | Home Assistant timer linked to the thermostat’s on action. Searchable suggestions are available. |
+| `variables.off_timer_entity` | Off timer helper | entity | Not set | Home Assistant timer linked to the thermostat’s off action. Searchable suggestions are available. |
+| `variables.show_mode_buttons` | Mode selector | boolean | `true` | Show the current-mode button on the card when built-in details are disabled. |
 | `variables.graph_color` | Graph color | color | Not set | Optional graph line/fill color. |
 | `variables.setpoint_label` | Setpoint label | text | Not set | Setpoint label for this card. |
 | `variables.mode_selector_hash` | Mode popup hash | text | Not set | Optional external climate mode popup hash. Omit it for the automatic mode sheet. |
@@ -77,15 +114,16 @@ Select **Open playground**, then choose a scenario to inspect its configuration 
 | Scenario | What it demonstrates |
 | --- | --- |
 | Default | Try the configured card with fictional devices. |
-| No temperature reading | The logical controller admits an explicit request; the website does not run the HA controller. |
+| Countdown timers | Tap On timer or Off timer to expand its wheels below the header. Use Back to return or Start timer to confirm. |
+| No temperature reading | The measured temperature shows two dashes. Use the switch in place of the target selector to turn the fictional heating on or off. |
 | Partial heating response | An unavailable output never becomes a confirmed success; Off remains accessible. |
 | Heat and off | Idle heat shows an orange border. |
 | Temperature range | Heat/cool mode exposes a low and high target. |
 | Off | Keep the last reported temperature while the thermostat is off. |
 | Temperature history | Use an explicit sensor for the inline temperature graph. |
-| Compact modes | Keep supported modes in details. |
+| Mode chooser | Tap the current mode to open the chooser below the thermostat header. Modes appear in two columns, each with an icon and a name. |
 | Humidity | Show the selected sensor on the card and in details. |
-| Inline modes | Disable built-in details and show supported choices on the card. |
+| Inline modes | Tap the current mode on the card to open the two-column chooser. Select a mode to return to the card. |
 | Rejected target | Show a reported target-setting failure without inventing confirmation. |
 | Loading state | Wait for Home Assistant state before showing controls. |
 | Unknown state | The entity exists but has no known state. Controls remain neutral and disabled. |

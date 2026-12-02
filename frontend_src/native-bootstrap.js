@@ -7,10 +7,12 @@ if (globalThis.window?.MaraoInstalledFrontendPackage && !window.MaraoFrontendPac
   window.MaraoFrontendPackage = window.MaraoInstalledFrontendPackage;
 }
 const query = new URL(import.meta.url).search;
-const navigation = await import(new URL(`./MaraoNavigation.js${query}`, import.meta.url));
+const owner = globalThis[Symbol.for('marao.frontendCore')];
+const navigation = await (owner && owner.identity === window.MaraoFrontendPackage?.identity
+  ? owner.loadCoreModule('MaraoNavigation.js') : import(new URL(`./MaraoNavigation.js${query}`, import.meta.url)));
 const controllers = new Map();
 const rootPath = () => globalThis.location?.pathname.split('/')[1];
-let scheduled = false, observer, checkInitialView;
+let scheduled = false, observer;
 
 export function nativeHostCompatible(root) {
   return typeof root?.addController === 'function' && typeof root?.removeController === 'function' && typeof root.lovelace?.setEditMode === 'function';
@@ -19,78 +21,6 @@ export function nativeHostCompatible(root) {
 export function findDashboardHost(path) {
   const matches=[...controllers.values()].filter(({root,path:ownerPath})=>root.isConnected && (root.panel?.url_path || root.panel?.config?.url_path || ownerPath)===path);
   return matches.length===1 ? matches[0].root : null;
-}
-
-// The resources can register before HA has mounted its first Lovelace view.
-// Give that view a paint before using the link for other cards.
-export function waitForInitialViewPaint(demand, cardPaint) {
-  const path = rootPath(), address = location.pathname;
-  const panel = document.querySelector('home-assistant')?.hass?.panels?.[path];
-  if (panel?.component_name !== 'lovelace' || document.hidden || demand.aborted) return;
-  return new Promise(resolve => {
-    let observed, mutation, painting = false;
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      checkInitialView = null;
-      mutation?.disconnect();
-      clearTimeout(timeout);
-      demand.removeEventListener('abort', finish);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('location-changed', check);
-      window.removeEventListener('popstate', check);
-      resolve();
-    };
-    const check = () => {
-      if (location.pathname !== address || document.hidden) return finish();
-      const root = findDashboardHost(path);
-      if (!root?.shadowRoot) return;
-      if (root.lovelace.rawConfig?.strategy || root.lovelace.config?.strategy || root.lovelace.editMode) return finish();
-      if (painting) return;
-      const index = root.lovelace.current_view;
-      const active = [...root.shadowRoot.querySelectorAll('#view hui-view')].find(view =>
-        !view.hidden && (index == null || view.index == null || view.index === index));
-      if (active) {
-        painting = true;
-        const dashboard = root.lovelace.config || root.lovelace.rawConfig;
-        const view = dashboard?.views?.[index ?? active.index ?? 0];
-        const usesMaraoCard = node => typeof node?.type === 'string' && node.type.startsWith('custom:marao-')
-          || (Array.isArray(node?.cards) && node.cards.some(usesMaraoCard)) || (Array.isArray(node?.sections) && node.sections.some(usesMaraoCard))
-          || Boolean(node?.card && usesMaraoCard(node.card));
-        // Give ordinary cards a layout pass to report a visible surface.
-        // Only an otherwise empty first screen needs to start raw custom
-        // cards from the view definition before that first card paints.
-        const afterLayout = () => {
-          if (finished) return;
-          const runtime = window.MaraoDashboardRuntime;
-          if (cardPaint && runtime?.hasVisibleCard) {
-            cardPaint.then(finish);
-            return;
-          }
-          const specialty = runtime?.loadViewContent?.(view);
-          if (specialty) specialty.then(() => requestAnimationFrame(() => requestAnimationFrame(finish)), finish);
-          else if (cardPaint && usesMaraoCard(view)) cardPaint.then(finish);
-          else finish();
-        };
-        requestAnimationFrame(() => requestAnimationFrame(afterLayout));
-      } else if (observed !== root.shadowRoot) {
-        mutation?.disconnect();
-        observed = root.shadowRoot;
-        mutation = new MutationObserver(check);
-        mutation.observe(observed, {childList:true, subtree:true});
-      }
-    };
-    // An unsupported host or an interrupted initial navigation must release the
-    // global resource as well, including for cards used in another HA panel.
-    const timeout = setTimeout(finish, 15000);
-    checkInitialView = check;
-    demand.addEventListener('abort', finish, {once:true});
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('location-changed', check);
-    window.addEventListener('popstate', check);
-    check();
-  });
 }
 
 export function attachDashboardHost(root) {
@@ -107,7 +37,6 @@ export function attachDashboardHost(root) {
       controllers.delete(root);root.removeController(this);scheduleDiscovery();
     },
     sync() {
-      checkInitialView?.();
       refreshCardMetadata(root.hass);
       this.popups.sync();
       const path = rootPath(), config = root.lovelace?.rawConfig || root.lovelace?.config;
@@ -155,7 +84,7 @@ export function discoverDashboardHosts() {
 function scheduleDiscovery() {if (!scheduled) {scheduled=true;queueMicrotask(discoverDashboardHosts);}}
 
 if (globalThis.window && globalThis.document && !window.MaraoNativeBootstrap) {
-  window.MaraoNativeBootstrap = {refresh:discoverDashboardHosts,compatible:nativeHostCompatible,findHost:findDashboardHost,waitForInitialViewPaint};
+  window.MaraoNativeBootstrap = {refresh:discoverDashboardHosts,compatible:nativeHostCompatible,findHost:findDashboardHost};
   for (const event of ['location-changed','popstate']) window.addEventListener(event, scheduleDiscovery);
   customElements.whenDefined('hui-root').then(scheduleDiscovery);
   scheduleDiscovery();

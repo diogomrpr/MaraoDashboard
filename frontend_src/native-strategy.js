@@ -1,6 +1,7 @@
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 const query = new URL(import.meta.url).search;
-await import(new URL(`./MaraoNativeBootstrap.js${query}`,import.meta.url));
+await (globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule('MaraoNativeBootstrap.js')
+  ?? import(new URL(`./MaraoNativeBootstrap.js${query}`,import.meta.url)));
 const model = () => import(new URL(`./MaraoNativeModel.js${query}`,import.meta.url));
 const language = hass => languageCode(hass) === 'pt';
 const rootFor = (config,hass) => {

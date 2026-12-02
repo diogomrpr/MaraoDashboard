@@ -2,6 +2,47 @@
 
 ## ADDED Requirements
 
+### Requirement: Configured navigation and ordinary cards in the registered HACS resource
+
+The registered HACS JavaScript resource SHALL provide the full configured navbar, its guarded cache action and the ordinary card controls without requiring a second Marao JavaScript download or a successful release check. An optional feature SHALL load its code when its view, card or user interaction requires it.
+
+#### Scenario: Secondary assets are unreachable
+
+- **WHEN** Home Assistant supplies a dashboard with saved routes and ordinary light and sensor cards, and only the registered Marao JavaScript resource is available
+- **THEN** the configured navbar displays the saved routes and the ordinary cards display current Home Assistant state
+- **AND** the existing cache action blocks unsaved work and can reload the current dashboard after the user saves or discards it
+
+#### Scenario: Opening a deferred feature
+
+- **WHEN** the user visits an ordinary view that has no card editor or specialty card open
+- **THEN** rendering that view makes no speculative requests for optional JavaScript
+- **WHEN** the user opens a card editor
+- **THEN** its required code loads on demand
+- **AND** a failure to load that code leaves the ordinary cards and configured navbar usable
+
+### Requirement: Recovery while the configured navbar is unavailable
+
+When the registered HACS resource executes and Home Assistant exposes an active dashboard with Marao navigation enabled, Marao SHALL provide a visible bottom navbar control to clear the frontend cache and reload while the configured navbar is unavailable. Rendering this control SHALL be independent of release information, other Marao modules and card initialization. Recovery SHALL use the current dashboard and preserve existing edit, modal and unsaved-work protections.
+
+#### Scenario: External address opens with a failed dependency
+
+- **WHEN** Home Assistant identifies a dashboard with Marao navigation enabled and the registered resource runs, but the normal navbar cannot mount
+- **THEN** the user can reach cache recovery at the bottom of the active dashboard before the configured navbar appears
+- **AND** underlying configuration and loading errors remain visible
+
+#### Scenario: Configured navbar takes ownership
+
+- **WHEN** the configured navbar becomes available
+- **THEN** it replaces the temporary control and uses the dashboard's saved destinations
+- **AND** only one navbar owns recovery on the page
+
+#### Scenario: Navigation is disabled or the user leaves
+
+- **WHEN** the active dashboard has deliberately empty navigation or the user leaves the dashboard that owns recovery
+- **THEN** Marao releases the temporary control and Home Assistant retains control of its shell
+
+## MODIFIED Requirements
+
 ### Requirement: Navbar is the first usable Marao surface
 Once HA supplies a valid nonempty navbar configuration, Marao SHALL make navigation and its frontend-refresh hold the first usable Marao surface, independently of optional dashboard content readiness. This SHALL work for generated, native-dashboard and standalone native navbar hosts without waiting for entity data or a server-side card-compilation response.
 

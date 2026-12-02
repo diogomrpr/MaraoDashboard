@@ -2,7 +2,8 @@ import { languageCode, formatLocale } from './MaraoLocale.js';
 import {escapeText as e} from './MaraoCollections.js';
 import { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from './MaraoConnection.js';
 import { periodRange } from './MaraoHistoryData.js';
-const {enterContent, stopContentMotion} = await import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`, import.meta.url));
+const {enterContent, stopContentMotion} = await (globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule('MaraoPressFeedback.js')
+  ?? import(new URL(`./MaraoPressFeedback.js${new URL(import.meta.url).search}`, import.meta.url)));
 const labels={'Forecast unavailable offline':'Previsão indisponível sem ligação',Hourly:'Por hora',Updated:'Atualizado em',Wind:'Vento',Humidity:'Humidade',Pressure:'Pressão',Forecast:'Previsão','Next 7 days':'Próximos 7 dias','Forecast unavailable':'Previsão indisponível','No forecast supplied':'Sem previsão disponível',Loading:'A carregar',Retry:'Tentar novamente',Precipitation:'Chuva',Rainfall:'Chuva','Weather station':'Estação meteorológica',Gusts:'Rajadas','Dew point':'Ponto de orvalho',Illuminance:'Luz','Light level':'Luz','UV index':'UV'};
 const l=(h,text)=>languageCode(h) === 'pt'?labels[text]||text:text;
 const conditions={sunny:['Sunny','Sol'],partlycloudy:['Partly cloudy','Parcialmente nublado'],cloudy:['Cloudy','Nublado'],'clear-night':['Clear night','Céu limpo'],rainy:['Rain','Chuva'],pouring:['Heavy rain','Chuva forte'],snowy:['Snow','Neve'],'snowy-rainy':['Rain and snow','Chuva e neve'],fog:['Fog','Nevoeiro'],hail:['Hail','Granizo'],lightning:['Thunderstorms','Trovoada'],'lightning-rainy':['Thunderstorms and rain','Trovoada e chuva'],windy:['Windy','Vento'],'windy-variant':['Windy and cloudy','Vento e nuvens'],exceptional:['Exceptional conditions','Condições excecionais'],unknown:['Unknown','Desconhecido'],unavailable:['Unavailable','Indisponível']};

@@ -254,7 +254,7 @@ if (literalCardColors.length > 0) {
   hasError = true;
   console.error(`Dashboard cards must use theme variables, not literal colors: ${[...new Set(literalCardColors)].join(", ")}`);
 }
-const frontendSource = ["MaraoDashboard.js", "MaraoRuntime.js"].map(file =>
+const frontendSource = ["MaraoDashboard.js", "MaraoRuntimeCore.js", "MaraoRuntime.js"].map(file =>
   fs.readFileSync(path.join(repoRoot, frontendRoot, file), "utf8")).join("\n");
 for (const expected of [
   "function installPopupScrollGuard()",
@@ -280,9 +280,9 @@ for (const expected of [
   "history/period/${start.toISOString()}",
   "24 * 60 * 60 * 1000",
   "index * 4 * 60 * 60 * 1000",
-  "touch-action: none",
-  "plot.addEventListener(\"pointermove\"",
-  "plot.addEventListener(\"touchmove\"",
+  "touch-action: pan-y pinch-zoom",
+  "bindHistoryScrub(plot,",
+  "plot.addEventListener('pointermove'",
   "var(--ha-card-background)",
   "var(--primary-color)",
 ]) {
@@ -300,24 +300,12 @@ if (!frontendConstants.match(/MARAO_DASHBOARD_MODULES\s*=\s*\(\s*MARAO_DASHBOARD
   hasError = true;
   console.error("Only the registry-gated Marao dashboard entry module may be registered with Home Assistant.");
 }
-for (const expected of [
-  'customElements?.get("home-assistant")',
-  "await waitForHomeAssistantRegistry();",
-  "registerMaraoCards();",
-  'import(new URL(`./MaraoFrigateEventsCard.js${MARAO_RESOURCE_QUERY}`, import.meta.url)).then(module => module.registerMaraoCameraEventCards())',
-]) {
-  if (!frontendSource.includes(expected)) {
-    hasError = true;
-    console.error(`Marao dashboard bootstrap must wait for Home Assistant and retry card registration: ${expected}`);
-  }
-}
-const registryReady = frontendSource.indexOf("await waitForHomeAssistantRegistry();");
-const cardsImport = frontendSource.indexOf("const cardsModule = await import(");
-const cardsRegistration = frontendSource.indexOf("registerMaraoCards();");
-const eventsRegistration = frontendSource.indexOf("module.registerMaraoCameraEventCards()");
-if (!(registryReady >= 0 && registryReady < cardsImport && cardsImport < cardsRegistration && cardsRegistration < eventsRegistration)) {
+const registryReady = frontendSource.indexOf("await customElements.whenDefined('home-assistant')");
+const cardsImport = frontendSource.indexOf("await loadCore('MaraoCards.js')");
+const cardsRegistration = frontendSource.indexOf("cards.registerMaraoCards()");
+if (!(registryReady >= 0 && registryReady < cardsImport && cardsImport < cardsRegistration)) {
   hasError = true;
-  console.error("Marao must wait for Home Assistant before loading cards, then retry optional event registration after its import resolves.");
+  console.error("Marao must wait for Home Assistant before loading and registering ordinary cards.");
 }
 
 if (fs.existsSync(path.join(repoRoot, "custom_components/marao_dashboard/strings.json"))) {

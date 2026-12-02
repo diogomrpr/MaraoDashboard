@@ -237,12 +237,19 @@ export class MaraoCardEditor extends Base {
         if(this._mediaEdited){if(own(original.variables,'apple_tv')&&!own(original,'apple_tv'))next.variables={...next.variables,apple_tv:clone(this._mediaValue)};else next.apple_tv=clone(this._mediaValue);}
         const errors=this._validateDescriptor(nativeConfigToDescriptor(next));
         if(errors.length){this._setStatus(errors.map(error=>this._l(error)).join('\n'));return;}
-        this._setStatus('');this._commitDescriptor(next);const popupChanged=previousPopup!==popupRole(nativeConfigToDescriptor(next));previousData=clone(data);if(popupChanged)this._render();
+        this._setStatus('');this._commitDescriptor(next);const layoutChanged=previousPopup!==popupRole(nativeConfigToDescriptor(next)) || card.id==='md_climate_card' && previousData.var__enable_timers!==data.var__enable_timers;previousData=clone(data);if(layoutChanged)this._render();
       }catch(error){this._setStatus(this._error(error));}
     };
     this._mediaEdited=false;
     const fields=this._expandedFields(card.variables || []).filter(field => !(original.light_source_pages && field.key === 'light_entities')),specialKinds=['energy_sub_entities','power_devices','sensor_thresholds'];
-    const basic=fields.filter(field=>!field.advanced&&!specialKinds.includes(field.kind)&&!(card.id==='md_climate_card'&&field.key==='show_mode_buttons'&&data.var__enable_popup!==false));
+    const visibleClimateField = field => {
+      if (card.id !== 'md_climate_card') return true;
+      if (field.key === 'show_mode_buttons') return data.var__enable_popup === false;
+      if (field.key === 'enable_timers') return data.var__enable_popup !== false;
+      if (['on_timer_entity', 'off_timer_entity'].includes(field.key)) return data.var__enable_popup !== false && data.var__enable_timers === true;
+      return true;
+    };
+    const basic=fields.filter(field=>!field.advanced&&!specialKinds.includes(field.kind)&&visibleClimateField(field));
     const advanced=fields.filter(field=>field.advanced&&!specialKinds.includes(field.kind));
     const schema=[];
     if(card.page_shortcut) {

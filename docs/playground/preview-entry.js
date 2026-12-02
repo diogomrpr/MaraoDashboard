@@ -87,6 +87,7 @@ async function render(message){
   if(!allowed.has(message.config?.type))throw new Error('Choose a public Marao card.');
   if(!message.states||Array.isArray(message.states)||typeof message.states!=='object')throw new Error('Invalid fictional entity states.');
   const revision=++renderRevision;
+  if (revision !== renderRevision) return;
   viewEvents?.abort();viewEvents=null;holder.style.removeProperty('min-height');
   request=message;lastHeight=0;simulation?.dispose();simulation=null;card?.remove();card=null;holder.replaceChildren();status.textContent='';globalThis.__maraoPreview.reset();
   for(const dialog of root.shadowRoot.querySelectorAll('dialog'))dialog.remove();
@@ -142,5 +143,21 @@ globalThis.addEventListener('message',async event=>{
   if(event.source!==parent||!message||message.channel!==channel||message.type!=='render'||typeof message.token!=='string'||typeof message.id!=='string'&&typeof message.id!=='number')return;
   try{await runtimeReady;await render(message);}catch(error){status.textContent=error.message;send('error',{message:error.message,token:message.token,id:message.id});}
 });
-runtimeReady=import('../../custom_components/marao_dashboard/frontend/MaraoRuntime.js');
+// The isolated frame has no Lovelace resource loader. Use the dashboard's
+// mounted specialty cards use the imports available inside the offline frame.
+runtimeReady=(async () => {
+  const {installFeatureRuntime} = await import('../../custom_components/marao_dashboard/frontend/MaraoFeatureRuntime.js');
+  const files = {
+    'MaraoFloorPlanCard.js': () => import('../../custom_components/marao_dashboard/frontend/MaraoFloorPlanCard.js'),
+    'MaraoSchedules.js': () => import('../../custom_components/marao_dashboard/frontend/MaraoSchedules.js'),
+    'MaraoRuntime.js': () => import('../../custom_components/marao_dashboard/frontend/MaraoRuntime.js'),
+    'MaraoFrigateEventsCard.js': () => import('../../custom_components/marao_dashboard/frontend/MaraoFrigateEventsCard.js'),
+  };
+  const runtime = installFeatureRuntime(file => files[file]());
+  runtime.ready = Promise.all([
+    import('../../custom_components/marao_dashboard/frontend/MaraoRuntimeCore.js'),
+    import('../../custom_components/marao_dashboard/frontend/MaraoNativeCards.js'),
+  ]);
+  await runtime.ready;
+})();
 try{await runtimeReady;send('ready');}catch(error){status.textContent='Preview could not initialize: '+error.message;send('error',{message:status.textContent});}

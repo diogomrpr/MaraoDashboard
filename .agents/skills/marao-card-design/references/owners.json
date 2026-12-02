@@ -322,7 +322,7 @@
   },
   {
     "behavior": "strict-slide",
-    "file": "custom_components/marao_dashboard/frontend/MaraoRuntime.js",
+    "file": "custom_components/marao_dashboard/frontend/MaraoRuntimeCore.js",
     "anchors": [
       "class MaraoSlideToOpen"
     ],

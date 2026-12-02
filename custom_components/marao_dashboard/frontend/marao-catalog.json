@@ -828,8 +828,39 @@
           "default": true
         },
         {
+          "key": "enable_timers",
+          "label": "Enable countdown timers",
+          "kind": "boolean",
+          "selector": "boolean",
+          "advanced": false,
+          "description": "Show on and off countdowns beside the popup temperature control.",
+          "default": false
+        },
+        {
+          "key": "on_timer_entity",
+          "label": "On timer helper",
+          "kind": "entity",
+          "selector": "entity",
+          "advanced": false,
+          "description": "Home Assistant timer linked to the thermostat’s on action.",
+          "domains": [
+            "timer"
+          ]
+        },
+        {
+          "key": "off_timer_entity",
+          "label": "Off timer helper",
+          "kind": "entity",
+          "selector": "entity",
+          "advanced": false,
+          "description": "Home Assistant timer linked to the thermostat’s off action.",
+          "domains": [
+            "timer"
+          ]
+        },
+        {
           "key": "show_mode_buttons",
-          "label": "Mode buttons",
+          "label": "Mode selector",
           "kind": "boolean",
           "selector": "boolean",
           "advanced": false,

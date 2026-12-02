@@ -26,11 +26,11 @@ The original refresh change excludes a blank page on which the navbar cannot exe
 
 ## Decisions
 
-### 1. Register the critical surface before the optional module graph
+### 1. Ship configured navigation and ordinary cards in the registered entry
 
-Keep the existing versioned `MaraoDashboard.js` entry. Extract navbar registration/rendering and the minimal shared navigation/shell helpers into small shipped modules; keep `MaraoFrontendRefresh.js` as the recovery/gesture owner. The critical path must not import `MaraoCards.js`, the full native catalog/model/editor, history/chart code or media/event providers. Move only dependencies actually required by navbar feedback, haptics, route handling, safe-area geometry and ownership. Re-export existing shared symbols where callers rely on them, preserving one class identity and one fullscreen owner for navbar, native and popup consumers.
+The HACS distribution places the configured navbar, its guarded cache action and ordinary Marao card controls in the registered `MaraoFrontend.js`. Home Assistant supplies the current dashboard configuration and entity state. The browser can then mount the configured routes and ordinary cards from that first file. Older entry paths retain their supported exports and custom-element identity.
 
-Register both existing navbar custom-element names on this path. Then start the optional content graph without making critical readiness await it. Once the active HA view configuration is available, mount the navbar as the first usable Marao surface. Optional modules may fetch in the background after critical registration; their completion is never a prerequisite for navigation. This distinguishes request ordering from usable UI and avoids an artificial delay to all content.
+Load editor code when editing is requested. Load a specialty renderer when the active view or an opened popup contains that card type. A feature on an unvisited view or inside a closed popup does not trigger a download. Resolve requested modules against the release identity of the executing core so cached and freshly installed packages cannot be mixed in one document.
 
 Retain content failures and show a readable error for the affected surface; do not swallow import errors or let an unhandled optional rejection terminate critical startup. The current single `Promise.all` must no longer couple event-card failure to native navbar registration. Keep normal card registration/readiness compatible with HA's asynchronous custom-card lifecycle so deferral does not introduce transient unknown-card error cards.
 

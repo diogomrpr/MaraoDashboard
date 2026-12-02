@@ -109,4 +109,7 @@ export class MaraoSchedulesCard extends Base {
     const trash=document.createElement('button');trash.type='button';trash.className='delete-timer';trash.setAttribute('aria-label',this.l('Delete'));trash.innerHTML='<ha-icon icon="mdi:trash-can-outline" aria-hidden="true"></ha-icon>';trash.onclick=()=>{if(saving||this._busy||this.preview)return;clearTimeout(this._autosaveTimer);const current=this._session.timers.find(t=>t.id===data.id);dialog.close();if(current)this._confirm('Delete',current.name,()=>this._session.removeTimer(current));};dialog.querySelector('.actions').append(trash);
   }
 }
-if(globalThis.customElements&&!customElements.get('marao-schedules-runtime'))customElements.define('marao-schedules-runtime',MaraoSchedulesCard);
+if (globalThis.customElements) {
+  const {registerSpecialtyRenderer} = await import(new URL('./MaraoFeatureRuntime.js' + new URL(import.meta.url).search, import.meta.url));
+  registerSpecialtyRenderer('marao-schedules-runtime', MaraoSchedulesCard);
+}

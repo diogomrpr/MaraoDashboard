@@ -104,7 +104,7 @@ outside normal dashboard startup and do not add a writer or backend.
 
 `npm run build:editor` regenerates source-owned frontend bundles. `npm run build:hacs` stages the Dashboard package and replaces root `dist/` and `hacs.json`. `npm run build:converter` creates the standalone offline HTML converter. Do not edit generated distribution files.
 
-The stable HACS entry carries the current release identity in a first-line JSON comment. Startup and later update checks fetch the entry as fresh text so a cached loader can discover the installed graph. Older entries resolve through the full release manifest, which continues to list every release file and its hash.
+The stable HACS entry mounts cache recovery as soon as Home Assistant exposes the active dashboard. HTTPS startup and update checks request the stable entry with a fresh query and read its first-line release identifier. The query keeps Home Assistant's service worker from returning an older copy of that file. A confirmed fresh HTTP entry can use its embedded release identity. During rollback, a historical entry without the first-line record is resolved through its full `MaraoFrontend.release.json` inventory.
 
 JavaScript and CSS use the package identity. Font and image URLs use a SHA-256 of the individual file followed by its flat path, so browsers reuse identical bytes across releases. Saved picture cards retain their stable aliases. The graph-local URL resolver handles relative asset references, and a document-level gate prevents duplicate registration.
 

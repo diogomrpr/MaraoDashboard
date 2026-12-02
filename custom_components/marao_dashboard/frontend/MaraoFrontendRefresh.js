@@ -1,4 +1,5 @@
-const operations = new WeakMap();
+// The standalone HACS entry and versioned navbar can overlap during startup.
+const operationKey = Symbol.for('marao.frontendRefresh');
 const recoveryParameter = 'marao_cache_bust';
 export const NAVBAR_HOLD_MS = 2000;
 const failure = code => Object.assign(new Error(code), { code });
@@ -32,8 +33,9 @@ export function frontendRefreshURL(href, stamp = Date.now()) {
 }
 
 // Delete frontend responses only; Cache Storage can also contain unrelated application data.
-export async function clearFrontendCaches(host, signal) {
+export async function clearFrontendCaches(host, signal, packageInfo = host.MaraoFrontendPackage) {
   const origin = host.location.origin;
+  const packageRoot = packageInfo?.rootURL && new URL(packageInfo.rootURL);
   const check = () => { if (signal.aborted) throw signal.reason; };
   if (host.navigator.serviceWorker?.getRegistrations) {
     for (const registration of await host.navigator.serviceWorker.getRegistrations()) {
@@ -55,15 +57,15 @@ export async function clearFrontendCaches(host, signal) {
         || /^\/(frontend_latest|frontend_es5|static|marao_dashboard_static)\//.test(url.pathname)
         || url.pathname === '/api/marao_dashboard/frontend.js'
         || url.pathname.startsWith('/api/marao_dashboard/frontend/')
-        || host.MaraoFrontendPackage && url.pathname.startsWith(new URL(host.MaraoFrontendPackage.rootURL).pathname))) await cache.delete(request);
+        || packageRoot?.origin === origin && url.pathname.startsWith(packageRoot.pathname))) await cache.delete(request);
     }
   }
 }
 
-export const frontendRefreshInProgress = (host = window) => operations.has(host);
+export const frontendRefreshInProgress = (host = window) => Boolean(host[operationKey]);
 
-export function refreshFrontend({ host = window, isDirty = () => host.isDirtyState, onStatus = () => {}, beforeClear = () => {} } = {}) {
-  if (operations.has(host)) return operations.get(host);
+export function refreshFrontend({ host = window, packageInfo = host.MaraoFrontendPackage, isDirty = () => host.isDirtyState, onStatus = () => {}, beforeClear = () => {} } = {}) {
+  if (host[operationKey]) return host[operationKey];
   const controller = new AbortController(), { signal } = controller;
   const originalURL = host.location.href;
   let departed = false;
@@ -84,11 +86,12 @@ export function refreshFrontend({ host = window, isDirty = () => host.isDirtySta
     for (const type of ['location-changed', 'popstate', 'hashchange']) host.addEventListener(type, interrupt);
     let response;
     try {
-      // HA dashboard views reject HEAD (405); its static asset route supports an uncached, read-only probe.
-      const probeURL = new URL(host.MaraoFrontendPackage?.manifestURL || '/marao_dashboard_static/MaraoFrontendRefresh.js', host.location.origin);
-      response = await bounded(() => host.fetch(probeURL.href, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal }), 5000, signal);
+      // The HA manifest is network-only in its service worker and supports GET.
+      // Recovery on HACS must also work when Marao's own descriptor is missing.
+      const probeURL = new URL(packageInfo ? '/manifest.json' : '/marao_dashboard_static/MaraoFrontendRefresh.js', host.location.origin);
+      response = await bounded(() => host.fetch(probeURL.href, { method: packageInfo ? 'GET' : 'HEAD', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal }), 5000, signal);
     } catch (error) { if (signal.aborted) throw error; throw failure('offline'); }
-    if (!response.ok) throw failure('offline');
+    if (!response.ok || (packageInfo && !/^application\/(?:manifest\+)?json\b/i.test(response.headers.get('content-type') || ''))) throw failure('offline');
     active();
     beforeClear();
     const bridge = host.webkit?.messageHandlers?.externalBus;
@@ -102,22 +105,22 @@ export function refreshFrontend({ host = window, isDirty = () => host.isDirtySta
     const cleanup = new AbortController();
     const abortCleanup = () => cleanup.abort(signal.reason);
     signal.addEventListener('abort', abortCleanup, { once: true });
-    try { await bounded(() => clearFrontendCaches(host, cleanup.signal), 2000, signal); }
+    try { await bounded(() => clearFrontendCaches(host, cleanup.signal, packageInfo), 2000, signal); }
     catch (error) {
       if (signal.aborted) throw error;
       host.console?.warn('Marao frontend cache cleanup failed', error);
     } finally { cleanup.abort(failure('interrupted')); signal.removeEventListener('abort', abortCleanup); }
     active();
-    if (host.MaraoFrontendPackage) {
-      const loader = new URL('./MaraoFrontend.js', new URL(host.MaraoFrontendPackage.manifestURL, host.location.origin));
+    if (packageInfo) {
+      const loader = new URL('./MaraoFrontend.js', new URL(packageInfo.manifestURL, host.location.origin));
       const matches = value => { try { const url = new URL(value); return url.origin === host.location.origin && url.pathname === loader.pathname; } catch { return false; } };
-      const entry = host.MaraoFrontendPackage.entryURL
+      const entry = packageInfo.entryURL
         || host.performance?.getEntriesByType?.('resource').find(entry => matches(entry.name))?.name || loader.href;
       if (!matches(entry)) throw failure('failed');
       // Refresh the actual HTTP cache key (including HACS query parameters), not just Cache Storage.
       await bounded(async () => {
         const fresh = await host.fetch(entry, { method: 'GET', cache: 'reload', credentials: 'same-origin', redirect: 'error', signal });
-        if (!fresh.ok) throw failure('failed');
+        if (!fresh.ok || /^text\/html\b/i.test(fresh.headers.get('content-type') || '')) throw failure('failed');
         await fresh.text();
       }, 5000, signal);
       active();
@@ -139,9 +142,9 @@ export function refreshFrontend({ host = window, isDirty = () => host.isDirtySta
     host.removeEventListener('blur', interrupt);
     host.document.removeEventListener('visibilitychange', visibility);
     for (const type of ['location-changed', 'popstate', 'hashchange']) host.removeEventListener(type, interrupt);
-    operations.delete(host);
+    delete host[operationKey];
   });
-  operations.set(host, operation);
+  host[operationKey] = operation;
   return operation;
 }
 

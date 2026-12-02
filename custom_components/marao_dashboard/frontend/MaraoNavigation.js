@@ -1,6 +1,10 @@
+import {navbarHasUsableDestination} from './MaraoNavbarReady.js';
+
+const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
+  ?? (file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url)));
 const [locationModule, refreshModule, updatesModule, themeModule, pressModule, { languageCode }] = await Promise.all([
   'MaraoLocation.js', 'MaraoFrontendRefresh.js', 'MaraoFrontendUpdates.js', 'MaraoTheme.js', 'MaraoPressFeedback.js', 'MaraoLocale.js',
-].map(file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url))));
+].map(loadCore));
 const {locationError,locationLabel,locationPreferenceKey,deviceRoomPreferenceKey,readRoomPreference,forgetDeviceRoomPreference,resolveLocation} = locationModule;
 export { locationError };
 const { bindNavbarRefresh, refreshFrontend } = refreshModule;
@@ -703,8 +707,14 @@ export class MaraoNavbarCard extends BaseElement {
       const label = this._open ? localize('navigation.close', this._hass, {}, 'Close additional destinations') : localize('navigation.more', this._hass, {}, 'More destinations');
       toggle.classList.toggle('active', Boolean(selected)); toggle.setAttribute('aria-label', selected ? `${label} · ${localize('navigation.current', this._hass, {name:selected.label}, `Current destination: ${selected.label}`)}` : label);
       toggle.disabled = Boolean(disabled); toggle.setAttribute('aria-expanded', String(Boolean(this._open)));
+      toggle.toggleAttribute('data-usable-overflow', routes.slice(this._visibleCount).some(route => !route.disabled));
     }
     this._syncIndicator(this.shadowRoot.querySelector('.nav'));
+    const usable = navbarHasUsableDestination(this);
+    if (usable !== this._hasUsableDestination) {
+      this._hasUsableDestination = usable;
+      this._scheduleLayout();
+    }
   }
   _syncIndicator(nav, geometryChanged = false) {
     if (!nav) return;
@@ -945,7 +955,7 @@ function applyFullscreen() {
       for (const header of headers) { owned.set(header, ["display"]); editHeaders.add(header); }
       continue;
     }
-    if (navbar._config?.native_editor && navbar._hass?.user?.is_admin && !navbar._config.routes.length && navbar._config.show_editor_button === false) continue;
+    if (navbar.localName !== 'marao-dashboard-editor-card' && !navbarHasUsableDestination(navbar)) continue;
     activeNavbars.add(navbar);
     const view = root?.shadowRoot?.querySelector("#view");
     const pageFlow = navbarMainPage(root?.lovelace?.config || root?.lovelace?.rawConfig, window.location) ? ["flex-direction"] : [];

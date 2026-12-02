@@ -1,4 +1,5 @@
-const { refreshFrontend, frontendRefreshInProgress } = await import(new URL(`./MaraoFrontendRefresh.js${new URL(import.meta.url).search}`, import.meta.url));
+const { refreshFrontend, frontendRefreshInProgress } = await (globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule('MaraoFrontendRefresh.js')
+  ?? import(new URL(`./MaraoFrontendRefresh.js${new URL(import.meta.url).search}`, import.meta.url)));
 const STARTUP_MANIFEST_MAX_AGE_MS = 5000;
 
 // One document owns the subscription, even when HA replaces its navbar or view.

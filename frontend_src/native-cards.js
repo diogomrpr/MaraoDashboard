@@ -10,7 +10,12 @@ import { resolveRoomPageLights } from './room-page-lights.js';
 const copy = value => structuredClone(value);
 const query = new URL(import.meta.url).search;
 let themeModule;
-const loadTheme = () => themeModule ||= import(new URL(`./MaraoTheme.js${query}`, import.meta.url)).catch(error => { themeModule = null; throw error; });
+function loadTheme() {
+  const owner = globalThis[Symbol.for('marao.frontendCore')];
+  return themeModule ||= (owner && owner.identity === window.MaraoFrontendPackage?.identity
+    ? owner.loadCoreModule('MaraoTheme.js') : import(new URL(`./MaraoTheme.js${query}`, import.meta.url)))
+    .catch(error => { themeModule = null; throw error; });
+}
 const HTMLElementBase = globalThis.HTMLElement || class {};
 const compact = new Set(['md_base_card', 'md_light_card', 'md_sensor_card', 'md_switch_card', 'md_number_card',
   'md_battery_card', 'md_navigation_card', 'md_room_card', 'md_entity_group_card', 'md_scene_collection_card', 'md_media_app_card']);
@@ -283,7 +288,6 @@ export class MaraoNativeCard extends HTMLElementBase {
         surface.style.cssText = 'padding:16px;box-sizing:border-box;height:100%;font-family:var(--primary-font-family,inherit);background:var(--ha-card-background);border-radius:var(--ha-card-border-radius,24px)';
         message.textContent = nativeCardLabel(this._setup, this._hass); surface.append(message);
         this._content.replaceChildren(surface); this._forward();
-        globalThis.window?.MaraoDashboardRuntime?.observeCard?.(surface);
         return;
       }
       const { card, popups } = composeNativeCard(this._config, { ...context, instanceId: this._instanceId });
@@ -292,7 +296,7 @@ export class MaraoNativeCard extends HTMLElementBase {
       if (configs.some(config => config.type.startsWith('custom:marao-') && !customElements.get(config.type.slice(7))) && window.MaraoDashboardRuntime?.ready) {
         this._content.innerHTML = '<ha-card role="status" style="display:grid;place-items:center;height:100%;min-height:56px"><ha-circular-progress active></ha-circular-progress></ha-card>';
         this._content.querySelector('[role="status"]').setAttribute('aria-label',nativeCardLabel('Loading Home Assistant cards…',this._hass));
-        await (window.MaraoDashboardRuntime.requestContent?.(configs.map(config => config.type), this._content.firstElementChild) || window.MaraoDashboardRuntime.ready);
+        await window.MaraoDashboardRuntime.ready;
         if (version !== this._renderVersion) return;
       }
       const local = configs.every(config => config.type.startsWith('custom:') && customElements.get(config.type.slice(7)));
@@ -311,13 +315,10 @@ export class MaraoNativeCard extends HTMLElementBase {
       if (context.roomLights?.missing) {
         const alert = document.createElement('p');
         alert.setAttribute('role', 'alert');
-        alert.textContent = editorLabel('Check the selected room page', this._hass) + ': ' + context.roomLights.missing;
+        alert.textContent = nativeCardLabel('Check the selected room page', this._hass) + ': ' + context.roomLights.missing;
         this._details.prepend(alert);
       }
       this._forward();
-      // A dedicated renderer can paint without using the generic card surface.
-      const first = children[0];
-      globalThis.window?.MaraoDashboardRuntime?.observeCard?.(first.shadowRoot?.querySelector('ha-card') || first);
     } catch (error) {
       if (version !== this._renderVersion) return;
       this._children = []; this._details.replaceChildren();

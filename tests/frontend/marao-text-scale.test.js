@@ -73,14 +73,15 @@ globalThis.document = fakeDocument();
 globalThis.navigationTranslations = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).navigationTranslations;
 globalThis.maraoDashboardActive = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).maraoDashboardActive;
 const source = await fs.readFile(
-  new URL("../../custom_components/marao_dashboard/frontend/MaraoRuntime.js", import.meta.url),
+  new URL("../../custom_components/marao_dashboard/frontend/MaraoRuntimeCore.js", import.meta.url),
   "utf8",
 );
 // This harness loads only the shared shell/gesture implementation; native module
 // registration is checked by marao-native.test.js with a real module URL.
-const sourceWithoutFrontendImports = source.slice(source.indexOf("const MARAO_FONT_URL"), source.indexOf("// Optional content must not delay registration")).replaceAll('import.meta.url',JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoRuntime.js',import.meta.url).href));
+const sourceWithoutFrontendImports = source.slice(source.indexOf("const MARAO_FONT_URL"), source.lastIndexOf("export {escapeHtml, localize}")).replaceAll('import.meta.url',JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoRuntimeCore.js',import.meta.url).href));
 const cardsSource = (await fs.readFile(new URL('../../custom_components/marao_dashboard/frontend/MaraoCards.js', import.meta.url), 'utf8')).replaceAll('import.meta.url', JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoCards.js', import.meta.url).href));
 const instrumentedSource = `
+import {languageCode} from '${new URL('../../custom_components/marao_dashboard/frontend/MaraoLocale.js', import.meta.url).href}';
 const MARAO_RESOURCE_QUERY = '';
 const maraoDashboardActive = globalThis.maraoDashboardActive;
 import { nativeEditing, bindNativeEditing, observeDashboardConnection, cardProblem, problemStyle, problemLabel, showCardDetails, serviceOutcome, serviceConnectionReady, serviceTargetReady, accessOpenerService } from "data:text/javascript;base64,${Buffer.from(cardsSource).toString('base64')}";
