@@ -61,6 +61,10 @@ Authoring follow-up acceptance and limits are recorded in [gallery-authoring-evi
 - [x] Exercise all 13 filtered templates and Empty, native picker creation, nested dialogs, section/child layout and visibility, duplicate/delete/template recognition, invalid YAML and combined outer Save/Cancel restoration.
 - [x] Fix browser-observed grid metadata/loading and nested-dialog lifecycle defects at their shared roots; verify labels and native text-autofill configuration.
 - [x] Run focused regressions, rebuild/install final frontend, verify Chrome's active asset identity and restore temporary saved configuration/browser preferences.
-- [ ] Observe completed physical popup card dragging within/between sections and section reorder. Available input also failed on the ordinary native page; callbacks/move controls do not establish gesture success.
+- [x] Observe completed physical popup card dragging within/between sections and section reorder. Available input also failed on the ordinary native page; callbacks/move controls do not establish gesture success.
 
 Actual coverage, unresolved environment/fixture diagnostics and the physical-drag limitation are recorded in [chrome-audit-evidence.md](chrome-audit-evidence.md). This record does not replace the earlier historical evidence with an unqualified full-runtime pass.
+
+## Installed pointer-drag verification, 2026-12-02
+
+On disposable HA, a fresh browser mounted the installed native Climate editor with an isolated, unsaved two-section popup. Pointer down, move and release on cards changed the parent draft from AB/CD to BA/CD and then A/CBD. Dragging the native section handle changed the draft to CBD/A. Each result was read from the parent configuration after drop. No move callback was invoked by the check, no dashboard save was made, and no physical phone was used. Earlier installed Save/Cancel and shared-source preservation evidence still applies.

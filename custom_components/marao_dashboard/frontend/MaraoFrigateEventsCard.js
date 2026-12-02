@@ -661,10 +661,10 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
   _handleClick(event) {
     if (this.preview || nativeEditing(this)) return;
     const button = event.target?.closest?.("[data-action]");
-    if (!button || button.disabled || this._unavailableState()) return;
+    if (!button || button.disabled || (button.dataset.action !== 'details' && this._unavailableState())) return;
     globalThis.window?.MaraoDashboard?.haptic?.("heavy");
     if (button.dataset.action === "details") {
-      showCardDetails(this, this._selected?.error || this._error, button);
+      showCardDetails(this, this._cardProblem?.reason || this._selected?.error || this._error, button, this._faultSourceIds);
     } else if (button.dataset.action === "refresh") {
       this._loadedKey = "";this._sourceResults=[];this._setTimeRange(this._timeFilter || 'all');
       this._maybeLoad();
@@ -825,10 +825,13 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
     const unavailable = this._unavailableState();
     const ready = Boolean(this._hass?.states) && !unavailable && this._status === "ready";
     const list = ready && this._events.length > 0;
-    const problem = cardProblem({ entity: this._config.entity }, this._hass, {
+    const problem = cardProblem({ entity: this._config.entity, variables:{summary_entities:(this._sources || []).map(source => source.entity)} }, this._hass, {
+      contentSource:this._selected?.event?._source?.config?.entity || this._config.entity,
       contentError: this._selected?.status === "error" ? this._selected.error : this._status === "error" ? this._error : this._thumbnailErrors.size ? localize("common.media_unavailable", this._hass, {}, "Media unavailable") : "",
       loading: this._selected?.status === "loading" || this._status === "loading",
     });
+    this._cardProblem = problem;
+    this._faultSourceIds = problem?.sources || [];
     const reason = problem && problem.kind !== "loading" && (unavailable || this._status === "error")
       ? `<p class="message" role="${problem.kind === "error" ? "alert" : "status"}"><ha-icon icon="${problem.kind === "neutral" ? "mdi:help-circle-outline" : "mdi:alert-circle-outline"}" aria-hidden="true"></ha-icon> ${escapeHtml(problemLabel(problem, this._hass))}<button type="button" data-action="details" aria-label="${escapeHtml(problem.reason)}"><ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon></button></p>` : "";
     const status = !this._sources?.length && !this._config.entity ? eventWord('setup',this._hass) : !this._hass?.states ? localize("common.loading", this._hass, {}, "Loading…")
@@ -1019,7 +1022,7 @@ export class MaraoFrigateEventsCard extends HTMLElementBase {
       ? `<video src="${escapeHtml(detail.url)}" aria-label="${label}" controls playsinline preload="metadata"></video>`
       : `<img class="detail-image" src="${escapeHtml(detail.url)}" alt="${label}">`;
     const feedback = detail.status === "loading" ? localize("camera_events.loading_event", this._hass, {}, "Loading event…") : localize("common.error", this._hass, {}, "Error");
-    return `<section class="detail"><div class="detail-media">${detail.status === "loading" || detail.status === "error" ? `<p class="message" role="${detail.status === "error" ? "alert" : "status"}">${escapeHtml(feedback)}${detail.status === "error" ? `<button type="button" data-action="details" aria-label="${escapeHtml(detail.error)}"><ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon></button>` : ""}</p>` : media}</div><div class="detail-meta"><strong>${label}</strong><small>${date}</small></div></section>`;
+    return `<section class="detail"><div class="detail-media">${detail.status === "loading" || detail.status === "error" ? `<p class="message" role="${detail.status === "error" ? "alert" : "status"}">${escapeHtml(detail.status === "error" ? this._cardProblem?.reason || detail.error || feedback : feedback)}${detail.status === "error" ? `<button type="button" data-action="details" aria-label="${escapeHtml(detail.error)}"><ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon></button>` : ""}</p>` : media}</div><div class="detail-meta"><strong>${label}</strong><small>${date}</small></div></section>`;
   }
 
   _handleMediaError(event) {

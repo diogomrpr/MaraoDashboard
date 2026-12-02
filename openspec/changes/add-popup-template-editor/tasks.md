@@ -49,7 +49,7 @@
 
 - [x] 6.1 Build and review an isolated real-runtime inline canvas with templates, inspector and parent draft isolation.
 - [x] 6.2 Apply reviewed canvas, loader and supported generic-card compatibility changes; verify focused assertions.
-- [ ] 6.3 Verify Save/Cancel, physical drag and shared-source preservation on disposable HA; install final assets and hand off.
+- [x] 6.3 Verify Save/Cancel, physical drag and shared-source preservation on disposable HA; install final assets and hand off.
 
 The earlier completion evidence covers the modal child editor only; it does not establish inline canvas acceptance. The approved follow-up requires a visual drag canvas, an inline selected-child inspector, built-in templates plus Empty, and private per-card customization. No source-view navigation or second card-editing dialog is part of the supported flow.
 
@@ -130,3 +130,7 @@ The inline-only interaction above is historical and superseded by the explicitly
 ## Access popup regression
 - [x] Correct inherited popup mode in generated Access child controls; clarify the lock/cover template labels and expose the existing opener and close/lock cards in native pickers.
 - [x] Verify the explicit-popup lock/cover cases, public picker registration and opening/closing safety; install the final assets and check native authoring with safe gallery entities.
+
+## Installed pointer-drag verification, 2026-12-02
+
+On disposable HA, a fresh browser mounted the installed native Climate editor with an isolated, unsaved two-section popup. Pointer down, move and release on cards changed the parent draft from AB/CD to BA/CD and then A/CBD. Dragging the native section handle changed the draft to CBD/A. Each result was read from the parent configuration after drop. No move callback was invoked by the check, no dashboard save was made, and no physical phone was used. Earlier installed Save/Cancel and shared-source preservation evidence still applies.

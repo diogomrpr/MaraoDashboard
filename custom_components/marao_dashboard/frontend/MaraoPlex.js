@@ -70,7 +70,7 @@ export class MaraoPlexWatchCard extends Base {
   getCardSize(){return this._config?.full?6:3;}
   _t(value){return plexText(this._hass,value);}
   _reset(){
-    ++this._epoch;++this._generation;this._browser=null;this._cache=new Map();this._artwork=new Map();this._home=null;this._folder=null;this._history=[];this._returnPlaces=new WeakMap();this._shelves=new Map();this._loading=false;this._attempted=false;this._contentError='';this._launchState={};
+    ++this._epoch;++this._generation;this._browser=null;this._browseSource=null;this._cache=new Map();this._artwork=new Map();this._home=null;this._folder=null;this._history=[];this._returnPlaces=new WeakMap();this._shelves=new Map();this._loading=false;this._attempted=false;this._contentError='';this._launchState={};
     if(this._body)this._draw();
   }
   _mount(){
@@ -113,6 +113,7 @@ export class MaraoPlexWatchCard extends Base {
       this._browser ||= plexBrowseEntity(hass,target.plex,server);
       const pending=this._browser.then(client=>{
         if(epoch!==this._epoch||hass.user?.id!==this._hass?.user?.id||hass.connection!==this._hass?.connection||!this.isConnected)throw new Error('Playback cancelled. Choose a TV and try again.');
+        this._browseSource=client;
         return browsePlex(this._hass,client,folder,server);
       }).catch(async error=>{
         if(cache.get(key)===pending)cache.delete(key);
@@ -277,8 +278,9 @@ export class MaraoPlexWatchCard extends Base {
     const availability=plexLaunchProblem(this._launchContext()),available=!availability;
     const error=this._launchState?.error||'';
     const message=error||availability|| (this._launchState?.pending?(rivuletPlayback(this._selected?.plex)?'Starting Rivulet…':'Starting Plex…'):this._launchState?.accepted?'Playback requested.':'');
-    this._status.textContent=this._t(message);this._status.setAttribute('role',error?'alert':'status');
-    const problem=actions.cardProblem({entity:this._selected?.entity_id},this._hass,{error:plexText(this._hass,error)});
+    const source=this._contentError || this._artworkError ? this._browseSource : this._launchState?.source || this._selected?.entity_id;
+    const problem=actions.cardProblem({entity:source},this._hass,{contentError:error?plexText(this._hass,error):""});
+    this._status.textContent=problem?.reason || this._t(message);this._status.setAttribute('role',error?'alert':'status');
     this._surface.setAttribute('style',problem?actions.problemStyle(problem):'');
     if(problem)this._surface.dataset.problem=problem.kind;else delete this._surface.dataset.problem;
     for(const button of this._body.querySelectorAll('[data-play]'))button.disabled=this.preview||button.dataset.inert==='true'||button.dataset.play==='true'&&(!available||Boolean(this._launchState?.pending));

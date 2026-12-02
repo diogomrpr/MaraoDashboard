@@ -1239,7 +1239,8 @@ class MaraoSlideToOpen extends HTMLElement {
     const label = this._feedback === "sending" ? localize("access.sending", this._hassInstance()) : ["accepted","fading"].includes(this._feedback) ? localize("access.sent", this._hassInstance()) : this._label();
     const semanticLabel = this._semanticLabel(label);
     const owner = this.getRootNode()?.host;
-    const problem = cardProblem({ entity: this._entityId() }, this._hassInstance(), { error: owner?._actionError || this._actionError });
+    const problem = cardProblem({ entity: this._entityId() }, this._hassInstance(), { error: owner?._actionError || this._actionError, errorSources:owner?._actionSources || this._actionSources });
+    this._faultSourceIds = problem?.sources || [];
     const feedback = problem ? "" : this._feedback;
     const markup = `
       <style>
@@ -1334,7 +1335,7 @@ class MaraoSlideToOpen extends HTMLElement {
     this._renderedMarkup = markup;
     this.shadowRoot.innerHTML = markup;
     const track = this.shadowRoot.querySelector(".track");
-    this.shadowRoot.querySelector('[data-slide-details]')?.addEventListener('click', event => { event.stopPropagation(); this._hass = this._hassInstance(); showCardDetails(this, problem.reason, event.currentTarget); });
+    this.shadowRoot.querySelector('[data-slide-details]')?.addEventListener('click', event => { event.stopPropagation(); this._hass = this._hassInstance(); showCardDetails(this, problem.reason, event.currentTarget, problem.sources); });
     if (disabled) return;
     if (navigator.maxTouchPoints > 0) {
       const touch = (event) => {

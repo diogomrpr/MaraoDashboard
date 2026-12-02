@@ -2,8 +2,10 @@ import { languageCode, formatLocale } from './MaraoLocale.js';
 export const climatePickerStyles = `
 .marao-popup-sheet:has(>.marao-climate-picker){position:relative}
 .marao-climate-picker{position:absolute;inset:var(--marao-popup-header-height) 0 0;z-index:2;display:flex;flex-direction:column;box-sizing:border-box;min-height:0;padding:0 12px 12px;overflow:hidden;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font:inherit}
-.marao-popup-sheet[data-climate-surface]{--climate-detail-inset:16px;--marao-popup-bottom-gap:var(--climate-detail-inset)}
+.marao-popup-sheet[data-climate-surface]{--climate-selector-width:max(60px,3.25rem);--climate-detail-inset:16px;--marao-popup-bottom-gap:var(--climate-detail-inset)}
 .marao-popup-sheet[data-climate-surface]>.marao-popup-head{gap:12px;padding:12px var(--climate-detail-inset) 4px}
+.marao-popup-sheet[data-climate-surface]:not([data-inline-climate-mode]) .marao-popup-close{margin-inline:calc((var(--climate-selector-width) - 48px) / 2)}
+.marao-popup-sheet[data-climate-surface]:has(>.climate-duration-sheet){min-block-size:min(100%,calc(var(--marao-popup-header-height) + max(260px,16.5rem)))}
 .marao-popup-sheet[data-climate-surface]>.marao-popup-scroll{padding-inline:var(--climate-detail-inset)}
 .marao-popup-sheet[data-climate-surface]>.marao-climate-picker{padding-inline:var(--climate-detail-inset);background:inherit;color:inherit}
 .marao-popup-sheet[data-climate-surface] .marao-popup-head :is(.climate-picker-back,.marao-popup-close){background:color-mix(in srgb,currentColor 12%,transparent);color:inherit}

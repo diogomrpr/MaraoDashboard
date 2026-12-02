@@ -14,3 +14,7 @@
 The combined application rebased the Climate design from task `813b7163-3f84-4e03-b4b6-0bcdcd8ba6b0` revision 21 onto the native-navigation branch. The scoped Climate and native card checks passed. The verified combined package includes the safe Climate countdown example on the disposable dashboard.
 
 In the installed gallery, the Climate countdowns card opened its duration picker, started the On helper independently, then cancelled it from the originating button. Both safe helpers were idle at handoff.
+
+## Application evidence, 2026-12-02
+
+Applied Climate revision 26. The Python page and grouped generator paths share timer validation, the native editor and both catalogs expose the opt-in settings, and the focused compatibility check preserves saved options. Installed on the disposable native dashboard.

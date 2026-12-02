@@ -152,7 +152,16 @@ def validate_power_devices(options: dict[str, Any], main: str | None = None) -> 
 def validate_climate_options(options):
     if "enable_popup" in options and not isinstance(options["enable_popup"], bool):
         raise ValueError("Enable climate popup must be a boolean.")
-    for key, domain, label in (("temperature_entity", "sensor", "Choose a temperature sensor."), ("manual_heat_entity", "switch", "Choose a manual heating switch.")):
+    if "enable_timers" in options and not isinstance(options["enable_timers"], bool):
+        raise ValueError("Enable countdown timers must be a boolean.")
+    if options.get("on_timer_entity") and options["on_timer_entity"] == options.get("off_timer_entity"):
+        raise ValueError("Choose separate on and off timer helpers.")
+    for key, domain, label in (
+        ("temperature_entity", "sensor", "Choose a temperature sensor."),
+        ("manual_heat_entity", "switch", "Choose a manual heating switch."),
+        ("on_timer_entity", "timer", "Choose a timer helper."),
+        ("off_timer_entity", "timer", "Choose a timer helper."),
+    ):
         value = options.get(key)
         if value not in (None, "") and (not isinstance(value, str) or not re.fullmatch(domain + r"\.[a-z0-9_]+", value)):
             raise ValueError(label)

@@ -32,7 +32,7 @@ function popupOverlay(close) {
 const source = (await fs.readFile(new URL("../../custom_components/marao_dashboard/frontend/MaraoCards.js", import.meta.url), "utf8")).replaceAll('import.meta.url', JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoCards.js', import.meta.url).href));
 globalThis.navigationTranslations = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).navigationTranslations;
 const dashboardSource = await fs.readFile(new URL("../../custom_components/marao_dashboard/frontend/MaraoRuntime.js", import.meta.url), "utf8");
-const { ACCESS_HOLD_MS, MaraoCard, MaraoPopupCard, callServiceWithNotification, focusRestorer, performAction, registerMaraoCards, binaryState, cardProblem, problemStyle, serviceOutcome, stateAppearance, summaryState, entityGroupState, vacuumActions, mediaAppBrand, updateCardSurface } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}#visibility`);
+const { bindReconnect, reconnectTarget, resolveEntry, ACCESS_HOLD_MS, MaraoCard, MaraoPopupCard, callServiceWithNotification, focusRestorer, performAction, registerMaraoCards, binaryState, cardProblem, problemStyle, serviceOutcome, stateAppearance, summaryState, entityGroupState, vacuumActions, mediaAppBrand, updateCardSurface } = await import(`data:text/javascript;base64,${Buffer.from(source + '\nexport {bindReconnect,reconnectTarget,resolveEntry};').toString("base64")}#visibility`);
 
 function retainedCardDOM(t, card) {
   const makeSurface = attributes => ({
@@ -670,7 +670,7 @@ test("graph history failures remain readable without repeated requests and recov
   assert.match(card.shadowRoot.innerHTML, /data-graph-history-state="loading"/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(card.shadowRoot.innerHTML, /data-graph-history-state="error"/);
-  assert.match(card.shadowRoot.innerHTML, /data-problem-details aria-label="History unavailable"/);
+  assert.match(card.shadowRoot.innerHTML, /data-problem-details aria-label="[^"]*History unavailable"/);
   assert.doesNotMatch(card.shadowRoot.innerHTML, /class="history-control"/);
   assert.match(card.shadowRoot.innerHTML, /data-history-open/);
   assert.match(card.shadowRoot.innerHTML, /125 W/);
@@ -1046,7 +1046,7 @@ test("media app shortcuts fill the card with artwork without a visible title", (
   assert.match(card.shadowRoot.innerHTML, /data-card-action aria-label="YouTube"/);
   card.hass = { ...card.hass, states: { "media_player.apple_tv": { state: "unavailable", attributes: {} } } };
   assert.match(card.shadowRoot.innerHTML, /data-card-action[^>]* disabled/);
-  assert.match(card.shadowRoot.innerHTML, /class="problem"/);
+  assert.match(card.shadowRoot.innerHTML, /class="fault-reason"/);
   const unnamed = { ...card._config }; delete unnamed.name;
   card.setConfig(unnamed);
   assert.match(card.shadowRoot.innerHTML, /data-card-action aria-label="YouTube"/);
@@ -1082,11 +1082,14 @@ test('media app explicit artwork preserves launch data, semantic names and probl
   assert.equal(mediaAppBrand(config).id,'netflix');assert.match(card.shadowRoot.innerHTML,/media-apps\/netflix\.svg/);assert.match(card.shadowRoot.innerHTML,/aria-label="Custom shortcut"/);
   await performAction(hass,card._config.tap_action,config.entity);assert.deepEqual(calls,[['media_player','select_source',{source:'Custom TV app',entity_id:'media_player.test'},undefined,false]]);
   assert.equal(stateAppearance('md_media_app_card','idle',config).background,'#000');assert.deepEqual(stateAppearance('md_media_app_card','unavailable',config),{unavailable:true});
-  card.hass={...hass,states:{'media_player.test':{state:'unavailable',attributes:{}}}};assert.match(card.shadowRoot.innerHTML,/data-card-action[^>]* disabled/);assert.match(card.shadowRoot.innerHTML,/class="problem"/);assert.match(card.shadowRoot.innerHTML,/<span class="binary-state">Unavailable<\/span>/);assert.match(card.shadowRoot.innerHTML,/data-problem-details aria-label="Unavailable"/);
+  card.hass={...hass,states:{'media_player.test':{state:'unavailable',attributes:{}}}};
+  assert.match(card.shadowRoot.innerHTML,/data-card-action[^>]* disabled/);
+  assert.match(card.shadowRoot.innerHTML,/<strong>media_player.test<\/strong>/);
+  assert.match(card.shadowRoot.innerHTML,/class="fault-reason" role="status">Unavailable/);
   assert.doesNotMatch(card.shadowRoot.innerHTML.split('</style>')[1],/mdi:help-circle-outline/);
   card.hass={...hass,states:{'media_player.test':{state:'unknown',attributes:{}}}};
   assert.doesNotMatch(card.shadowRoot.innerHTML.split('</style>')[1],/mdi:help-circle-outline/);
-  assert.match(card.shadowRoot.innerHTML,/data-problem-details aria-label="Unknown"/);
+  assert.match(card.shadowRoot.innerHTML,/data-problem-details aria-label="[^"]*Unknown"/);
 
   assert.equal(mediaAppBrand({...config,variables:{app_source:'MEO Go',app_logo:''}}).id,'meo');assert.equal(mediaAppBrand({...config,name:'Netflix',variables:{app_source:'Custom TV app',app_logo:''}}),undefined);
   assert.throws(()=>card.setConfig({...config,variables:{...config.variables,app_logo:'https://invalid/logo'}}),/supported app logo/);card._hass={language:'pt'};assert.throws(()=>card.setConfig({...config,variables:{app_logo:'bad'}}),/logótipo/);assert.deepEqual(config,before);
@@ -2184,7 +2187,7 @@ test('outcome rendering failures cannot invent or hide native service errors',as
 const entity='light.test';const state=value=>({state:value,attributes:{}});const normal={states:{[entity]:state('on'),'sensor.reading':state('21')}};
 test('complete availability has priority over retained action and content errors',()=>{
  for(const [states,reason] of [[{},'Entity missing'],[{[entity]:state('unknown')},'Unknown'],[{[entity]:state('unavailable')},'Unavailable']]) {
-  const problem=cardProblem({entity},{states},{error:'Rejected',contentError:'History unavailable'});assert.equal(problem.kind,'neutral');assert.equal(problem.complete,true);assert.equal(problem.reason,reason);
+  const problem=cardProblem({entity},{states},{error:'Rejected',contentError:'History unavailable'});assert.equal(problem.kind,'neutral');assert.equal(problem.complete,true);assert.equal(problem.description,reason);assert.deepEqual(problem.sources,[entity]);
  }
  const disconnected=cardProblem({entity},{...normal,connected:false});assert.equal(disconnected.kind,'neutral');assert.equal(disconnected.reason,'Disconnected');
  assert.equal(cardProblem({entity},{},{error:'Rejected'}).kind,'loading');assert.equal(cardProblem({template:'md_title_card'},{connected:false}),null);
@@ -2217,7 +2220,7 @@ test('problem surfaces override custom colors and hidden normal fields without h
   card.setConfig({ entity: 'light.test', template: 'md_light_card', show_state: false, show_icon: false, variables: { active_color: '#123456' } });
   card.hass = { callService() {}, states: { 'light.test': { state: 'unknown', attributes: {} } } };
   assert.match(card.shadowRoot.innerHTML, /data-problem="neutral" style="background:var\(--marao-problem-neutral-background/);
-  assert.match(card.shadowRoot.innerHTML, /class="problem" role="status">[\s\S]*Unknown/);
+  assert.match(card.shadowRoot.innerHTML, /class="fault-reason" role="status">Unknown/);
   assert.match(card.shadowRoot.innerHTML, /data-card-action[^>]* disabled/);
   assert.doesNotMatch(card.shadowRoot.innerHTML, /style="[^"]*#123456/);
   card.setConfig({ entity: 'media_player.test', template: 'md_media_card', variables: { md_background_color: '#123456' } });
@@ -2312,17 +2315,17 @@ test('unrelated HA updates retain idle and active strict access slides with the 
 });
 
 
-test('availability labels omit long member names and recover retained errors when the device returns', () => {
+test('availability labels identify long member names and recover retained errors when the device returns', () => {
   const name = 'A very long auxiliary device name '.repeat(8);
   const hass = { states: { 'switch.main': { state: 'on' }, 'sensor.power': { state: 'unavailable', attributes: { friendly_name: name } } } };
   const config = { entity: 'switch.main', template: 'md_switch_card', variables: { power_entity: 'sensor.power' } };
-  assert.equal(cardProblem(config, hass).reason, 'Unavailable');
+  assert.equal(cardProblem(config, hass).description, 'Unavailable');
   const card = new MaraoCard();card.setConfig(config);card.hass = hass;
-  assert.match(card.shadowRoot.innerHTML, /class="problem"[^>]*><ha-icon[^>]*><\/ha-icon><span>Unavailable<\/span>/);
-  assert.doesNotMatch(card.shadowRoot.innerHTML, new RegExp(name));
+  assert.match(card.shadowRoot.innerHTML, /class="problem"[^>]*><ha-icon[^>]*><\/ha-icon><span>[^<]*Unavailable<\/span>/);
+  assert.match(card.shadowRoot.innerHTML, new RegExp(name));
   card._actionError = 'Reported failure';
   card.hass = { states: { 'switch.main': { state: 'unavailable' } } };
-  assert.equal(cardProblem(config, card._hass, { error: card._actionError }).reason, 'Unavailable');
+  assert.equal(cardProblem(config, card._hass, { error: card._actionError }).description, 'Unavailable');
   assert.doesNotMatch(card.shadowRoot.innerHTML, /Reported failure/);
   card.hass = hass;
   assert.match(card.shadowRoot.innerHTML, /Reported failure/);
@@ -2411,7 +2414,7 @@ test('access popup owns the live state and action cards retain only their action
   for (const state of ['locked','unlocked','unlocking','unknown','unavailable']) {
     popup._hass = {states:{[entity]:{state,attributes:{}}}};
     popup._updateAccessHeader();
-    assert.equal(label.textContent, ({unknown:'Unknown',unavailable:'Unavailable'})[state] || state);
+    assert.equal(label.textContent, ({unknown:'lock.safe · Unknown',unavailable:'lock.safe · Unavailable'})[state] || state);
     assert.equal(icon.stateObj.state, state);
     assert.equal(icon.hass, popup._hass);
   }
@@ -2704,7 +2707,7 @@ test('dishwasher idle and active transitions keep optional cycle data separate f
   report('ready');
   for(const entity of ['sensor.progress','sensor.remaining','sensor.program'])delete hass.states[entity];
   assert.equal(cardProblem(config,hass),null);assert.equal(cardProblem(config,hass,{error:'Rejected'}).kind,'error');
-  delete hass.states['sensor.operation'];assert.equal(cardProblem(config,hass).complete,true);assert.equal(cardProblem(config,hass).reason,'Entity missing');
+  delete hass.states['sensor.operation'];assert.equal(cardProblem(config,hass).complete,true);assert.equal(cardProblem(config,hass).description,'Entity missing');
   report('ready');hass={...hass,connected:false};card.hass=hass;assert.equal(cardProblem(config,hass).reason,'Disconnected');
   assert.deepEqual(config,before);
 });
@@ -2720,4 +2723,39 @@ test('generic embedded popup keeps stored config and isolates repeated occurrenc
   assert.equal(first._config.tap_action.navigation_path,first._genericPopupConfig.hash);
   assert.deepEqual(first._config.styles,source.styles);assert.equal(first._genericPopupConfig.name,'Keep name');
   assert.throws(()=>first.setConfig({...source,popup_content:{...source.popup_content,version:99}}),/compatible/);
+});
+
+test('reload resolves the exact source entry and rechecks authorization before dispatch', async () => {
+  const calls = [];
+  const hass = {connected:true, user:{is_admin:true}, services:{homeassistant:{reload_config_entry:{}}},
+    entities:{'sensor.rinse':{config_entry_id:'entry-rinse'}},
+    devices:{device:{config_entries:['entry-device']}, ambiguous:{config_entries:['a','b']}},
+    callService:async (...args) => { calls.push(args); if (calls.length === 1) throw Error('Rejected'); }};
+  assert.equal(await resolveEntry({...hass,entities:{'sensor.rinse':{}},callWS:async message=>{
+    assert.deepEqual(message,{type:'config/entity_registry/get',entity_id:'sensor.rinse'});
+    return {entity_id:'sensor.rinse',config_entry_id:'entry-rinse'};
+  }},'sensor.rinse'),'entry-rinse');
+  const label = {textContent:''};
+  const button = {dataset:{reconnect:'sensor.rinse'}, querySelector:key=>key==='span'?label:null,
+    hasAttribute:()=>false, setAttribute(){}, toggleAttribute(){}};
+  const owner = {_hass:hass, _faultSourceIds:['sensor.rinse'], shadowRoot:{querySelectorAll:()=>[button]}};
+  assert.equal(reconnectTarget(owner,'device'),'entry-device');
+  assert.equal(reconnectTarget(owner,'ambiguous'),null);
+  assert.equal(reconnectTarget(owner,'unregistered'),null);
+  bindReconnect(owner,button);
+  const event = {stopPropagation(){}};
+  const first = button.onclick(event);
+  await button.onclick(event);
+  await first;
+  assert.equal(label.textContent,'Rejected');
+  assert.equal(button.disabled,false);
+  await button.onclick(event);
+  assert.equal(label.textContent,'Integration reload requested');
+  assert.deepEqual(calls,Array(2).fill(['homeassistant','reload_config_entry',{entry_id:'entry-rinse'},undefined,false]));
+  owner._reconnectFeedback.clear();
+  bindReconnect(owner,button);
+  const revoked = button.onclick(event);
+  hass.user.is_admin = false;
+  await revoked;
+  assert.equal(calls.length,2);
 });

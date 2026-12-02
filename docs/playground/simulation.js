@@ -18,7 +18,7 @@ const serviceNames={
   home_connect:['start_selected_program','set_program_and_options'],number:['set_value'],input_number:['set_value'],input_select:['select_option'],select:['select_option'],scene:['turn_on'],script:['turn_on','turn_off','toggle'],button:['press'],
   alarm_control_panel:['alarm_arm_home','alarm_arm_away','alarm_arm_night','alarm_arm_vacation','alarm_arm_custom_bypass','alarm_disarm','alarm_trigger'],
   media_player:['turn_on','turn_off','toggle','media_play','media_pause','media_play_pause','media_stop','media_next_track','media_previous_track','media_seek','volume_set','volume_mute','volume_up','volume_down','select_source','play_media'],
-  remote:['send_command','turn_on','turn_off'],vacuum:['start','pause','stop','return_to_base','locate','set_fan_speed','send_command'],automation:['turn_on','turn_off','toggle','trigger'],timer:['start','cancel','finish'],homeassistant:['turn_on','turn_off','toggle'],
+  remote:['send_command','turn_on','turn_off'],vacuum:['start','pause','stop','return_to_base','locate','set_fan_speed','send_command'],automation:['turn_on','turn_off','toggle','trigger'],timer:['start','cancel','finish'],homeassistant:['turn_on','turn_off','toggle','reload_config_entry'],
 };
 export const simulatedServices=Object.fromEntries(Object.entries(serviceNames).map(([domain,names])=>[domain,Object.fromEntries(names.map(name=>[name,{name,fields:{}}]))]));
 export const unsupported=operation=>new Error(`Not available in the website preview: ${operation}`);
@@ -30,7 +30,7 @@ export function createSimulation({states={},config={},scenario={},language='en',
   const cycleFinish='sensor.demo_dishwasher_finish';
   const finishIn=minutes=>new Date(Date.now()+minutes*60_000).toISOString();
   if(store[cycleFinish]&&Number.isFinite(Date.parse(store[cycleFinish].state)))store[cycleFinish].state=finishIn(35);
-  const registry=Object.fromEntries(Object.values(store).map(s=>[s.entity_id,{entity_id:s.entity_id,unique_id:s.entity_id.replace('.','_'),device_id:s.entity_id,platform:s.entity_id.startsWith('camera.')?'frigate':s.entity_id.split('.')[0],name:s.attributes?.friendly_name}]));
+  const registry=Object.fromEntries(Object.values(store).map(s=>[s.entity_id,{entity_id:s.entity_id,unique_id:s.entity_id.replace('.','_'),device_id:s.entity_id,config_entry_id:'demo-'+s.entity_id.split('.')[0],platform:s.entity_id.startsWith('camera.')?'frigate':s.entity_id.split('.')[0],name:s.attributes?.friendly_name}]));
   const dishwasherDevice='demo-dishwasher';
   const selectedProgram='select.demo_dishwasher_next', activeProgram='select.demo_dishwasher_active';
   const dishwasherPower='switch.demo_dishwasher_power';
@@ -66,6 +66,10 @@ export function createSimulation({states={},config={},scenario={},language='en',
     onService?.({domain,service,data:clone(data)});
     await dataGuard(`${domain}.${service}`);
     if(!serviceNames[domain]?.includes(service))throw unsupported(`${domain}.${service}`);
+    if(domain==='homeassistant' && service==='reload_config_entry'){
+      if(!Object.values(registry).some(entity=>entity.config_entry_id===data.entry_id))throw unsupported('unknown integration target');
+      return;
+    }
     if(domain==='home_connect'){
       if(data.device_id!==dishwasherDevice||!store[selectedProgram])throw unsupported('choose the fictional dishwasher');
       const selected=store[selectedProgram];

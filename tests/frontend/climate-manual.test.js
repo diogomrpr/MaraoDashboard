@@ -67,6 +67,11 @@ test('a thermostat with no bound sensor uses its supported power control while i
   assert.equal(power.command, 'on');
   assert.equal(power.powerService, 'turn_on');
   assert.equal(power.canStart, true);
+  thermostat.attributes.supported_features = 0;
+  thermostat.attributes.hvac_modes = ['off', 'heat', 'cool'];
+  assert.equal(climateManualState(ordinary, hass).canStart, false);
+  thermostat.attributes.hvac_modes = ['off', 'heat'];
+  assert.equal(climateManualState(ordinary, hass).powerMode, 'heat');
   thermostat.attributes.current_temperature = 0;
   assert.equal(climateManualState(ordinary, hass).missing, false);
 });

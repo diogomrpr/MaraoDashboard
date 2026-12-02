@@ -395,7 +395,7 @@ function energyTariff(config, hass, preferences) {
     const state = hass.states?.[source.entity_energy_price];
     const [money, unit] = (state?.attributes?.unit_of_measurement || '').split('/');
     const amount = energyValue(state?.state, '', {}), scale = energyValue(1, unit, { display_unit: 'kWh' });
-    if (!amount || amount.value < 0 || money !== currency || !scale || scale.error) return { reason: 'energy.price_unavailable' };
+    if (!amount || amount.value < 0 || money !== currency || !scale || scale.error) return { reason: 'energy.price_unavailable', entity:source.entity_energy_price };
     return { value: amount.value / scale.value, currency, source: 'energy.price_current' };
   }
   return Number.isFinite(source.number_energy_price) && source.number_energy_price >= 0
@@ -750,7 +750,8 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     const offlineLabel = offline ? localize('history.offline_range', this._hass) : '';
     const priceProblem = costMode && !this._loading && !this._priceOffline ? this._priceError ? localize('energy.price_error', this._hass) : tariff.reason ? localize(tariff.reason, this._hass) : '' : '';
     const formatError = reading?.error || history.error || consumption.reason === "energy.format_error" || costMode && energyValue(1, entity?.attributes?.unit_of_measurement, { display_unit: 'kWh' })?.error ? localize("energy.format_error", this._hass) : "";
-    const problem = cardProblem(this._config, this._hass, { contentError: formatError || priceProblem || (this._error ? localize("timeline.history_unavailable", this._hass) : ""), loading: this._loading });
+    const problem = cardProblem(this._config, this._hass, { contentSource: priceProblem && !formatError ? tariff.entity || "" : this._config.entity, contentError: formatError || priceProblem || (this._error ? localize("timeline.history_unavailable", this._hass) : ""), loading: this._loading });
+    this._faultSourceIds = problem?.sources || [];
     const values = consumption.samples.filter(record => Number.isFinite(record.value));
     let current = !this._hass?.states ? localize("common.loading", this._hass) : unavailable ? localize(`common.${unavailable}`, this._hass) : '—';
     if (!unavailable && !this._loading && consumption.total != null) {
@@ -816,7 +817,7 @@ class MaraoEnergyPeriodCard extends HTMLElement {
       const surface = this.shadowRoot.querySelector(".surface");
       surface?.addEventListener("click", () => {
         if (this.preview || historyEntityState(this._hass, this._config)) return;
-        if (problem && problem.kind !== 'loading') { showCardDetails(this, problem.reason, surface); return; }
+        if (problem && problem.kind !== 'loading') { showCardDetails(this, problem.reason, surface, problem.sources); return; }
         if (historyEntityState(this._hass, this._config)) return;
         surface.focus?.({ preventScroll: true });
         window.MaraoDashboard?.haptic?.("heavy");
