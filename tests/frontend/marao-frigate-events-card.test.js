@@ -8,6 +8,7 @@ let source = await fs.readFile(
 );
 const cardsSource = (await fs.readFile(new URL('../../custom_components/marao_dashboard/frontend/MaraoCards.js', import.meta.url), 'utf8')).replaceAll('import.meta.url', JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoCards.js', import.meta.url).href));
 source = source.replace('await import(new URL(`./MaraoCards.js${new URL(import.meta.url).search}`, import.meta.url))', `await import("data:text/javascript;base64,${Buffer.from(cardsSource).toString('base64')}")`);
+source = source.replace("'./MaraoFeatureRuntime.js'", JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoFeatureRuntime.js', import.meta.url).href));
 source = source.replaceAll('import.meta.url', JSON.stringify(new URL('../../custom_components/marao_dashboard/frontend/MaraoFrigateEventsCard.js', import.meta.url).href));
 globalThis.navigationTranslations = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).navigationTranslations;
 const dashboardSource = await fs.readFile(
@@ -37,9 +38,9 @@ test("camera event registration can be retried after the registry becomes availa
   };
   try {
     registerMaraoCameraEventCards();
-    assert.deepEqual([...registered.keys()], ["marao-frigate-events-card", "marao-camera-events-card"]);
+    assert.deepEqual([...registered.keys()].sort(), ["marao-camera-events-card", "marao-camera-events-card-renderer", "marao-frigate-events-card"]);
     registerMaraoCameraEventCards();
-    assert.equal(registered.size, 2);
+    assert.equal(registered.size, 3);
   } finally {
     globalThis.customElements = previousRegistry;
   }
