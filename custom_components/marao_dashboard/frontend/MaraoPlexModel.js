@@ -266,6 +266,7 @@ export class PlexLaunch {
     const call = async (domain,service,id,data={},bit) => {
       if (!this.current(request)) throw new Error('Playback cancelled. Choose a TV and try again.');
       const hass=this.context().hass;
+      request.source=id;
       if (!ready(hass,id)) throw new Error('Unavailable');
       if (bit && !supports(hass,id,bit)) throw new Error('This device does not support the requested Plex action.');
       let outcome, failure;
@@ -293,7 +294,7 @@ export class PlexLaunch {
       if (this.current(request)) { this.request=null;clearTimeout(request.timer);this.changed({pending:false,error:'',accepted:true}); }
       return true;
     } catch (error) {
-      if (this.request === request) { this.request=null;clearTimeout(request.timer);this.changed({pending:false,error:plexError(error)}); }
+      if (this.request === request) { this.request=null;clearTimeout(request.timer);this.changed({pending:false,error:plexError(error),source:request.source}); }
       return false;
     } finally { request.resolve=request.predicate=null; }
   }

@@ -768,13 +768,14 @@ export function requiresAccessSlide(hass, domain, service, data, target) {
 }
 
 export async function callServiceWithNotification(hass, domain, service, data, onOutcome, target, intent = {}) {
+  const sourceIds = [target?.entity_id, data?.entity_id, target?.device_id, data?.device_id].flat().filter(id => typeof id === "string" && id !== "all");
   const ready = () => serviceConnectionReady(hass) && serviceTargetReady(hass, data?.entity_id || target?.entity_id);
   if (!ready()) { onOutcome?.("skipped"); return; }
   const strictSlide = intent.accessSlide === true && typeof data?.entity_id === "string" && !target &&
     accessOpenerService(data.entity_id) === `${domain}.${service}`;
   if (requiresAccessSlide(hass, domain, service, data, target) && !strictSlide) {
     const error = new Error(localize("access.slide_required", hass, {}, "Use the access slide to open or unlock."));
-    notifyActionError(hass, error); onOutcome?.("error", error); return;
+    notifyActionError(hass, error); onOutcome?.("error", error, sourceIds); return;
   }
   const requests = domain === "climate" && ["set_temperature", "set_hvac_mode"].includes(service) ? prepareClimateRequest(hass, service, data) : [];
   if (!requests) { onOutcome?.("skipped"); return; }
@@ -800,7 +801,7 @@ export async function callServiceWithNotification(hass, domain, service, data, o
         || localize("alarm.request_failed", hass, {}, "Alarm request failed"));
     }
     notifyActionError(hass, error);
-    onOutcome?.("error", error);
+    onOutcome?.("error", error, sourceIds);
     return;
   } finally {
     settled();
@@ -814,17 +815,31 @@ export async function callServiceWithNotification(hass, domain, service, data, o
 export function serviceOutcome(owner) {
   const request = owner._actionRequest = (owner._actionRequest || 0) + 1;
   const config = owner._config;
-  return (status, error) => {
+  return (status, error, sources = []) => {
     if (owner._actionLive === false || owner._config !== config || owner._actionRequest !== request) return;
     if (status !== "error" && status !== "success") return;
     const message = status === "error" ? text(error?.message || error?.body?.message || (typeof error === "string" ? error : "")).trim() || localize("common.unknown", owner._hass, {}, "Unknown error") : "";
-    if (message === (owner._actionError || "")) return;
+    const sameSources = JSON.stringify(owner._actionSources || []) === JSON.stringify(sources);
+    owner._actionSources = sources;
+    if (sameSources && message === (owner._actionError || "")) return;
     owner._actionError = message;
     owner._render();
   };
 }
 
-export function cardProblem(config, hass, { error = "", contentError = "", loading = false } = {}) {
+function problemSourceName(hass, id) {
+  const entry = hass?.entities?.[id];
+  const device = hass?.devices?.[entry?.device_id || id];
+  return hass?.states?.[id]?.attributes?.friendly_name || entry?.name || entry?.original_name || device?.name_by_user || device?.name || id;
+}
+
+function namedProblem(hass, problem, ids) {
+  const sources = [...new Set(ids.filter(Boolean))];
+  const names = sources.map(id => problemSourceName(hass, id)).join(', ');
+  return {...problem, sources, description: problem.reason, reason: names ? names + ' · ' + problem.reason : problem.reason};
+}
+
+export function cardProblem(config, hass, { error = "", errorSources = [], contentSource, contentError = "", loading = false } = {}) {
   const kind = text(config.template, "md_base_card");
   const variables = config.variables || {};
   const entity = text(config.entity);
@@ -841,49 +856,60 @@ export function cardProblem(config, hass, { error = "", contentError = "", loadi
     : kind === 'md_battery_card' && batteryReading(hass.states[entity]?.state) === null ? [entity] : failed(content);
   const complete = disconnected || content.length && failedContent.length === content.length;
   const details = [];
+  const report = (ids, reason) => {
+    const sources = [...new Set(ids.filter(Boolean))];
+    details.push({sources, reason});
+  };
+  const unavailableReason = id => {
+    const state = hass.states[id];
+    const key = !state ? 'missing' : state.state === 'unknown' ? 'unknown' : 'unavailable';
+    return localize(`common.${key}`, hass, {}, {missing:'Entity missing', unknown:'Unknown', unavailable:'Unavailable'}[key] || key);
+  };
   let severity;
   if (complete) {
-    const state = disconnected ? "disconnected" : failedContent.some(id => !hass.states[id]) ? "missing" : failedContent.some(id => hass.states[id].state === "unknown") ? "unknown" : "unavailable";
-    return { kind: "neutral", reason: localize(`common.${state}`, hass, {}, { disconnected: "Disconnected", missing: "Entity missing", unknown: "Unknown", unavailable: "Unavailable" }[state]), complete: true };
-  }
-  if (error) details.push(localize("actions.failed", hass, { error }, `Action failed: ${error}`));
-  if (contentError) details.push(contentError);
-  const value = text(hass.states[entity]?.state);
-  const fault = kind !== "md_room_card" && (domainOf(entity) === "lock" && value === "jammed"
-    || (domainOf(entity) === "vacuum" || kind === "md_vacuum_card") && value === "error"
-    || kind === "md_dishwasher_card" && ["error", "actionrequired", "attention"].includes(value)
-    || kind === "md_washing_machine_card" && value === "error"
-    || (domainOf(entity) === "alarm_control_panel" || kind === "md_security_card") && value === "triggered");
-  for (const [key, label] of kind === "md_dishwasher_card" ? [["salt_entity", "salt"], ["rinse_aid_entity", "rinse_aid"]] : []) {
-    if (variables[key] && dishwasherWarning(hass.states[variables[key]])) {
-      details.push(localize(`dishwasher.${label}`, hass, {}, label.replaceAll("_", " ")));
+    if (disconnected) return namedProblem(hass, {kind:'neutral', reason:localize('common.disconnected', hass, {}, 'Disconnected'), complete:true}, []);
+    for (const id of failedContent) report([id], unavailableReason(id));
+    severity = 'neutral';
+  } else {
+    if (error) report(errorSources.length ? errorSources : [entity || config.device_id], localize("actions.failed", hass, {error}, `Action failed: ${error}`));
+    if (contentError) report([contentSource ?? entity], contentError);
+    const value = text(hass.states[entity]?.state);
+    const fault = kind !== "md_room_card" && (domainOf(entity) === "lock" && value === "jammed"
+      || (domainOf(entity) === "vacuum" || kind === "md_vacuum_card") && value === "error"
+      || kind === "md_dishwasher_card" && ["error", "actionrequired", "attention"].includes(value)
+      || kind === "md_washing_machine_card" && value === "error"
+      || (domainOf(entity) === "alarm_control_panel" || kind === "md_security_card") && value === "triggered");
+    if (fault) report([entity], entityStateLabel(hass.states[entity], entity, kind, hass));
+    if (error || contentError || fault) severity = "error";
+    for (const [key,label] of kind === "md_dishwasher_card" ? [["salt_entity","salt"],["rinse_aid_entity","rinse_aid"]] : []) {
+      if (variables[key] && dishwasherWarning(hass.states[variables[key]])) {
+        report([variables[key]], localize(`dishwasher.${label}`, hass, {}, label.replaceAll("_"," ")));
+        severity ||= "warning";
+      }
+    }
+    const targets = [kind === "md_toggle_graph_card" ? variables.toggle_entity : null,
+      ...roomMembers];
+    if (kind === "md_switch_card") targets.push(variables.power_entity);
+    if (kind === "md_header_card") targets.push(variables.person_entity, variables.air_quality_sensor);
+    if (kind === "md_dishwasher_card") targets.push(...["salt_entity", "rinse_aid_entity"].map(key => variables[key]));
+    if (variables.graph_entity && (["md_graph_card", "md_toggle_graph_card"].includes(kind) || variables.show_graph === true)) targets.push(variables.graph_entity);
+    for (const action of [config.tap_action, config.hold_action]) {
+      if (!isServiceAction(action)) continue;
+      const target = action.target?.entity_id || action.data?.entity_id || action.entity_id || (action.target?.area_id || action.target?.device_id ? null : entity);
+      targets.push(...(Array.isArray(target) ? target : [target]));
+    }
+    const partial = [...new Set([...failedContent, ...failed(targets.filter(Boolean))])];
+    if (partial.length && (!summary || kind === 'md_room_card')) {
       severity ||= "warning";
+      for (const id of partial) report([id], unavailableReason(id));
     }
   }
-  if (fault) details.push(entityStateLabel(hass.states[entity], entity, kind, hass));
-  if (error || contentError || fault) severity = "error";
-  const targets = [kind === "md_toggle_graph_card" ? variables.toggle_entity : null,
-    ...roomMembers];
-  if (kind === "md_switch_card") targets.push(variables.power_entity);
-  if (kind === "md_header_card") targets.push(variables.person_entity, variables.air_quality_sensor);
-  if (kind === "md_dishwasher_card") targets.push(...["salt_entity", "rinse_aid_entity"].map(key => variables[key]));
-  if (variables.graph_entity && (["md_graph_card", "md_toggle_graph_card"].includes(kind) || variables.show_graph === true)) targets.push(variables.graph_entity);
-  for (const action of [config.tap_action, config.hold_action]) {
-    if (!isServiceAction(action)) continue;
-    const target = action.target?.entity_id || action.data?.entity_id || action.entity_id || (action.target?.area_id || action.target?.device_id ? null : entity);
-    targets.push(...(Array.isArray(target) ? target : [target]));
-  }
-  const partial = [...new Set([...failedContent, ...failed(targets.filter(Boolean))])];
-  if (partial.length && (!summary || kind === 'md_room_card')) {
-    severity ||= "warning";
-    details.push(...partial.map(id => {
-      const state = hass.states[id];
-      const reason = !state ? "missing" : state.state;
-      return localize(`common.${reason}`, hass, {}, { missing: "Entity missing", unknown: "Unknown", unavailable: "Unavailable" }[reason] || reason);
-    }));
-  }
   if (!severity && loading) return { kind: "loading", reason: localize("common.loading", hass, {}, "Loading…") };
-  return severity ? { kind: severity, reason: [...new Set(details)].join(" · "), complete: Boolean(complete) } : null;
+  if (!severity) return null;
+  const sources = [...new Set(details.flatMap(detail => detail.sources))];
+  const description = [...new Set(details.map(detail => detail.reason))].join(" · ");
+  const reason = details.map(detail => namedProblem(hass, detail, detail.sources).reason).join(" · ");
+  return {kind:severity, complete:Boolean(complete), sources, description, reason};
 }
 
 export function problemStyle(problem, appearance = null, surface = true) {
@@ -904,11 +930,163 @@ export function layoutState(owner, state = {}) {
 }
 
 export function problemLabel(problem, hass) {
-  return problem?.complete || problem?.kind === 'loading' || ['common.unavailable','common.unknown','common.missing'].some(key => problem?.reason === localize(key, hass, {}, { 'common.unavailable':'Unavailable', 'common.unknown':'Unknown', 'common.missing':'Entity missing' }[key])) ? problem.reason
+  return problem?.sources?.length || problem?.complete || problem?.kind === 'loading' || ['common.unavailable','common.unknown','common.missing'].some(key => problem?.reason === localize(key, hass, {}, { 'common.unavailable':'Unavailable', 'common.unknown':'Unknown', 'common.missing':'Entity missing' }[key])) ? problem.reason
     : localize(problem?.kind === 'warning' ? 'common.attention' : 'common.error', hass, {}, problem?.kind === 'warning' ? 'Attention needed' : 'Error');
 }
 
-export function showCardDetails(owner, message, opener) {
+function canReload(hass) {
+  return serviceConnectionReady(hass) && hass.user?.is_admin && hass.services?.homeassistant?.reload_config_entry;
+}
+
+function registryEntry(hass, id) {
+  if (id.includes('.')) return hass.entities?.[id]?.config_entry_id;
+  const entries = hass.devices?.[id]?.config_entries;
+  return Array.isArray(entries) && entries.length === 1 ? entries[0] : null;
+}
+
+function reconnectTarget(owner, id) {
+  const hass = owner._hass;
+  if (!canReload(hass)) return null;
+  const direct = registryEntry(hass, id);
+  if (direct !== undefined) return direct;
+  const cached = owner._faultEntries?.get(id);
+  const registry = hass.entities?.[id];
+  return registry && cached?.registry === registry ? cached.entry : null;
+}
+
+async function resolveEntry(hass, id) {
+  const direct = registryEntry(hass, id);
+  if (direct !== undefined || !hass.entities?.[id] || !hass.callWS) return direct;
+  const record = await hass.callWS({type:'config/entity_registry/get', entity_id:id});
+  return record?.entity_id === id ? record.config_entry_id : null;
+}
+
+function loadFaultEntries(owner, ids) {
+  const hass = owner._hass;
+  if (!canReload(hass) || !hass.callWS) return;
+  const entries = owner._faultEntries ||= new Map();
+  for (const id of ids) {
+    const registry = hass.entities?.[id];
+    if (!registry || registry.config_entry_id !== undefined || entries.get(id)?.registry === registry) continue;
+    const record = {registry, entry:null};
+    entries.set(id, record);
+    resolveEntry(hass, id).then(entry => {
+      if (!entry || owner._faultEntries !== entries || entries.get(id) !== record || owner.isConnected === false) return;
+      record.entry = entry;
+      owner._render?.();
+      if (owner._detailsPopup?._open) owner._detailsPopup._renderChildren();
+    }).catch(() => { /* An unresolved registry association cannot authorize a reload. */ });
+  }
+}
+
+function faultCaption(hass, en, pt) {
+  return hass?.language?.startsWith('pt') ? pt : en;
+}
+
+function faultSurface(owner, problem, icon) {
+  const hass = owner._hass;
+  const ids = problem.sources || [];
+  const name = ids.map(id => problemSourceName(hass, id)).join(', ') || 'Home Assistant';
+  const details = localize('common.details', hass, {}, 'Details');
+  const reconnect = faultCaption(hass, 'Reconnect', 'Reconectar');
+  const reloadable = ids.filter(id => reconnectTarget(owner, id));
+  const direct = ids.length === 1 && reloadable.length ? reloadable[0] : '';
+  const label = direct ? reconnect + ' · ' + problemSourceName(hass, direct) : reconnect;
+  const action = reloadable.length ? `<button type="button" class="fault-reconnect" ${direct ? `data-reconnect="${esc(direct)}"` : 'data-choose-reconnect'} aria-label="${esc(label)}"${owner.preview ? ' disabled' : ''}><ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon><span aria-live="polite">${esc(reconnect)}</span></button>` : '';
+  return `<section class="fault-surface"><div class="fault-layout">
+    <button class="fault-identity" type="button" data-problem-details aria-label="${esc(details + ' · ' + problem.reason)}">
+      <span class="fault-symbol"><ha-icon icon="${esc(icon || 'mdi:alert-circle-outline')}" aria-hidden="true"></ha-icon></span>
+      <span class="fault-copy"><strong>${esc(name)}</strong><span class="fault-reason" role="status">${esc(problem.description || problem.reason)}</span></span>
+      <ha-icon class="fault-info" icon="mdi:information-outline" aria-hidden="true"></ha-icon>
+    </button>
+    ${action}
+  </div></section>`;
+}
+
+function renderReconnect(source, button) {
+  const id = button.dataset.reconnect;
+  const feedback = source._reconnectFeedback?.get(id);
+  const hass = source._hass;
+  const name = problemSourceName(hass, id);
+  const action = faultCaption(hass, 'Reconnect', 'Reconectar');
+  let caption = action;
+  let icon = 'mdi:refresh';
+  if (feedback?.phase === 'pending') {
+    caption = faultCaption(hass, 'Requesting reload…', 'A pedir recarregamento…');
+    icon = 'mdi:progress-clock';
+  } else if (feedback?.phase === 'accepted') {
+    caption = faultCaption(hass, 'Integration reload requested', 'Recarregamento solicitado');
+    icon = 'mdi:check';
+  } else if (feedback?.phase === 'error') {
+    caption = feedback.message;
+    icon = 'mdi:alert-circle-outline';
+  }
+  const label = button.querySelector('span');
+  const named = caption + ' · ' + name;
+  const visible = button.hasAttribute('data-show-source') ? named : caption;
+  if (label.textContent !== visible) label.textContent = visible;
+  button.setAttribute('aria-label', named);
+  button.querySelector('ha-icon')?.setAttribute('icon', icon);
+  button.toggleAttribute('data-reconnect-feedback', Boolean(feedback));
+  button.disabled = Boolean(source.preview || !reconnectTarget(source, id) || feedback?.phase === 'pending' || feedback?.phase === 'accepted');
+}
+
+function bindReconnect(source, button) {
+  const id = button.dataset.reconnect;
+  const states = source._reconnectFeedback ||= new Map();
+  const update = () => {
+    for (const root of [source.shadowRoot, source._detailsPopup?._overlay]) {
+      for (const live of root?.querySelectorAll('[data-reconnect]') || []) {
+        if (live.dataset.reconnect === id) renderReconnect(source, live);
+      }
+    }
+  };
+  renderReconnect(source, button);
+  button.onclick = async event => {
+    event.stopPropagation();
+    const target = reconnectTarget(source, id);
+    if (!target || source.preview || button.disabled || states.has(id) && states.get(id).phase !== 'error') return;
+    haptic('heavy');
+    const feedback = {phase:'pending'};
+    states.set(id, feedback);
+    update();
+    try {
+      const entry = await resolveEntry(source._hass, id);
+      if (entry !== target || reconnectTarget(source, id) !== target || !source._faultSourceIds?.includes(id) || source.isConnected === false) {
+        throw new Error(faultCaption(source._hass, 'Reload target is unavailable', 'A integração está indisponível'));
+      }
+      await callServiceWithNotification(source._hass, 'homeassistant', 'reload_config_entry', {entry_id:entry}, (status, error) => {
+        if (status === 'error') throw error;
+        if (status === 'skipped') throw new Error(faultCaption(source._hass, 'Reload target is unavailable', 'A integração está indisponível'));
+      });
+      feedback.phase = 'accepted';
+    } catch (error) {
+      feedback.phase = 'error';
+      feedback.message = error.message || String(error);
+    }
+    update();
+    if (feedback.phase === 'error') return;
+    setTimeout(() => {
+      if (states.get(id) !== feedback) return;
+      states.delete(id);
+      update();
+    }, 2000);
+  };
+}
+
+function bindFaultControls(owner, problem) {
+  owner._faultSourceIds = problem.sources || [];
+  loadFaultEntries(owner, owner._faultSourceIds);
+  const details = event => {
+    event.stopPropagation();
+    showCardDetails(owner, problem.reason, event.currentTarget, problem.sources);
+  };
+  for (const button of owner.shadowRoot.querySelectorAll('[data-problem-details],[data-choose-reconnect]')) button.onclick = details;
+  const direct = owner.shadowRoot.querySelector('[data-reconnect]');
+  if (direct) bindReconnect(owner, direct);
+}
+
+export function showCardDetails(owner, message, opener, sources = []) {
   if (!message || owner.preview || owner.isConnected === false) return;
   haptic('heavy');
   owner._detailsPopup?._close(false);
@@ -916,9 +1094,12 @@ export function showCardDetails(owner, message, opener) {
   popup.nativeOwner = owner;
   popup._config = { height:'auto', max_height:'100%', title: owner._config?.name || localize('common.details', owner._hass, {}, 'Details'), cards: [] };
   popup._message = message;
+  owner._faultSourceIds = sources;
+  loadFaultEntries(owner, sources);
+  popup._problemSources = sources;
   popup.hass = owner._hass;
-  popup._openSheet(focusRestorer(opener));
   owner._detailsPopup = popup;
+  popup._openSheet(focusRestorer(opener));
 }
 
 export async function performAction(hass, action, entity, onOutcome, intent) {
@@ -1051,6 +1232,47 @@ function cardStyles() {
     .card-action:disabled { cursor:default; }
     .problem-details { inset:14px 14px auto auto; width:48px;height:48px;z-index:4;color:var(--primary-text-color);background:var(--secondary-background-color); }
     .problem-details::after { content:"ⓘ";font-size:24px; }
+    .fault-surface {position:absolute;inset:0;z-index:6;container:fault / size;background:var(--marao-card-background);color:var(--marao-card-text-color);border-radius:inherit;overflow:hidden;}
+    .fault-layout {height:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:clamp(12px,5cqi,22px);overflow:auto;}
+    .fault-layout button {font:inherit;cursor:pointer;min-height:48px;min-width:48px;}
+    .fault-layout .fault-identity {position:relative;display:grid;grid-template-columns:1fr auto;align-content:center;align-items:start;gap:10px 8px;flex:1 0 auto;padding:0;color:inherit;background:transparent;text-align:start;}
+    .fault-symbol {display:grid;place-items:center;background:color-mix(in srgb,currentColor 10%,transparent);width:48px;height:48px;border-radius:16px;--mdc-icon-size:28px;}
+    .fault-copy {display:grid;grid-column:1/-1;min-width:0;gap:4px;overflow-wrap:anywhere;}
+    .fault-copy strong {font-size:clamp(1.125rem,7cqi,1.75rem);font-weight:700;line-height:1.12;}
+    .fault-reason {font-size:var(--font-size-secondary,1rem);line-height:1.25;}
+    .fault-info {grid-column:2;grid-row:1;align-self:center;--mdc-icon-size:20px;opacity:.8;}
+    .fault-layout .fault-reconnect {display:flex;align-items:center;justify-content:center;gap:8px;flex:none;border:0;border-radius:999px;padding:8px 16px;font-weight:700;color:var(--marao-card-background);background:var(--marao-card-text-color);}
+    .fault-reconnect span {min-width:0;overflow-wrap:anywhere;}
+    .fault-reconnect ha-icon {flex:none;}
+    .fault-layout .fault-reconnect[data-reconnect-feedback]:disabled {opacity:1;}
+    @container fault (max-height:210px) {
+      .fault-layout {padding:8px 12px;gap:6px;}
+      .fault-layout .fault-identity {grid-template-columns:auto minmax(0,1fr) auto;align-items:center;}
+      .fault-copy,.fault-info {grid-column:auto;grid-row:auto;}
+      .fault-copy strong {font-size:var(--font-size-primary,1.125rem);}
+    }
+    @container fault (max-height:120px) {
+      .fault-layout {display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;align-items:center;}
+      .fault-layout .fault-identity {display:flex;min-width:0;}
+      .fault-symbol,.fault-info {display:none;}
+      .fault-layout .fault-reconnect {width:48px;padding:0;}
+      .fault-reconnect span {display:none;}
+      .fault-layout:has([data-reconnect-feedback]) {grid-template-columns:minmax(0,1fr) minmax(48px,1fr);}
+      .fault-layout .fault-reconnect[data-reconnect-feedback] {width:100%;padding:4px 8px;box-sizing:border-box;}
+      .fault-reconnect[data-reconnect-feedback] span {display:inline;}
+      .fault-reconnect[data-reconnect-feedback] ha-icon {display:none;}
+    }
+    @container fault (max-height:120px) and (min-width:300px) {
+      .fault-layout .fault-reconnect {width:auto;padding-inline:12px;}
+      .fault-reconnect span {display:inline;}
+    }
+    @container fault (max-height:120px) and (max-width:190px) {
+      .fault-layout:has([data-reconnect-feedback]) {grid-template-columns:1fr;}
+      .fault-layout:has([data-reconnect-feedback]) .fault-identity {display:none;}
+    }
+    @container fault (max-height:80px) {
+      .fault-layout {align-content:start;padding:0 4px;}
+    }
     .body.has-problem>.problem { padding-right:56px; }
     ha-card[data-camera-card] { overflow:hidden; }
     .body.camera-card { display:block; min-height:0; padding:0; }
@@ -1148,7 +1370,7 @@ function cardStyles() {
     .access-action-icon[data-activity-open] {position:relative;z-index:4;pointer-events:auto;min-width:48px;min-height:48px;padding:10px;border:0;border-radius:50%;color:inherit;background:var(--active-overlay-color,var(--secondary-background-color));}
     .body.glance-card.has-problem>.readings {visibility:visible;}
     ha-card[data-glance]>.problem-details {inset:auto 0 0 auto;}
-    .body.glance-card.has-problem>.problem {position:relative;inset:auto;margin-top:8px;min-height:48px;align-items:center;}
+    .body.glance-card.has-problem>.problem {inset:auto 8px 8px;align-items:center;}
     .body.glance-card.has-problem>.problem span {white-space:normal;}
     .body.glance-card.has-problem>.title {visibility:visible;}
     .control { grid-area:control; z-index:2; display:flex; gap:8px; align-items:center; pointer-events:auto; }
@@ -1242,8 +1464,8 @@ function cardStyles() {
     .body.slider-header:not(:has(>.icon)) .title { grid-column:1/-1; }
     .body.standard-control.slider-header { display:flex; }
     .body:is(.climate-card,.number-card) {--climate-control-short-side:60px;--climate-control-long-side:134px;}
-    .body.climate-card {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr auto;grid-template-areas:'title target' 'climate target' 'state target' 'modes modes';gap:4px 12px;padding:8px 14px;min-height:0;}
-    .body.climate-card:not(:has(.climate-mode-picker)) {grid-template-rows:auto 1fr auto;grid-template-areas:'title target' 'climate target' 'state target';}
+    .body.climate-card {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr auto;grid-template-areas:'title target' 'climate target' 'state target' 'modes target';gap:4px 12px;padding:8px 14px;min-height:0;}
+    .body.climate-card:where(:not(:has(.climate-mode-picker))) {grid-template-rows:auto 1fr auto;grid-template-areas:'title target' 'climate target' 'state target';}
     .body.climate-card>.title {grid-area:title;font-size:var(--font-size-primary,1.125rem);}
     .body.climate-card>.climate-readings {grid-area:climate;min-width:0;overflow-wrap:anywhere;}
     .body.manual-climate.complete-problem>:not(.problem) {visibility:visible;}
@@ -1273,19 +1495,33 @@ function cardStyles() {
     ha-card[data-climate-detail-surface] {--climate-controls-margin-end:0px;background:transparent;border:0;border-radius:0;box-shadow:none;}
     ha-card[data-climate-detail-surface] .body.climate-detail {padding:0;row-gap:0;}
     ha-card[data-climate-detail-surface] .climate-readings {margin-block-end:8px;}
-    .body.climate-card.climate-detail {grid-template-rows:auto;grid-template-areas:'title title' 'climate climate' 'state state' 'modes target';}
-    .body.climate-card.climate-detail:has(.climate-timers) {grid-template-areas:'title title' 'climate climate' 'state state' 'modes modes' 'timers target';}
-    .body.climate-card.climate-detail:not(:has(.climate-timers))>.climate-number-control {align-self:start;}
-    .body.climate-card.climate-detail:has(.climate-timers)>.climate-number-control,
-    .climate-timers {align-self:stretch;margin-block:16px var(--climate-controls-margin-end,16px);}
+    ha-card[data-climate-detail-surface] .climate-number-control {
+      width:var(--climate-selector-width);
+    }
+    ha-card[data-climate-detail-surface] :is(.climate-stepper,.climate-power-switch) {width:100%;}
+    ha-card[data-climate-detail-surface] .climate-stepper {grid-template-columns:minmax(0,1fr);}
+    ha-card[data-climate-detail-surface] .climate-stepper .number-value {min-width:0;overflow-wrap:anywhere;}
+    .body.climate-card:not(:has(.climate-timers))>.climate-number-control {align-self:start;}
+    .body.climate-detail:has(.climate-timers)>.climate-number-control {align-self:end;}
+    @container marao-card (width > 190px) {
+      .body.climate-card.climate-detail {
+        grid-template-areas:'title target' 'climate target' 'state target' 'modes target';
+        grid-template-rows:auto 1fr auto auto;
+      }
+      .body.climate-card.climate-detail:has(.climate-timers) {
+        grid-template-areas:'title target' 'climate target' 'state target' 'modes target' 'timers target';
+        grid-template-rows:auto 1fr auto auto auto;
+      }
+    }
     .climate-detail .climate-mode-picker {align-self:start;}
-    .climate-timers {grid-area:timers;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:1fr;justify-self:stretch;min-width:0;gap:6px;position:relative;z-index:3;pointer-events:auto;font:inherit;}
-    .climate-timers button {box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-width:48px;min-height:48px;padding:4px 10px;border:0;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font:inherit;line-height:1.15;text-align:start;overflow-wrap:anywhere;}
+    .climate-timers {grid-area:timers;display:grid;margin-block-start:6px;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;justify-self:stretch;min-width:0;gap:6px;position:relative;z-index:3;pointer-events:auto;font:inherit;}
+    .climate-timers button {box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;min-width:48px;min-height:48px;padding:4px 6px;border:0;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font:inherit;line-height:1.15;text-align:start;overflow-wrap:anywhere;}
     .climate-timers button[data-timer-command="cancel"] {font-variant-numeric:tabular-nums;font-weight:600;background:var(--marao-icon-background,var(--primary-color));color:var(--marao-icon-color,var(--primary-text-color));}
     .climate-timers button>ha-icon {--mdc-icon-size:36px;}
     .climate-timers [role="timer"] ha-icon {--mdc-icon-size:16px;vertical-align:middle;margin-inline-end:2px;}
     .climate-timer-status {grid-column:1/-1;font-size:var(--font-size-secondary,1rem);overflow-wrap:anywhere;}
-    .climate-mode-open {display:flex;align-items:center;gap:12px;width:100%;border-radius:var(--marao-control-radius,16px);background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);text-align:start;}
+    .climate-mode-open {display:flex;align-items:center;gap:3px;padding-inline:4px;width:100%;border-radius:var(--marao-control-radius,16px);background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);text-align:start;}
+    .climate-mode-open ha-icon:last-child {width:16px;--mdc-icon-size:16px;}
     .climate-mode-open span {flex:1;min-width:0;overflow-wrap:anywhere;}
     .climate-mode-open ha-icon {flex:none;--mdc-icon-size:24px;}
     @container marao-card (max-width:190px) {
@@ -1487,6 +1723,8 @@ export class MaraoCard extends BaseElement {
     if(config.template==='md_people_card'){const error=peopleError(config);if(error)throw new Error(collectionLabel(error,this._hass));}
     this.shadowRoot?.querySelector("marao-slide-to-open")?._clearFeedback?.();
     this._layoutMetadata = {};
+    this._dishwasherLayout = null;
+    this._faultEntries = new Map();
     if (config.template === "md_sensor_card") { const error = sensorThresholdError(config.variables || {}, config.entity); if (error) throw new Error(localize(error, this._hass, {}, error)); }
     if (["md_security_card", "md_alarm_controls_card"].includes(config.template) && Object.hasOwn(config.variables || {}, "alarm_layout") && !["dropdown", "grid"].includes(config.variables.alarm_layout)) throw new Error(localize("alarm.invalid_layout", this._hass, {}, "Alarm layout must be dropdown or grid."));
     if (config.template === 'md_light_card' && Object.hasOwn(config.variables || {}, 'use_light_color') && typeof config.variables.use_light_color !== 'boolean') throw new Error(localize('light.invalid_color_background', this._hass, {}, 'Use light color as background must be a boolean.'));
@@ -1778,17 +2016,18 @@ export class MaraoCard extends BaseElement {
   _renderAlarm() {
     if (!this.shadowRoot) return;
     const entity = text(this._config.entity), state = layoutState(this, stateOf(this._hass, entity));
-    const problem = cardProblem(this._config, this._hass, { error: this._actionError });
+    const problem = cardProblem(this._config, this._hass, { errorSources: this._actionSources, error: this._actionError });
     const ready = Boolean(state.state) && domainOf(entity) === "alarm_control_panel" && serviceConnectionReady(this._hass) && serviceTargetReady(this._hass, entity);
     const codeFormat = state.attributes?.code_format;
     const layout = this._config.variables?.alarm_layout || 'dropdown';
-    const signature = JSON.stringify([state.state, state.attributes?.supported_features, codeFormat, state.attributes?.code_arm_required,
+    const alarmSurface = problem?.complete ? faultSurface(this, problem, 'mdi:shield') : '';
+    const signature = JSON.stringify([alarmSurface, state.state, state.attributes?.supported_features, codeFormat, state.attributes?.code_arm_required,
       ready, layout, this._alarmBusy, problem?.reason, this._hass?.language, this._hass?.locale]);
     if (signature === this._alarmSignature) return;
     this._alarmSignature = signature;
     const restoreFocus = this.shadowRoot.activeElement ? focusRestorer(deepActiveElement()) : null;
     const actions = alarmActions(state);
-    const structure = JSON.stringify([layout, actions.map(item => item.service), codeFormat, this._hass?.language, this._hass?.locale, this._config]);
+    const structure = JSON.stringify([alarmSurface, problem?.reason, problem?.sources, layout, actions.map(item => item.service), codeFormat, this._hass?.language, this._hass?.locale, this._config]);
     const body = this.shadowRoot.querySelector('.alarm-body');
     const disabledAction = action => !ready || this._alarmBusy || state.state === `armed_${action.mode}` || action.mode === 'disarm' && state.state === 'disarmed';
     const selectedAction = actions.find(action => state.state === (action.mode === 'disarm' ? 'disarmed' : `armed_${action.mode}`));
@@ -1819,6 +2058,7 @@ export class MaraoCard extends BaseElement {
     const label = localize("alarm.code", this._hass, {}, "Alarm code");
     this._setMarkup(`<style>${cardStyles()}
       .alarm-body { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:16px; min-width:0; font-size:var(--font-size-secondary,1rem); font-weight:var(--font-weight-secondary,500); line-height:1.25; }
+      .alarm-body[inert] {visibility:hidden;}
       .alarm-body > * { grid-area:auto; min-width:0; }
       .alarm-body > .state { height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
       .alarm-actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
@@ -1838,7 +2078,7 @@ export class MaraoCard extends BaseElement {
       .alarm-body label { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; overflow-wrap:anywhere; }
       .alarm-body input { box-sizing:border-box; width:100%; min-width:0; height:max(48px,calc(1.25em + 20px)); min-height:48px; padding:10px; border:1px solid currentColor; border-radius:12px; background:var(--ha-card-background,var(--card-background-color)); color:inherit; font:inherit; outline:none; }
       @container marao-card (max-width:240px) { .alarm-actions { grid-template-columns:minmax(0,1fr); } }
-    </style><ha-card style="${esc(problemStyle(problem) || "")}">${problem && problem.kind !== "loading" ? `<button class="card-action problem-details" data-problem-details type="button" aria-label="${esc(problem.reason)}"></button>` : ""}<div class="alarm-body" style="${esc(selectionStyle)}">
+    </style><ha-card style="${esc(problemStyle(problem) || "")}">${alarmSurface || (problem && problem.kind !== "loading" ? `<button class="card-action problem-details" data-problem-details type="button" aria-label="${esc(problem.reason)}"></button>` : "")}<div class="alarm-body"${alarmSurface ? " inert" : ""} style="${esc(selectionStyle)}">
       <div class="state" aria-live="polite">${esc(problem ? problemLabel(problem, this._hass) : entityStateLabel(state, entity, "md_security_card", this._hass))}</div>
       ${`<label${!codeFormat ? ' class="placeholder" aria-hidden="true"' : ""}>${esc(label)}<input data-alarm-code type="password" inputmode="${codeFormat === "number" ? "numeric" : "text"}" autocomplete="off" aria-label="${esc(label)}"${!codeFormat || !ready || this._alarmBusy ? " disabled" : ""}></label>`}
       ${layout === 'dropdown' ? `<div class="marao-dropdown" data-scene-picker><button type="button" data-scene-select aria-haspopup="menu" aria-expanded="false" aria-controls="alarm-modes"${!ready || this._alarmBusy ? " disabled" : ""}><ha-icon data-alarm-mode-icon icon="mdi:shield" aria-hidden="true"></ha-icon><span data-scene-label></span><ha-icon icon="mdi:chevron-down" aria-hidden="true"></ha-icon></button><div id="alarm-modes" class="marao-dropdown-options" data-scene-menu role="menu" hidden>${actions.map(action => `<button type="button" role="menuitemradio" aria-checked="false" data-scene-option="${action.service}"><ha-icon icon="${alarmModeIcons[action.mode]}" aria-hidden="true"></ha-icon><span class="alarm-option-label">${esc(localize(`alarm.${action.mode}`, this._hass, {}, action.mode.replaceAll('_', ' ')))}</span><ha-icon icon="mdi:check" aria-hidden="true"></ha-icon></button>`).join('')}</div></div>` : `<div class="alarm-actions">${actions.filter(action => action.mode !== 'disarm').map(action => {
@@ -1848,7 +2088,8 @@ export class MaraoCard extends BaseElement {
           || action.mode === "disarm" && state.state === "disarmed";
         return `<div class="alarm-action"><button type="button" data-alarm-action="${action.service}" aria-label="${esc(caption)}" aria-pressed="${ready && selectedAction?.service === action.service}"${disabled ? " disabled" : ""}><ha-icon icon="${alarmModeIcons[action.mode]}" aria-hidden="true"></ha-icon><span>${esc(caption)}</span><ha-icon class="alarm-selected" icon="mdi:check" aria-hidden="true"${ready && selectedAction?.service === action.service ? "" : " hidden"}></ha-icon></button>${action.hold ? '<svg class="hold-progress" aria-hidden="true"><rect x="1.5" y="1.5" pathLength="100"></rect></svg>' : ""}</div>`;
       }).join("")}</div>${layout === 'grid' ? `<marao-slide-to-open class="alarm-disarm${ready && state.state === 'disarmed' ? ' selected' : ''}"></marao-slide-to-open>` : ''}`}</div></ha-card>`);
-    this.shadowRoot.querySelector('[data-problem-details]')?.addEventListener('click', event => { event.stopPropagation(); showCardDetails(this, problem.reason, event.currentTarget); });
+    if (problem) bindFaultControls(this, problem);
+    else this._faultSourceIds = [];
     const input = this.shadowRoot.querySelector("[data-alarm-code]");
     if (input) {
       input.value = this._alarmPIN || "";
@@ -2256,7 +2497,8 @@ export class MaraoCard extends BaseElement {
     const formatError = formattedPrimary?.error || formattedPower?.error || graphData.error
       ? localize("energy.format_error", this._hass, {}, "Reading format is incompatible with its source unit") : "";
     const problem = cardProblem(config, this._hass, {
-      error: this._actionError,
+      errorSources: this._actionSources, error: this._actionError,
+      contentSource: formattedPower?.error ? variables.power_entity : graphData.error || showsGraph && this._graphErrors.has(graphEntity) ? graphEntity : entity,
       contentError: [unsafeExhaust ? localize("fan.access_restricted", this._hass, {}, "Use an access card for doors, garages and gates.") : "", formatError, this._cameraError, this._mediaError, showsGraph && this._graphErrors.has(graphEntity) ? localize("timeline.history_unavailable", this._hass, {}, "History unavailable") : ""].filter(Boolean).join(" · "),
     });
     const requestedClimate = kind === "md_climate_card" ? climateSettings(entity, state) : null;
@@ -2377,7 +2619,11 @@ export class MaraoCard extends BaseElement {
       if (variables.person_entity) readings += readingMarkup(variables.person_entity, "", "mdi:account", this._hass, "person");
       if (variables.air_quality_sensor) readings += readingMarkup(variables.air_quality_sensor, "", "mdi:air-filter", this._hass);
     }
-    if (kind === "md_dishwasher_card") readings += dishwasherReadings(variables, this._hass, state.state);
+    if (kind === "md_dishwasher_card") {
+      if (!problem && !loading) this._dishwasherLayout = {entity, operation:state.state};
+      const operation = problem || loading ? (this._dishwasherLayout?.entity === entity ? this._dishwasherLayout.operation : 'running') : state.state;
+      readings += dishwasherReadings(variables, this._hass, operation);
+    }
     const accessPopup = ['md_access_slide_action_card', 'md_access_action_card'].includes(kind) && this._inAccessPopup();
     const showName = !this.climateDetailSheet && !(accessPopup && kind === "md_access_slide_action_card") && kind !== "md_media_app_card" && config.show_name !== false && (!glance || Boolean(config.name));
     const uniformControl = standardControl(config);
@@ -2447,7 +2693,16 @@ export class MaraoCard extends BaseElement {
     const graphCard = showsGraph && kind === "md_graph_card";
     const graphPrimaryHistory = graphCard && !action && !config.tap_action;
     if (graphPrimaryHistory) actionControl = `<button class="card-action" type="button" data-card-action aria-label="${esc(localize('history.title', this._hass, {}, 'History'))}"${this.preview || this._graphAvailability(graphEntity) ? ' disabled' : ''}></button>`;
-    if (feedback) actionControl += `<button class="card-action problem-details" type="button" data-problem-details aria-label="${esc(problem.reason)}"></button>`;
+    // Leave usable recovery controls in place, including retry, room navigation and manual heat.
+    const retainControls = manual?.fallback || roomNavigation || (!problem?.complete && (
+      this._actionError || this._cameraError || this._mediaError || this._graphErrors.has(graphEntity)
+      || kind === 'md_security_card' || kind.startsWith('md_access_')
+    ));
+    const fullFault = feedback && !retainControls && (
+      problem.complete || problem.kind === 'error' || kind === 'md_dishwasher_card'
+    );
+    if (fullFault) actionControl = (actionDisabled ? actionControl : '') + faultSurface(this, problem, icon);
+    else if (feedback) actionControl += `<button class="card-action problem-details" type="button" data-problem-details aria-label="${esc(problem.reason)}"></button>`;
     const coverActions = exhaust ? `<div class="exhaust-actions">${[['open_cover',1,'access.open','Open'],['close_cover',2,'common.close','Close']].filter(([,feature]) => Number(state.attributes?.supported_features) & feature).map(([service,,key,fallback]) => `<button type="button" data-exhaust-action="${service}" aria-label="${esc(localize('actions.for_target', this._hass, {action:localize(key,this._hass,{},fallback),name:this._label(entity,config,state)}, `${fallback} ${this._label(entity,config,state)}`))}"${controlsDisabled ? ' disabled' : ''}><ha-icon aria-hidden="true" icon="${service==='open_cover'?'mdi:arrow-expand-vertical':'mdi:arrow-collapse-vertical'}"></ha-icon><span>${esc(localize(key,this._hass,{},fallback))}</span></button>`).join('')}</div>` : '';
     const holdProgress = holdAction || alternateHold ? '<svg class="hold-progress" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" pathLength="100"></rect></svg>' : "";
     const holdHint = holdAction ? `<div class="climate">${esc(actionLabel)}</div>` : "";
@@ -2467,7 +2722,7 @@ export class MaraoCard extends BaseElement {
       const semanticLabel = localize("actions.for_target", this._hass, { action: label, name: this._label(entity, config, state) }, `${label} ${this._label(entity, config, state)}`);
       return `<button class="${supportedVacuum.some(item => item.key === entry.key) ? "" : "placeholder"}" type="button" data-vacuum-action="${index}" aria-label="${esc(semanticLabel)}" title="${esc(label)}"${controlsDisabled || !supportedVacuum.some(item => item.key === entry.key) ? " disabled" : ""}><ha-icon icon="${esc(entry.icon)}" aria-hidden="true"></ha-icon></button>`;
     }).join("")}</div>` : "";
-    const problemMessage = !camera && problem && (problem.kind !== "loading" || !showState) ? `<div class="problem" role="${problem.kind === "error" ? "alert" : "status"}">${kind === "md_media_app_card" && problem.kind === "neutral" ? "" : `<ha-icon icon="${problem.kind === "loading" ? "mdi:progress-clock" : problem.kind === "neutral" ? "mdi:help-circle-outline" : "mdi:alert-circle-outline"}" aria-hidden="true"></ha-icon>`}<span${kind === "md_media_app_card" ? ' class="binary-state"' : ""}>${esc(problemLabel(problem, this._hass))}</span></div>` : "";
+    const problemMessage = !fullFault && problem && (!camera || feedback) && (problem.kind !== "loading" || !showState) ? `<div class="problem" role="${problem.kind === "error" ? "alert" : "status"}">${kind === "md_media_app_card" && problem.kind === "neutral" ? "" : `<ha-icon icon="${problem.kind === "loading" ? "mdi:progress-clock" : problem.kind === "neutral" ? "mdi:help-circle-outline" : "mdi:alert-circle-outline"}" aria-hidden="true"></ha-icon>`}<span${kind === "md_media_app_card" ? ' class="problem-label"' : ""}>${esc(problemLabel(problem, this._hass))}</span></div>` : "";
     const formattedReading = !iconOnly && formatting && (['md_graph_card','md_toggle_graph_card','md_sensor_card','md_base_card'].includes(kind) || kind === 'md_switch_card' && variables.power_entity);
     const stateMarkup = showState && !stateInSlider && (!activityTimestamp(entity,state) || customLabel || variables.md_label_prefix) && !["md_wallbox_current_card", "md_number_card"].includes(kind) ? `<div class="state${!displayValue ? " placeholder" : ""}">${esc(displayValue || "—")}</div>` : "";
     const primaryMarkup = formattedReading ? `<div class="formatted-values">${stateMarkup}${details}</div>` : stateMarkup;
@@ -2478,7 +2733,7 @@ export class MaraoCard extends BaseElement {
       ? prepareLightTint(this.shadowRoot.querySelector('ha-card'), config, appearance, !problem && serviceReady) : null;
     const surfaceState = problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem,null,!glance)}"`
       : climateOutline ? ` style="outline:4px solid ${climateOutline};outline-offset:-4px"` : "";
-    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
+    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div${fullFault ? ' inert style="visibility:hidden"' : ''} class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
     for (const button of this.shadowRoot.querySelectorAll('[data-exhaust-action]')) button.addEventListener('click', event => {
       event.stopPropagation(); haptic('heavy'); this._coverAction(entity, button.dataset.exhaustAction);
     });
@@ -2528,6 +2783,8 @@ export class MaraoCard extends BaseElement {
     if(card && kind === 'md_room_card' && roomHVAC.enabled && !problem)for(const property of ['--marao-card-text-color','--marao-state-color','--marao-icon-color'])card.style.setProperty(property,'var(--color-black)');
     this._syncSceneDropdown(entity, controlsDisabled);
     if (this._climatePicker) this._climatePicker.sync(this.shadowRoot.querySelector(this._climatePicker.selector));
+    if (problem) bindFaultControls(this, problem);
+    else this._faultSourceIds = [];
     if (contentChanged === false) {
       if (showsGraph) this._loadGraphHistory(graphEntity);
       return;
@@ -2535,7 +2792,6 @@ export class MaraoCard extends BaseElement {
     this.shadowRoot.querySelectorAll('[data-activity-open]').forEach(button => button.addEventListener('click',event => {
       event.preventDefault();event.stopPropagation();if(!button.disabled)this._openActivity(button,button.getAttribute('data-activity-open'));
     }));
-    this.shadowRoot.querySelector('[data-problem-details]')?.addEventListener('click', event => { event.stopPropagation(); showCardDetails(this, problem.reason, event.currentTarget); });
     this.shadowRoot.querySelector('[data-dishwasher-open]')?.addEventListener('click', event => {
       event.stopPropagation();
       if (this.preview || !localConnectionReady(this._hass) || !serviceTargetReady(this._hass, entity)) return;
@@ -2850,7 +3106,7 @@ export class MaraoCard extends BaseElement {
   _callService(domain, service, data, target, intent, observer) {
     if (this.preview) return Promise.resolve();
     const report = serviceOutcome(this);
-    return callServiceWithNotification(this._hass, domain, service, data, (status,error) => { report(status,error); observer?.(status,error); }, target, intent);
+    return callServiceWithNotification(this._hass, domain, service, data, (status,error,sources) => { report(status,error,sources); observer?.(status,error); }, target, intent);
   }
 
   _coverAction(entity, service) {
@@ -3629,7 +3885,22 @@ export class MaraoPopupCard extends BaseElement {
     const host = this._overlay?.querySelector(".marao-popup-content"); if (!host) return;
     host.classList?.remove('control-grid');
     host.style?.removeProperty('--marao-control-columns');
-    if (this._message) { const message = document.createElement('p'); message.style.cssText = 'margin:0;overflow-wrap:anywhere;white-space:pre-line'; message.textContent = this._message; host.replaceChildren(message); return; }
+    if (this._message) { const message = document.createElement('p'); message.style.cssText = 'margin:0;overflow-wrap:anywhere;white-space:pre-line'; message.textContent = this._message; host.replaceChildren(message);
+      for (const id of this._problemSources || []) {
+        const hass = this._hass;
+        if (!this.nativeOwner?._faultSourceIds?.includes(id) || !reconnectTarget(this.nativeOwner, id)) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.style.cssText = 'min-height:48px;min-width:48px;padding:8px 14px;border:0;border-radius:16px;background:var(--secondary-background-color);color:inherit;font:inherit';
+        button.dataset.reconnect = id;
+        button.setAttribute('data-show-source','');
+        const label = document.createElement('span');
+        label.setAttribute('aria-live','polite');
+        button.append(label);
+        bindReconnect(this.nativeOwner, button);
+        host.append(button);
+      }
+      return; }
     const renderId = ++this._childrenRenderId;
     this._nativePopupView?.destroy();this._nativePopupView=null;
     this._groupHelpers = null; this._groupChildren = new Map(); this._groupEmpty = null; this._groupLayout = null;

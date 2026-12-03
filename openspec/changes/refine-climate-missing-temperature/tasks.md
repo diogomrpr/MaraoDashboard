@@ -12,3 +12,7 @@
 - [x] 2.2 Run `npm run card:apply -- --task four-proposals-20261201`. Confirm the selected check and disposable installation succeed, then hand off the installed Climate example for review.
 
 The combined application rebased the Climate design from task `813b7163-3f84-4e03-b4b6-0bcdcd8ba6b0` revision 21 onto the native-navigation branch. The scoped Climate and native card checks passed. The verified combined package includes the safe Climate countdown example on the disposable dashboard.
+
+## Application evidence, 2026-12-02
+
+Applied with the countdown revision 26 of the original Climate preview, which includes the revision 2 fallback. Confirmed native power, ambiguous HVAC modes, partial manual stop and resumed measurement with the Climate unit checks.

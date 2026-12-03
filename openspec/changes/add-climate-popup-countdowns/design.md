@@ -2,14 +2,14 @@
 
 Use the Climate card’s existing background and foreground across the header, body and open pickers. Heat and Cool use their mode colors and Off uses the neutral surface. The same renderer supplies confirmed manual-heating and availability colors. Readings sit directly on the sheet, with no inner card border or shadow.
 
-Place the thermostat name once in the header, vertically centered beside the 48px Close button. Let long names wrap. Align the name, reading, controls and pickers on a 16px horizontal inset. Give the header 12px above its row and 4px below. Put the unitless measured temperature directly underneath, followed by configured humidity and reported activity. Leave 8px before the controls and reserve the bottom inset once, allowing for the device safe area. The missing-temperature layout uses `--` and the existing power switch in the target control’s position.
+Place the thermostat name once in the header, vertically centered beside the 48px Close button. Let long names wrap. Align the name, reading, controls and pickers on a 16px horizontal inset. Give the header 12px above its row and 4px below. Put the unitless measured temperature directly underneath, followed by configured humidity and reported activity. Leave 8px before the controls and reserve the bottom inset once, allowing for the device safe area. Center the 48px Close button and the target control on the same vertical line. Scalar targets, ranges and the missing-reading switch share the same right column. The missing-temperature layout uses `--` and the existing power switch in the target control’s position.
 
-| Countdown setting | Controls beneath the reading |
+| Countdown setting | Popup body layout |
 | --- | --- |
-| Disabled or omitted | Current-mode button on the left and temperature selector on the right. |
-| Enabled | Full-width current-mode button above the controls. **On timer** above **Off timer** on the left, with the temperature selector on the right. |
+| Disabled or omitted | Stack the reading, optional humidity, activity and current-mode button on the left. Start the target selector alongside the reading on the right. The taller column sets the body height. At very narrow widths the controls can stack. |
+| Enabled | Show the mode above the side-by-side timer buttons. Keep the target selector on the right, centered beneath Close, with its bottom edge level with both timer buttons. |
 
-The two timer buttons fill the left column. At the standard selector height of 134px, two 64px buttons with a 6px gap align at both ends. Use the selector’s pill-shaped corners and leave 16px above and below the pair at normal safe-area settings. Give each timer a 36px icon with a play or stop symbol. Its label or remaining time sits beside the icon. Longer labels and larger type can reflow. Helper availability messages appear below the controls.
+The two pill-shaped timer buttons share one row with a 6px gap. Each shows its action icon and label or remaining time.
 
 ## Mode chooser
 
@@ -24,7 +24,7 @@ Choosing a different supported mode sends one request and updates the originatin
 
 ## On and off countdowns
 
-Each idle timer opens its own picker from the tapped button. Use the same expansion as the mode chooser, filling the body beneath the header. Align Back on the left and Close on the right, with **On timer** or **Off timer** between them. The hours wheel offers 0–120 and the minutes wheel 0–59. Users can scroll, tap a visible value or use the arrow keys. Both timers initially offer 30 minutes and independently remember their last confirmed duration while details remain open.
+Each idle timer opens its own picker from the tapped button. Use the same expansion as the mode chooser, filling the body beneath the header. Allow the sheet to grow while the wheels are open so the confirm button stays within reach. Align Back on the left and Close on the right, with **On timer** or **Off timer** between them. The hours wheel offers 0–120 and the minutes wheel 0–59. Users can scroll, tap a visible value or use the arrow keys. Both timers initially offer 30 minutes and independently remember their last confirmed duration while details remain open.
 
 | Action | Result |
 | --- | --- |

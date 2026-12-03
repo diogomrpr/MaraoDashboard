@@ -11,3 +11,7 @@
 - [x] 2.1 Once application is authorized, review the Camera design task’s patch and consumer scope with `card:apply --plan`. Use `npm run card:apply -- --task <camera-design-task-id>` to promote it and confirm the resulting installation on the disposable Home Assistant instance.
 
 The Camera overlay was promoted with the other reviewed changes through task `four-proposals-20261201`. The 320px fictional-still check held the same image and stage bounds and cover fit through hidden, short, wrapped and cleared feedback. The recovery button kept a 48px touch target. Live playback remains a manual handoff check.
+
+## Application evidence, 2026-12-02
+
+Applied camera-stream-overlay-final. The former full-width opaque background covered the picture. At 320 px the fictional still and its stage remained 320 × 180 with no caption, a single line and wrapped text. Inline, popup, loading and editor surfaces keep the bottom overlay out of flow. Playback was not exercised.

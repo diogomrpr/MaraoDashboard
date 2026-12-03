@@ -68,6 +68,7 @@ Built-in Climate details SHALL use one surface in the thermostat’s mode color 
 - **WHEN** a user opens built-in Climate details, including from a group member
 - **THEN** the thermostat name appears once, vertically centered beside Close, and can wrap
 - **AND** the unitless measured temperature sits directly below on the same left edge, with the controls aligned to the same 16px inset
+- **AND** Close and the scalar target, range target or missing-reading switch share a vertical centerline
 - **AND** readings and controls sit directly on the sheet without an inner border or shadow
 - **AND** the header and body follow mode changes, Off, manual output and availability using the card’s existing palette
 - **AND** the card and popup share pending settings for the thermostat, and the popup retains modal focus, internal scrolling and Close
@@ -79,13 +80,16 @@ Built-in Climate details SHALL use one surface in the thermostat’s mode color 
 
 #### Scenario: Built-in details open with countdowns enabled
 - **WHEN** the thermostat offers mode and target control and `variables.enable_timers` is true
-- **THEN** the mode button appears above the controls, and On timer and Off timer stack in that order to the left of the temperature selector
-- **AND** the timer stack and selector align at the top and bottom, with pill-shaped corners, equal timer heights, a 6px gap and outer breathing room
+- **THEN** the current mode sits above a row containing On timer followed by Off timer
+- **AND** the body takes the height of its tallest column and can reflow for narrow containers or enlarged text
+- **AND** both timer buttons have equal widths, matching heights and a 6px horizontal gap
+- **AND** the temperature selector sits to the right, centered beneath Close, and its bottom edge aligns with the bottom edges of both timer buttons
 - **AND** play and stop timer icons identify the two actions, with their labels or remaining time inside their buttons
 
 #### Scenario: Countdowns are disabled or omitted
 - **WHEN** the thermostat offers mode and target control and countdowns are disabled or omitted
-- **THEN** the mode button sits to the left of the temperature selector
+- **THEN** when two columns fit, the reading and activity sit above the mode button on the left and the temperature selector starts beside the reading on the right
+- **AND** the body takes the height of the taller column and can grow for humidity, pending feedback or wrapped text
 
 #### Scenario: Existing custom popup content is used
 - **WHEN** the card opens an authored sheet or an edited popup layout
