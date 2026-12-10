@@ -9,11 +9,16 @@ any padding or other safe-area layout properties modified by Marao. Dashboard
 safe-area changes SHALL affect only the active Marao content container and SHALL
 NOT alter unrelated native views or the editor's host-managed safe-area layout.
 
+#### Scenario: The fullscreen owner updates the top inset
+- **WHEN** the effective top inset or active fullscreen view changes
+- **THEN** the owner uses one pure predicate of those inputs to toggle `data-marao-top-flush` on `#view`, present only on the active fullscreen view when the inset exceeds zero
+- **AND** all flush CSS depends on the presence of that single attribute
+
 #### Scenario: The user navigates from Marao to native settings
 - **WHEN** the active route stops being a Marao dashboard
 - **THEN** the native header is restored
 - **AND** the layout properties changed by Marao regain their previous values and priorities, including top padding, with no stale override on the native view
-- **WHEN** the user returns to Marao in iPhone Companion portrait with a positive effective inset and both shortcuts off
+- **WHEN** the user returns to Marao with a positive effective top inset and both shortcuts off
 - **THEN** the active fullscreen view again uses exactly the resolved top inset and its leading Sections or Masonry card and container again have zero top margin and padding respectively
 
 #### Scenario: Home Assistant replaces the active view
@@ -146,7 +151,7 @@ The shared navbar SHALL show refresh only for `show_cache_reset: true` and edit 
 - **AND** turning off one removes its button, turning off the last removes the entire row, and secondary pages reserve no row
 
 #### Scenario: An opted-in shortcut shares the main page with cards
-- **WHEN** an eligible shortcut is enabled on a fullscreen iPhone Companion page in portrait
+- **WHEN** an eligible shortcut is enabled on a fullscreen main page
 - **THEN** the main page shows one right-aligned in-flow row above its cards, and the first card sits below the row
 
 #### Scenario: Shortcuts turn on and off on the mounted main page

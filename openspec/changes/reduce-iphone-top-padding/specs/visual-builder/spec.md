@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Optional cache reset shortcut
-Native Marao dashboard settings SHALL offer the Show cache reset button toggle alongside Show editor button. The optional booleans `show_cache_reset` and `show_editor_button` SHALL preserve explicit true and false independently through supported editing, conversion, save and generation. Missing settings SHALL display as off without migration. Opening settings or saving an unrelated edit SHALL preserve each omission.
+Native Marao settings SHALL offer Show cache reset button and Show editor button. Editing, conversion, save and generation SHALL preserve the optional booleans `show_cache_reset` and `show_editor_button` independently. Omitted flags SHALL display as off without migration. The dialog and all save paths SHALL write only flags the user changed and preserve each untouched flag’s value or omission.
 
 #### Scenario: Administrator disables the shortcut
 - **WHEN** the administrator disables Show cache reset button and saves
@@ -14,6 +14,10 @@ Native Marao dashboard settings SHALL offer the Show cache reset button toggle a
 - **WHEN** the editor opens the configuration
 - **THEN** each omitted toggle displays off
 - **AND** opening the editor alone does not alter the source
+
+#### Scenario: Saving with an untouched toggle
+- **WHEN** an administrator saves settings with either shortcut flag absent and its toggle untouched, including when changing the other shortcut or an unrelated field
+- **THEN** the untouched key remains absent from the saved configuration, with neither false nor true written for it
 
 #### Scenario: An administrator restores a previously implicit shortcut
 - **WHEN** an administrator explicitly enables either shortcut in Marao settings and saves

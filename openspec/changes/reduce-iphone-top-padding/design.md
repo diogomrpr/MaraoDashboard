@@ -13,15 +13,15 @@ Source observations at `c48305a5`:
 
 ## Goals / Non-Goals
 
-At initial scroll on a card-first page, the target distance from the lower safe-area boundary to the card's top edge is 0 CSS pixels. A configured view header or an explicitly enabled shortcut row can precede that card. Panel views share the shell inset but receive no Sections or Masonry card-spacing rule. The flush layout requires an active fullscreen iPhone Companion portrait view and a positive effective top inset. Shortcut visibility applies across devices and orientations.
+At initial scroll on a card-first page, the target distance from the lower safe-area boundary to the card's top edge is 0 CSS pixels. A configured view header or an explicitly enabled shortcut row can precede that card. Panel views share the shell inset but receive no Sections or Masonry card-spacing rule. The flush layout requires an active fullscreen Marao view and a positive effective top inset. Shortcut visibility applies across devices and orientations.
 
 ## Decisions
 
 ### Give the page one owner for top clearance
 
-Use the existing fullscreen owner in `MaraoNavigation.js:935–1015`. Resolve the local Marao override, inherited HA `--safe-area-inset-top`, then `env(safe-area-inset-top, 0px)` on the active view. For a positive effective inset in the target context, use exactly that length for `#view` top padding. An explicit local zero ends the lookup even over a positive browser fallback. At zero, use today's `max(normal, safeArea("top"))` calculation and original layout margins and padding. Re-evaluate the branch when the local inset changes, including positive to zero while the view stays mounted.
+Use the existing fullscreen owner in `MaraoNavigation.js:935–1015`. Use the existing inset lookup on the active view: local `--marao-safe-area-inset-top`, inherited HA `--safe-area-inset-top` / `--app-safe-area-inset-top`, then `env(safe-area-inset-top, 0px)`. For a positive effective inset, use exactly that length for `#view` top padding. An explicit local zero ends the lookup even over a positive browser fallback. At zero, use today's `max(normal, safeArea("top"))` calculation and original layout margins and padding. Re-evaluate the branch when the local inset changes, including positive to zero while the view stays mounted.
 
-Scope the adjustment by iPhone host, Companion context and current portrait orientation. The existing iPhone platform check and iOS Companion bridge used by the refresh module provide local detection precedents. Update on rotation while a view is mounted. Reuse shell ownership and restoration, including the original inline priority, on view replacement, edit, disconnect and exit. Leave the existing side and bottom branches, popup bounds and navbar offset outside this override.
+Put the decision in one pure predicate, `shouldFlushTop(effectiveInsetPx, isActiveFullscreenView)`. It returns true exactly when the view is active in fullscreen and the resolved inset exceeds zero. The fullscreen owner toggles a single presence attribute, `data-marao-top-flush`, on the active `#view` from that result. Gate all flush CSS on that attribute, including the leading rules inside the HA layout shadow roots. Remove the attribute when the inset drops to zero or the view loses ownership. Reuse shell ownership and restoration, including the original inline priority, on view replacement, edit, disconnect and exit. Leave the existing side and bottom branches, popup bounds and navbar offset outside this override.
 
 ### Remove only the layout's leading decoration
 
@@ -31,7 +31,7 @@ Keep the existing prepend operation on every device. The top-right row can mount
 
 ### Resolve each existing flag independently
 
-Only explicit boolean true opts in. Pass optional flags through native bootstrap without manufacturing true values. Use the same defaults for display, change detection and click-time eligibility. Render the row only on the main page and only for a currently usable shortcut. An admin-only pencil with no editor target cannot reserve a row. Dropping the last action removes the host itself. Retain the current localized labels, 48px controls, single dispatch and protection during editing, preview, modal ownership or a refresh.
+Only explicit boolean true opts in. The settings dialog tracks changes per toggle. Every save path writes only the shortcut flags the user changed, preserving each untouched flag’s original presence and value. Pass optional flags through native bootstrap without manufacturing true values. Use the same defaults for display, change detection and click-time eligibility. Render the row only on the main page and only for a currently usable shortcut. An admin-only pencil with no editor target cannot reserve a row. Dropping the last action removes the host itself. Retain the current localized labels, 48px controls, single dispatch and protection during editing, preview, modal ownership or a refresh.
 
 Trace a settings save through the mounted native host's configuration update (`frontend_src/native-bootstrap.js`), navigation reconciliation and `_syncPageRefresh()`. Enabling either eligible shortcut mounts one row. Disabling one leaves the other available. Disabling the last removes the marked element from the view in that same update, without reloading the document.
 
@@ -67,7 +67,7 @@ The three deltas use requirement names from the current baseline. On future sync
 - **B (smallest change).** Default both existing flags to off, or set both to `false` in the dashboard. This removes the roughly 72px shortcut row with minimal effort, but keeping the `#view` `max()` rule and layout spacing leaves a 12px Sections or 15px Masonry leading gap, which fails decision 3's 0px target.
 - **C (theme tokens only).** Setting `ha-view-sections-row-gap` and the Masonry card margin to `0` in the Marao theme would make the first card flush with a theme-only edit, but would also collapse the required gaps between later cards.
 
-Keep the iPhone host, Companion and portrait checks because a browser or host override can also supply a positive top inset outside that context, where the existing spacing must be preserved.
+Use the effective top inset as the only layout trigger within the active fullscreen view. iPhone landscape reports a zero top inset, which already selects ordinary spacing. A positive host override is deliberate and selects flush spacing on any device. This gate needs no user-agent, Companion bridge or orientation detection.
 
 ## Risks / Trade-offs
 

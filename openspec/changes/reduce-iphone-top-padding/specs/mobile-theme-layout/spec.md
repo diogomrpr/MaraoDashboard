@@ -3,7 +3,12 @@
 ## MODIFIED Requirements
 
 ### Requirement: Dynamic iPhone safe-area clearance
-Top and side clearance SHALL track current host/app or browser safe areas across devices and orientations without a model constant, user setting or duplicate host clearance. In fullscreen iPhone Companion portrait with a positive effective top inset, view padding-top SHALL equal that inset and leading Sections and Masonry card margin-top and container padding-top SHALL be 0px. Other content spacing SHALL be preserved.
+Top and side clearance SHALL track current insets across devices and orientations without a model constant, user setting or duplicate host clearance. In active fullscreen Marao views, a positive effective top inset SHALL set view padding-top to that inset and leading Sections and Masonry card margin-top and container padding-top to 0px. At zero inset, existing top spacing SHALL be preserved. Other content spacing SHALL be preserved.
+
+#### Scenario: Resolve the active view's effective top inset
+- **WHEN** more than one source supplies a top inset
+- **THEN** the local Marao override takes precedence, followed by inherited HA `--safe-area-inset-top` / `--app-safe-area-inset-top`, then `env(safe-area-inset-top, 0px)`
+- **AND** an explicit zero from a higher-priority source wins over a positive fallback
 
 #### Scenario: App inset differs from the browser inset
 - **WHEN** the Home Assistant iPhone app provides a positive top safe-area inset while the browser environment reports zero
@@ -12,10 +17,10 @@ Top and side clearance SHALL track current host/app or browser safe areas across
 
 #### Scenario: Different iPhone cutout sizes
 - **WHEN** the current top safe-area value changes between two different positive sizes
-- **THEN** in fullscreen iPhone Companion portrait the active `#view` computed `padding-top` equals each new effective inset in CSS pixels
+- **THEN** in the active fullscreen Marao view the `#view` computed `padding-top` equals each new effective inset in CSS pixels
 
 #### Scenario: Rotation moves the unsafe region
-- **WHEN** an iPhone rotates from portrait to landscape and reports nonzero left or right insets
+- **WHEN** an iPhone rotates from portrait to landscape and reports a zero effective top inset and nonzero left or right insets
 - **THEN** dashboard content stays within the updated side boundaries and obsolete portrait clearance is removed
 - **AND** usable width and essential text reflow are retained
 
@@ -34,7 +39,7 @@ Top and side clearance SHALL track current host/app or browser safe areas across
 - **AND** touch targets and scrolling remain usable
 
 #### Scenario: Positive top inset in Sections and Masonry
-- **WHEN** a fullscreen Sections or Masonry view is at its initial scroll position in iPhone Companion portrait with a positive effective top inset
+- **WHEN** a fullscreen Sections or Masonry view is at its initial scroll position with a positive effective top inset on any device
 - **THEN** the active `#view` has computed `padding-top` equal to exactly that inset, the first visible card's computed `margin-top` is `0px`, and its layout container's computed `padding-top` is `0px` in either layout
 - **AND** if the card is the first page content, its top edge meets the lower safe-area boundary with a 0px gap on both main and secondary pages
 - **AND** when a shortcut row or authored header precedes the cards, the first card follows that content in normal flow
@@ -46,6 +51,6 @@ Top and side clearance SHALL track current host/app or browser safe areas across
 - **AND** the shortcut row is absent by default on every device
 
 #### Scenario: Landscape and overlay geometry
-- **WHEN** a qualifying page rotates to landscape with the shortcut configuration unchanged
+- **WHEN** a qualifying page rotates to landscape and the effective top inset becomes zero with the shortcut configuration unchanged
 - **THEN** the view padding, container padding and first-card margin follow the existing landscape layout
 - **AND** in either orientation the floating navbar retains its existing bottom offset and an open popup retains its existing bounds, internal safe-area padding and position above the navbar
