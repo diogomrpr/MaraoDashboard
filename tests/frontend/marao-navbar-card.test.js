@@ -100,7 +100,26 @@ test("fullscreen behavior starts only after the navbar is connected", () => {
   assert.doesNotMatch(source, /this\._render\(\); registerFullscreen\(this\);/);
 });
 
-test("fullscreen owns only active Marao roots and restores styles on replacement, exit and disconnect", async () => {
+test('only an active fullscreen view with a positive top inset flushes', async () => {
+  const { shouldFlushTop } = await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
+  for (const [inset, active, expected] of [[0, true, false], [47, true, true], [59, true, true], [47, false, false]]) {
+    assert.equal(shouldFlushTop(inset, active), expected);
+  }
+});
+
+test('leading spacing rules select visible Sections and occupied Masonry columns', () => {
+  const rules = source.slice(source.indexOf('const leadingLayoutStyles'), source.indexOf('export function shouldFlushTop'))
+    .replace(/\s+/g, ' ');
+  assert.ok(rules.includes('.content:not(.hidden, [hidden]) > '
+    + ':nth-child(1 of .section:not(.hidden, [hidden]):has(> '
+    + '.section-container:not(.hidden, [hidden]) > hui-section:not([hidden]))) > .section-container'));
+  assert.ok(rules.includes('#columns:not(.edit-mode) > '
+    + ':nth-child(1 of .column:not([hidden]):has(> :not([hidden], hui-card-options))) '
+    + '> :nth-child(1 of :not([hidden], hui-card-options))'));
+  assert.doesNotMatch(rules, /#view\b/);
+});
+
+test("fullscreen owns only active Marao roots and restores styles on replacement, exit and disconnect", async t => {
   const { navbarMainPage } = await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
   const style = (initial = {}) => {
     const values = new Map(Object.entries(initial));
@@ -111,7 +130,50 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
       removeProperty: key => values.delete(key),
     };
   };
-  const view = { style: style({ "padding-top": ["8px", "important"], "padding-bottom": ["13px", ""], "flex-direction": ["row", "important"] }) };
+  const node = (localName, initial) => {
+    const attributes = new Map();
+    return Object.assign(new EventTarget(), {
+      localName, style: style(initial), children: [], parentNode: null, attributes,
+      append(child) {
+        child.remove();
+        this.children.push(child);
+        child.parentNode = this;
+      },
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+        this.parentNode = null;
+      },
+      querySelector(selector) {
+        if (selector === ':scope > hui-view') return this.children.find(child => child.localName === 'hui-view');
+        assert.equal(selector, ':scope > :is(hui-sections-view, hui-masonry-view)');
+        return this.children.find(child => ['hui-sections-view', 'hui-masonry-view'].includes(child.localName));
+      },
+      hasAttribute: key => attributes.has(key),
+      setAttribute: (key, value) => attributes.set(key, value),
+      toggleAttribute(key, value) {
+        if (value) attributes.set(key, '');
+        else attributes.delete(key);
+        return value;
+      },
+    });
+  };
+  const createLayout = (localName = 'hui-sections-view') => Object.assign(node(localName), { shadowRoot: node() });
+  const createView = initial => {
+    const view = Object.assign(node('hui-view-container', initial), {
+      ownerDocument: { createElement: name => node(name) },
+      shadowRoot: node(),
+    });
+    const huiView = node('hui-view');
+    huiView.append(createLayout());
+    view.append(huiView);
+    return view;
+  };
+  const layoutRoot = view => view.children.find(child => child.localName === 'hui-view').children[0].shadowRoot;
+  const sheets = shadow => shadow.children.filter(child => child.localName === 'style');
+  const view = createView({ "padding-top": ["8px", "important"], "padding-bottom": ["13px", ""], "flex-direction": ["row", "important"] });
+  const viewParent = node();
+  viewParent.append(view);
   const header = { style: style({ display: ["flex", "important"] }) };
   let currentHeader = header;
   const unrelated = { style: style({ display: ["grid", ""] }) };
@@ -130,17 +192,101 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
     addEventListener: (key, callback) => events.set(key, callback), removeEventListener: key => events.delete(key),
     dispatchEvent() {},
   };
-  let timers = 0;
-  const functions = new Function("window", "getComputedStyle", "setInterval", "clearInterval", "safeArea", "navbarMainPage", "navbarBottomGap", "navbarHasUsableDestination",
+  let timers = 0, inset = 0;
+  const mutations = new Set();
+  let resizeProbe;
+  const ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { resizeProbe = this.callback; }
+    disconnect() { resizeProbe = undefined; }
+  };
+  const MutationObserver = class {
+    targets = new Set();
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.targets.add(target); mutations.add(this); }
+    disconnect() { this.targets.clear(); mutations.delete(this); }
+  };
+  const mutate = target => {
+    const listeners = [...mutations].filter(observer => observer.targets.has(target));
+    assert.ok(listeners.length, 'Fullscreen observes the replaced DOM');
+    for (const listener of listeners) listener.callback();
+  };
+  const functions = new Function("window", "getComputedStyle", "setInterval", "clearInterval", "safeArea", "navbarMainPage", "navbarBottomGap", "navbarHasUsableDestination", "ResizeObserver", "MutationObserver",
     source.slice(source.indexOf("const fullscreenUsers"), source.indexOf("export function registerNavigation")).replaceAll("export ", "")
     + ";return {registerFullscreen,unregisterFullscreen,applyFullscreen};")(window,
-      node => ({ bottom: `${navBottom}px`, getPropertyValue: property => node.style?.getPropertyValue(property) || "0px" }),
-      () => { timers++; return 1; }, () => { timers--; }, side => `var(--safe-${side})`, navbarMainPage, () => "24px", navbarHasUsableDestination);
+      () => ({ bottom: `${navBottom}px`, height: `${inset}px` }),
+      () => { timers++; return 1; }, () => { timers--; }, side => `var(--safe-${side})`, navbarMainPage, () => "24px", navbarHasUsableDestination, ResizeObserver, MutationObserver);
+  const row = node('marao-page-refresh');
+  const huiView = view.children[0];
+  huiView.remove();
+  view.append(row);
+  view.append(huiView);
   functions.registerFullscreen(first);
+  await t.test('the inset probe is inert and outside the light-DOM child order', () => {
+    const [probe] = view.shadowRoot.children;
+    assert.equal(probe.localName, 'span');
+    assert.equal(probe.attributes.get('aria-hidden'), 'true');
+    assert.equal(probe.attributes.get('inert'), '');
+    assert.equal(probe.hasAttribute('tabindex'), false);
+    const css = Object.fromEntries(probe.style.cssText.split(';').map(declaration => declaration.split(':')));
+    for (const [property, value] of Object.entries({
+      position: 'absolute', width: '0', margin: '0', padding: '0', border: '0',
+      contain: 'strict', visibility: 'hidden', 'pointer-events': 'none',
+    })) assert.equal(css[property], value, property);
+    assert.deepEqual(view.children, [row, huiView]);
+  });
   assert.equal(view.style.getPropertyValue("flex-direction"), "column", "The main-page refresh row sits above the full-width view");
   assert.equal(header.style.getPropertyValue("display"), "none");
   assert.equal(view.style.getPropertyValue("padding-top"), "max(8px, var(--safe-top))");
   assert.equal(view.style.getPropertyValue("padding-bottom"), "max(13px, calc(calc(60px + 24px) + 8px))");
+  inset = 47;
+  functions.applyFullscreen();
+  assert.equal(view.hasAttribute('data-marao-top-flush'), true);
+  assert.match(view.style.getPropertyValue('padding-top'), /^var\(--marao-safe-area-inset-top,/);
+  assert.equal(sheets(layoutRoot(view)).length, 1);
+  inset = 0;
+  resizeProbe();
+  assert.equal(view.hasAttribute('data-marao-top-flush'), false);
+  assert.deepEqual(sheets(layoutRoot(view)), [], 'Rotation removes the leading spacing stylesheet');
+  assert.equal(view.style.getPropertyValue('padding-top'), 'max(8px, var(--safe-top))');
+  await t.test('the stylesheet follows layout swaps, shadow rerenders and lazy upgrades once', () => {
+    inset = 47;
+    functions.applyFullscreen();
+    functions.applyFullscreen();
+    const sections = layoutRoot(view);
+    assert.equal(sheets(sections).length, 1, 'Portrait restores one sheet');
+    const [sheet] = sheets(sections);
+    huiView.children[0].remove();
+    const masonry = createLayout('hui-masonry-view');
+    huiView.append(masonry);
+    mutate(huiView);
+    assert.deepEqual(sheets(sections), []);
+    assert.deepEqual(sheets(masonry.shadowRoot), [sheet]);
+    assert.match(sheet.textContent, /#columns/);
+    sheet.remove();
+    mutate(masonry.shadowRoot);
+    assert.deepEqual(sheets(masonry.shadowRoot), [sheet]);
+    const oldShadow = masonry.shadowRoot;
+    masonry.shadowRoot = node();
+    functions.applyFullscreen();
+    assert.deepEqual(sheets(oldShadow), []);
+    assert.deepEqual(sheets(masonry.shadowRoot), [sheet]);
+
+    const newHuiView = node('hui-view');
+    const lazySections = node('hui-sections-view');
+    newHuiView.append(lazySections);
+    huiView.remove();
+    view.append(newHuiView);
+    mutate(view);
+    assert.deepEqual(sheets(masonry.shadowRoot), []);
+    lazySections.shadowRoot = node();
+    lazySections.dispatchEvent(new Event('ll-upgrade'));
+    assert.deepEqual(sheets(lazySections.shadowRoot), [sheet]);
+    assert.match(sheet.textContent, /\.section-container/);
+
+    inset = 0;
+    functions.applyFullscreen();
+  });
   assert.equal(unrelated.style.getPropertyValue("display"), "grid");
   window.location.pathname = "/marao-dashboard/energy";
   events.get("location-changed")();
@@ -176,17 +322,30 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   assert.equal(view.style.getPropertyValue("padding-bottom"), "max(13px, calc(74px + 8px))", "Actual navbar size and safe-area offset still update clearance");
   delete window.visualViewport; navRect = undefined;
   delete window.innerHeight;
-  currentView = { style: style() };
+  inset = 59;
   functions.applyFullscreen();
+  const detachedLayout = layoutRoot(view);
+  const [detachedProbe] = view.shadowRoot.children;
+  view.remove();
+  currentView = createView();
+  viewParent.append(currentView);
+  mutate(viewParent);
   assert.deepEqual(view.style.values.get("padding-top"), ["8px", "important"]);
   assert.deepEqual(view.style.values.get("padding-bottom"), ["13px", ""]);
   assert.deepEqual(view.style.values.get("flex-direction"), ["row", "important"]);
   assert.ok(!view.style.values.has("padding-right"));
-  assert.ok(currentView.style.getPropertyValue("padding-top").includes("var(--safe-top)"));
+  assert.equal(view.hasAttribute('data-marao-top-flush'), false);
+  assert.deepEqual(sheets(detachedLayout), []);
+  assert.equal(detachedProbe.parentNode, null, 'View replacement removes the old probe');
+  assert.equal(currentView.hasAttribute('data-marao-top-flush'), true);
+  const shadow = layoutRoot(currentView);
+  assert.equal(sheets(shadow).length, 1);
   for (const path of ["/config/dashboard", "/marao-dashboard-editor", "/marao-dashboard/overview"]) {
     window.location.pathname = path;
     events.get("location-changed")();
     assert.equal(header.style.getPropertyValue("display"), path.endsWith("overview") ? "none" : "flex");
+    assert.equal(currentView.hasAttribute('data-marao-top-flush'), path.endsWith("overview"));
+    assert.equal(sheets(shadow).length, path.endsWith("overview") ? 1 : 0, 'Exit removes the sheet and return adds one');
     if (!path.endsWith("overview")) assert.equal(currentView.style.values.size, 0);
   }
   first.isConnected = false;
@@ -194,6 +353,8 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   assert.equal(header.style.getPropertyValue("display"), "none");
   functions.unregisterFullscreen(second);
   assert.deepEqual(header.style.values.get("display"), ["flex", "important"]);
+  assert.deepEqual(sheets(shadow), []);
+  assert.deepEqual(currentView.shadowRoot.children, [], 'Disconnect removes the probe');
   const editor = { ...navbar(), localName: 'marao-dashboard-editor-card', _config: { dashboard_root: 'marao-dashboard' } };
   functions.registerFullscreen(editor);
   assert.equal(header.style.getPropertyValue('display'), 'none');
@@ -216,7 +377,7 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   assert.deepEqual(themedHeader.style.values.get('display'), ['block', 'important'], 'Native page tabs and Done must be visible even when the viewing theme already hid the header');
   assert.equal(currentView.style.values.size, 0, 'HA retains its own editing safe-area spacing');
   currentHeader = { style: style() };
-  currentView = { style: style({ 'padding-top': ['112px', ''] }) };
+  currentView = createView({ 'padding-top': ['112px', ''] });
   window.location.pathname = '/marao-dashboard/unlisted-page';
   functions.applyFullscreen();
   assert.deepEqual(themedHeader.style.values.get('display'), ['none', 'important'], 'The replaced header regains its exact original style');
@@ -225,11 +386,21 @@ test("fullscreen owns only active Marao roots and restores styles on replacement
   root.lovelace.editMode = false;
   functions.applyFullscreen();
   assert.equal(currentHeader.style.getPropertyValue('display'), 'none', 'Done restores the normal viewing shell');
+  const editedLayout = layoutRoot(currentView);
+  assert.equal(sheets(editedLayout).length, 1);
+  root.lovelace.editMode = true;
+  mutate(currentView);
+  assert.deepEqual(sheets(editedLayout), [], 'Entering edit mode removes the stylesheet from the same view');
+  assert.deepEqual(currentView.shadowRoot.children, []);
+  root.lovelace.editMode = false;
+  functions.applyFullscreen();
+  assert.equal(sheets(editedLayout).length, 1, 'Leaving edit mode restores one stylesheet');
   window.location.pathname = '/other-dashboard/0';
   functions.applyFullscreen();
   assert.equal(currentHeader.style.values.size, 0, 'Dashboard exit releases the editing override');
   assert.deepEqual(currentView.style.values.get('padding-top'), ['112px', '']);
   functions.unregisterFullscreen(native);
+  assert.equal(mutations.size, 0);
   assert.equal(timers, 0);
   assert.equal(events.size, 0);
 });
@@ -398,6 +569,8 @@ test('landing-page shortcuts have independent visibility and guarded admin edito
   const owner={isConnected:true,_root:()=>({lovelace}),_view:()=>currentView,_editorURL(){return MaraoNavbarCard.prototype._editorURL.call(this);},_openEditor:MaraoNavbarCard.prototype._openEditor,_syncContext(){},_refreshEligible:()=>eligible,_refreshFrontend:()=>{calls++;}};
   const sync=()=>MaraoNavbarCard.prototype._syncPageRefresh.call(owner);
   try{
+    sync();assert.equal(currentView.children.length,0,'Omitted settings leave no row');
+    owner._config={show_cache_reset:true};
     sync();const row=owner._pageRefresh,button=row.shadowRoot.querySelector('button');
     assert.equal(currentView.children[0],row);
     assert.doesNotMatch(row.shadowRoot.innerHTML.match(/:host\{[^}]*\}/)[0],/position:(?:fixed|sticky|absolute)/);
@@ -415,6 +588,8 @@ test('landing-page shortcuts have independent visibility and guarded admin edito
     sync();owner.isConnected=false;sync();assert.equal(currentView.children.length,0);
     owner.isConnected=true;owner._config={show_cache_reset:false,routes:[],dashboard_root:'renamed-dashboard',editor_path:'marao-editor-editor'};
     owner._hass={user:{is_admin:true},language:'pt'};globalThis.window.location.pathname='/renamed-dashboard/home';sync();
+    assert.equal(currentView.children.length,0,'An available editor still requires an opt-in');
+    owner._config.show_editor_button=true;sync();
     const editor=row.shadowRoot.querySelector('.frontend-editor');
     assert.equal(currentView.children[0],row,'An admin pencil remains usable with empty routes and hidden cache reset');
     assert.equal(editor.hidden,false);assert.equal(button.hidden,true);assert.equal(editor['aria-label'],'Editar painel');
@@ -424,10 +599,11 @@ test('landing-page shortcuts have independent visibility and guarded admin edito
     owner._hass.user.is_admin=true;owner._config.show_editor_button=false;sync();assert.equal(currentView.children.length,0,'Both hidden shortcuts leave no spacing row');
     editor.dispatchEvent(new Event('click'));assert.equal(navigations.length,1);
     owner._config.show_cache_reset=true;sync();assert.equal(currentView.children[0],row);assert.equal(editor.hidden,true);assert.equal(button.hidden,false);
-    delete owner._config.show_editor_button;sync();assert.equal(editor.hidden,false);assert.equal(button.hidden,false);
+    owner._config.show_editor_button=true;sync();assert.equal(editor.hidden,false);assert.equal(button.hidden,false);
     owner._config.show_editor_button=false;editor.dispatchEvent(new Event('click'));assert.equal(navigations.length,1,'Visibility changes apply before repaint');
     owner._hass.user.is_admin=false;sync();assert.equal(editor.hidden,true);
-    owner._config={};sync();assert.equal(currentView.children[0],row,'Omitted settings retain cache access without editor route metadata');assert.equal(editor.hidden,true);
+    owner._hass.user.is_admin=true;
+    owner._config={show_editor_button:true};sync();assert.equal(currentView.children.length,0,'An editor shortcut without a target leaves no row');
 
   }finally{globalThis.document=originalDocument;globalThis.window=originalWindow;}
 });

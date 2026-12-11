@@ -4,6 +4,7 @@ import {mountLocationSettings} from './location-settings.js';
 import {mountMigrationSettings} from './dashboard-migration-settings.js';
 import {createSettingsRow,SETTINGS_ROW_CSS} from './settings-row.js';
 import {saveDashboardSettings, readDashboardSettings, validateDashboardSettings, dashboardViewForAddress, patchNavbarRoute, moveNavbarRoute} from './dashboard-settings.js';
+import {updateDashboardShortcuts} from './dashboard-settings-validation.js';
 const navigation=await import(new URL(`./MaraoNavigation.js${new URL(import.meta.url).search}`,import.meta.url));
 const words={
   en:{title:'Marao settings',loading:'Loading settings…',loadError:'Could not load settings. Try again.',retry:'Retry',close:'Close',save:'Save',saving:'Saving…',add:'Add a page or destination',remove:'Remove',up:'Move up',down:'Move down',menu:'Page options',drag:'Drag to reorder',label:'Display name',destination:'Page or destination',icon:'Icon',navbar:'Navigation bar',hint:'Choose dashboard pages and arrange them in the order you want.',shortcuts:'Dashboard shortcuts',cache:'Show cache reset button',editor:'Show editor button',empty:'No pages in the navigation bar.',missing:'Destination does not match a current view.',conflict:'This dashboard changed. Close and reopen settings to reconcile your changes.',error:'Could not save settings.',invalid:'Check the navigation and current room settings.'},
@@ -151,7 +152,11 @@ export async function openDashboardSettings(root,opener,owner) {
     draft.navbar.routes.push(route);expandedRoute=route;add.data={};render();
     dialog.querySelector('[data-routes]').lastElementChild?.scrollIntoView({block:'nearest'});
   });
-  mountForm(dialog.querySelector('[data-flags]'),{show_cache_reset:draft.show_cache_reset!==false,show_editor_button:draft.show_editor_button!==false},[schema('show_cache_reset',t.cache,{boolean:{}}),schema('show_editor_button',t.editor,{boolean:{}})],value=>{for(const key of ['show_cache_reset','show_editor_button'])if(value[key]!== (draft[key]!==false))draft[key]=value[key];});
+  mountForm(dialog.querySelector('[data-flags]'), {
+    show_cache_reset: draft.show_cache_reset === true,
+    show_editor_button: draft.show_editor_button === true,
+  }, [schema('show_cache_reset',t.cache,{boolean:{}}),schema('show_editor_button',t.editor,{boolean:{}})],
+  values => updateDashboardShortcuts(draft, values));
   const archiveOnSave=mountMigrationSettings(dialog.querySelector('[data-settings]'),{baseline,hass,path,language:languageCode(hass),valid});
   dialog.querySelector('[data-save]').onclick=async()=>{
     if(busy||!valid())return;try{validateLocation();validateDashboardSettings(draft);}catch{dialog.querySelector('.status').textContent=t.invalid;return;}

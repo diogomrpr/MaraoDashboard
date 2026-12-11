@@ -650,8 +650,8 @@ export class MaraoNavbarCard extends BaseElement {
   }
   _syncPageRefresh() {
     const view = this._view(), lovelace = this._root()?.lovelace;
-    const showRefresh = this._config?.show_cache_reset !== false;
-    const editorURL = this._hass?.user?.is_admin && this._config?.show_editor_button !== false ? this._editorURL() : '';
+    const showRefresh = this._config?.show_cache_reset === true;
+    const editorURL = this._hass?.user?.is_admin && this._config?.show_editor_button === true ? this._editorURL() : '';
     if (!this.isConnected || this._surface || this.preview || this._editing || !showRefresh && !editorURL || lovelace?.editMode || !view
       || !navbarMainPage(lovelace?.config || lovelace?.rawConfig)) {
       this._pagePress?.destroy();this._pagePress=null;this._pageRefresh?.remove(); return;
@@ -667,11 +667,11 @@ export class MaraoNavbarCard extends BaseElement {
       </style><button type="button" class="frontend-editor"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25M20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button><button type="button" class="frontend-refresh"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-2.6L20 7M4 17l2.4 2.6A7 7 0 0 0 17.9 17"/></svg></button>`;
       const current = () => row.parentNode === this._view() && !row.closest('[inert]') && navbarMainPage(this._root()?.lovelace?.config || this._root()?.lovelace?.rawConfig) && this._refreshEligible(undefined, row);
       row.shadowRoot.querySelector('.frontend-refresh').addEventListener('click', () => {
-        if (!current() || this._config?.show_cache_reset === false) return;
+        if (!current() || this._config?.show_cache_reset !== true) return;
         haptic('heavy'); this._refreshFrontend(row);
       });
       row.shadowRoot.querySelector('.frontend-editor').addEventListener('click', () => {
-        if (!current() || !this._hass?.user?.is_admin || this._config?.show_editor_button === false) return;
+        if (!current() || !this._hass?.user?.is_admin || this._config?.show_editor_button !== true) return;
         if (this._editorURL()) { haptic('heavy'); this._openEditor(); }
       });
     }
@@ -892,6 +892,97 @@ function setStyle(node, property, value, priority = '') {
   if (node.style.getPropertyValue(property) !== value || node.style.getPropertyPriority(property) !== priority) node.style.setProperty(property, value, priority);
 }
 const fullscreenOriginals = new Map();
+const fullscreenTopInset = 'var(--marao-safe-area-inset-top, var(--safe-area-inset-top, var(--app-safe-area-inset-top, env(safe-area-inset-top, 0px))))';
+const topFlushAttribute = 'data-marao-top-flush';
+const topFlushViews = new Map();
+const leadingLayoutStyles = {
+  // The Sections grid already gives its card wrappers zero top margin.
+  'hui-sections-view': `
+    .wrapper { padding-top: 0 !important; }
+    .wrapper.top-margin { margin-top: 0 !important; }
+    .wrapper > .container { padding-top: 0 !important; }
+    .wrapper > .container .content:not(.hidden, [hidden]) >
+      :nth-child(1 of .section:not(.hidden, [hidden]):has(> .section-container:not(.hidden, [hidden]) > hui-section:not([hidden])))
+      > .section-container { padding-top: 0 !important; margin-top: 0 !important; }
+  `,
+  'hui-masonry-view': `
+    :host { padding-top: 0 !important; }
+    #columns:not(.edit-mode) >
+      :nth-child(1 of .column:not([hidden]):has(> :not([hidden], hui-card-options)))
+      > :nth-child(1 of :not([hidden], hui-card-options)) { margin-top: 0 !important; }
+  `,
+};
+
+export function shouldFlushTop(effectiveInsetPx, isActiveFullscreenView) {
+  return isActiveFullscreenView && effectiveInsetPx > 0;
+}
+
+function syncLeadingLayout(layout, style) {
+  const shadow = layout?.shadowRoot ?? null;
+  if (style.parentNode === shadow) return;
+  style.remove();
+  if (shadow) {
+    style.textContent = leadingLayoutStyles[layout.localName];
+    shadow.append(style);
+  }
+}
+
+function syncFullscreenTop(view, active) {
+  let state = topFlushViews.get(view);
+  if (!active) {
+    if (state) {
+      view.toggleAttribute(topFlushAttribute, false);
+      state.content.disconnect();
+      state.resize.disconnect();
+      state.layout?.removeEventListener('ll-upgrade', applyFullscreen);
+      syncLeadingLayout(null, state.style);
+      state.probe.remove();
+      topFlushViews.delete(view);
+    }
+    return false;
+  }
+  if (!state) {
+    const probe = view.ownerDocument.createElement('span');
+    const style = view.ownerDocument.createElement('style');
+    // Measure the resolved CSS length, including env(), and watch for changes even
+    // when the viewport and the view's outer dimensions stay the same.
+    probe.style.cssText = `display:block;position:absolute;top:0;left:0;width:0;height:${fullscreenTopInset};box-sizing:content-box;margin:0;padding:0;border:0;contain:strict;overflow:hidden;visibility:hidden;pointer-events:none`;
+    probe.setAttribute('aria-hidden', 'true');
+    probe.setAttribute('inert', '');
+    const resize = new ResizeObserver(applyFullscreen);
+    resize.observe(probe);
+    const content = new MutationObserver(applyFullscreen);
+    state = {probe, style, resize, content};
+    topFlushViews.set(view, state);
+  }
+  const huiView = view.querySelector(':scope > hui-view');
+  // HA replaces the last light-DOM child of #view when switching pages.
+  const probeHost = view.shadowRoot ?? huiView;
+  if (probeHost && state.probe.parentNode !== probeHost) probeHost.append(state.probe);
+  if (!probeHost) state.probe.remove();
+  const inset = probeHost ? parseFloat(getComputedStyle(state.probe).height) : 0;
+  const flush = view.toggleAttribute(topFlushAttribute, shouldFlushTop(inset, active));
+  const layout = flush ? huiView?.querySelector(':scope > :is(hui-sections-view, hui-masonry-view)') : null;
+  if (state.layout !== layout) {
+    state.layout?.removeEventListener('ll-upgrade', applyFullscreen);
+    // Lazy-loaded layouts can attach a shadow root without a light-DOM mutation.
+    if (layout && !layout.shadowRoot) layout.addEventListener('ll-upgrade', applyFullscreen, { once: true });
+    state.layout = layout;
+  }
+  syncLeadingLayout(layout, state.style);
+  const targets = [view, view.parentNode, huiView, view.shadowRoot, layout?.shadowRoot];
+  if (targets.some((target, index) => target !== state.targets?.[index])) {
+    state.content.disconnect();
+    for (const target of targets) {
+      if (target) state.content.observe(target, target === view
+        ? { childList: true, attributes: true, attributeFilter: ['class'] }
+        : { childList: true });
+    }
+    state.targets = targets;
+  }
+  return flush;
+}
+
 export function findElements(selector, root = document) {
   const found = [];
   const visit = (root) => {
@@ -974,6 +1065,7 @@ function applyFullscreen() {
   }));
   for (const [node, original] of fullscreenOriginals) {
     const properties = owned.get(node) || [];
+    if (!properties.includes('padding-top')) syncFullscreenTop(node, false);
     for (const [property, { value, priority }] of Object.entries(original)) {
       if (properties.includes(property)) continue;
       if (value) node.style.setProperty(property, value, priority);
@@ -983,6 +1075,7 @@ function applyFullscreen() {
     if (!Object.keys(original).length) fullscreenOriginals.delete(node);
   }
   for (const [node, properties] of owned) {
+    const flushTop = syncFullscreenTop(node, properties.includes('padding-top') && !editorViews.has(node));
     if (!fullscreenOriginals.has(node)) fullscreenOriginals.set(node, {});
     for (const property of properties) {
       if (!Object.hasOwn(fullscreenOriginals.get(node), property)) {
@@ -1010,6 +1103,7 @@ function applyFullscreen() {
         ? `calc(${coveredBottom ? `${coveredBottom}px` : `calc(60px + ${navbarBottomGap()})`} + 8px)`
         : safeArea(property.slice(8));
       setStyle(node, property, property === "flex-direction" ? "column"
+        : property === "padding-top" && flushTop ? fullscreenTopInset
         : `max(${normal}, ${clearance})`, "important");
     }
   }

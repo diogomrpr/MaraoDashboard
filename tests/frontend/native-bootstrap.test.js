@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {readDashboardSettings} from '../../frontend_src/dashboard-settings.js';
+import {dashboardShortcutKeys} from '../../frontend_src/dashboard-settings-validation.js';
 import {registerCardMetadata} from '../../frontend_src/native-card-metadata.js';
 import {refreshCardMetadata} from '../../frontend_src/native-card-language.js';
 import {languageCode} from '../../custom_components/marao_dashboard/frontend/MaraoLocale.js';
@@ -14,7 +15,7 @@ function harness(window, environment = {}) {
     .replace(/^import .*;\n/gm,'')
     .replace(/const query = [\s\S]*?(?=const controllers)/,'')
     .replaceAll('export function ','function ');
-  const context={window,readSettings:readDashboardSettings,languageCode,refreshCardMetadata:hass=>refreshCardMetadata(hass,picker),createPopupCoordinator:()=>({sync(){},dispose(){}}),navigation:{setDashboardNavigation:(root,config)=>calls.push({root,config})},location:{pathname:'/marao-dashboard/empty'},queueMicrotask(){}};
+  const context={window,readSettings:readDashboardSettings,dashboardShortcutKeys,languageCode,refreshCardMetadata:hass=>refreshCardMetadata(hass,picker),createPopupCoordinator:()=>({sync(){},dispose(){}}),navigation:{setDashboardNavigation:(root,config)=>calls.push({root,config})},location:{pathname:'/marao-dashboard/empty'},queueMicrotask(){}};
   Object.assign(context,environment);
   context.globalThis=context;
   vm.runInNewContext(source+';globalThis.attach=attachDashboardHost;globalThis.compatible=nativeHostCompatible;globalThis.findHost=findDashboardHost;',context);
@@ -35,6 +36,14 @@ test('one native host adapter follows root settings across direct empty/panel/ne
   const controller=h.attach(root);assert.equal(h.attach(root),controller);assert.equal(controllers.size,1);
   assert.equal(h.findHost('marao-dashboard'),root);assert.equal(h.findHost('another-dashboard'),null);
   assert.equal(h.calls.at(-1).config.routes.length,0);assert.equal(h.calls.at(-1).config.native_editor,true);
+  for(const flags of [{},{show_cache_reset:true,show_editor_button:true},{show_cache_reset:false,show_editor_button:true},{show_cache_reset:false,show_editor_button:false}]){
+    root.lovelace.rawConfig={...root.lovelace.rawConfig,marao:{version:1,navbar:{routes:[]},...flags}};
+    controller.hostUpdated();
+    for (const key of dashboardShortcutKeys) {
+      assert.equal(Object.hasOwn(h.calls.at(-1).config,key),Object.hasOwn(flags,key));
+      assert.equal(h.calls.at(-1).config[key],flags[key]);
+    }
+  }
   for(const path of ['panel','new']){h.location.pathname='/marao-dashboard/'+path;root.lovelace.rawConfig.views.push({path,sections:[]});controller.hostUpdated();assert.equal(h.calls.at(-1).config.dashboard_root,'marao-dashboard');}
   root.lovelace.rawConfig.marao.navbar.routes=[{path:'/marao-dashboard/panel',label:'Panel'}];controller.hostUpdated();assert.equal(h.calls.at(-1).config.routes[0].label,'Panel');
   delete root.lovelace.rawConfig.marao;root.hass.language='pt';controller.hostUpdated();assert.equal(h.calls.at(-1).config,null);assert.equal(h.picker[0].name,'Marao Luz');

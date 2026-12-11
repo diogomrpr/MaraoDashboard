@@ -104,7 +104,7 @@ export const PT_LABELS = {
   "Display": "Apresentação", "popup": "Popup", "inline": "No dashboard", "Popup or On dashboard. Missing keeps Popup.": "Popup ou no dashboard. Por omissão, Popup.", "Choose Popup or On dashboard.": "Escolha Popup ou No dashboard.",
   "Show editor button": "Mostrar botão do editor",
   "Show editor button must be a boolean.": "Mostrar botão do editor tem de ser um valor booleano.",
-  "Hold the navbar for 3 seconds to open Maintenance.": "Mantenha a barra de navegação premida durante 3 segundos para abrir o menu de manutenção.",
+  "Hold the navbar for 2 seconds to open Maintenance.": "Mantenha a barra de navegação premida durante 2 segundos para abrir o menu de manutenção.",
   "Background thresholds": "Limiares do fundo",
   "Threshold": "Limiar",
   "Colors apply from each threshold upward, in source units. Below the first threshold the normal background is used.": "As cores aplicam-se a partir de cada limiar, nas unidades de origem. Abaixo do primeiro limiar é usado o fundo normal.",
