@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-const { classifyCameraCancellations, installTrace, managedCameraLedger, sameDocumentHashNavigation, isManualCameraConsoleMessage } = createRequire(import.meta.url)('../camera-request-ledger');
+const { classifyCameraCancellations, installTrace, managedCameraLedger, sameDocumentHashNavigation, isManualCameraConsoleMessage, isFixtureFrigateSocketFailure } = createRequire(import.meta.url)('../camera-request-ledger');
 const url = 'http://192.168.0.28:8123/api/hls/fake-session/playlist.m3u8?_HLS_msn=8';
 const stack = 'Error\n at Hls.destroy (http://192.168.0.28:8123/frontend_latest/native-hls.js:12:34)';
 const entity = 'camera.marao_dashboard_test_camera';
@@ -16,16 +16,21 @@ test('manual camera console exclusion requires an exact camera transport source'
   assert.equal(isManualCameraConsoleMessage(message(url)), true);
   assert.equal(isManualCameraConsoleMessage(message('http://192.168.0.28:8123/api/camera_proxy_stream/camera.safe')), true);
   // Native Frigate live view opens websockets; the fixture has no Frigate backend, so they fail by design.
-  const socket = path => ({ location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
-    text: () => `WebSocket connection to 'ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front' failed: Error during WebSocket handshake: Unexpected response code: 404` });
-  assert.equal(isManualCameraConsoleMessage(socket('mse/api/ws')), true);
-  assert.equal(isManualCameraConsoleMessage(socket('go2rtc/ws/api/ws')), true);
+  const origin = 'http://192.168.0.28:8123';
+  const socketText = (target, reason = 'Error during WebSocket handshake: Unexpected response code: 404') =>
+    `WebSocket connection to '${target}' failed: ${reason}`;
+  // The console predicate uses the configured origin (.28:8123 when no private config exists).
+  for (const path of ['mse/api/ws', 'go2rtc/ws/api/ws']) {
+    assert.equal(isManualCameraConsoleMessage({ location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
+      text: () => socketText(`ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front&authSig=fixture`) }), true, path);
+  }
+  for (const path of ['mse/api/ws', 'go2rtc/ws/api/ws']) {
+    assert.equal(isFixtureFrigateSocketFailure(socketText(`ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front&authSig=fixture`), origin), true, path);
+  }
+  assert.equal(isFixtureFrigateSocketFailure(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), null), false, 'no configured origin');
+  assert.equal(isFixtureFrigateSocketFailure(socketText('wss://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), 'https://192.168.0.28:8123'), true, 'https origin');
   assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
   // Only that exact fixture failure is excluded; other hosts, instances, sockets and reasons remain errors.
-  const frigate = (target, reason = 'Error during WebSocket handshake: Unexpected response code: 404') => ({
-    location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
-    text: () => `WebSocket connection to '${target}' failed: ${reason}`,
-  });
   for (const target of [
     'ws://evil.example/api/frigate/marao_test/mse/api/ws?src=front',
     'ws://evil.example:8123/api/frigate/marao_test/go2rtc/ws/api/ws?src=front',
@@ -33,15 +38,23 @@ test('manual camera console exclusion requires an exact camera transport source'
     'ws://192.168.0.28:8123/api/frigate/other_instance/mse/api/ws?src=front',
     'ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws/extra?src=front',
     'ws://192.168.0.28:8123/api/frigate/marao_test/go2rtc/api/ws?src=front',
-  ]) assert.equal(isManualCameraConsoleMessage(frigate(target)), false, target);
+    'ws://user:pass@192.168.0.28:8123/api/frigate/marao_test/mse/api/ws?src=front',
+    'ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws#frag',
+    'http://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws',
+  ]) assert.equal(isFixtureFrigateSocketFailure(socketText(target), origin), false, target);
   for (const reason of [
     'Error during WebSocket handshake: Unexpected response code: 401',
     'Error in connection establishment: net::ERR_CONNECTION_REFUSED',
     'Error during WebSocket handshake: Unexpected response code: 500',
   ]) {
-    assert.equal(isManualCameraConsoleMessage(frigate('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws?src=front', reason)), false, reason);
-    assert.equal(isManualCameraConsoleMessage(frigate('ws://192.168.0.28:8123/api/frigate/marao_test/go2rtc/ws/api/ws?src=front', reason)), false, reason);
+    assert.equal(isFixtureFrigateSocketFailure(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws?src=front', reason), origin), false, reason);
+    assert.equal(isFixtureFrigateSocketFailure(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/go2rtc/ws/api/ws?src=front', reason), origin), false, reason);
   }
+  // A WebSocket failure attributed by Chrome to a camera media URL is still judged by its own socket and reason.
+  const attributed = text => ({ location: () => ({ url: 'http://192.168.0.28:8123/api/hls/fake-session/playlist.m3u8' }), text: () => text });
+  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws', 'Error during WebSocket handshake: Unexpected response code: 401'))), false);
+  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://evil.example/api/frigate/marao_test/mse/api/ws'))), false);
+  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
   for (const source of ['', 'http://192.168.0.28:8123/api/history/period/now', 'http://192.168.0.28:8123/frontend_latest/app.js']) {
     assert.equal(isManualCameraConsoleMessage(message(source)), false);
   }

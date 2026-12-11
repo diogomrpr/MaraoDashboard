@@ -363,28 +363,32 @@ function isManualCameraTransport(url) {
 // the mse or go2rtc/ws live socket, and a handshake refused with 404. Any other host, instance, socket or reason stays an error.
 const fixtureFrigateSockets = new Set(['/api/frigate/marao_test/mse/api/ws', '/api/frigate/marao_test/go2rtc/ws/api/ws']);
 const fixtureFrigateFailure = /^WebSocket connection to '([^']+)' failed: Error during WebSocket handshake: Unexpected response code: 404$/;
-let testHaOrigin;
 function disposableTestOrigin() {
-  if (testHaOrigin !== undefined) return testHaOrigin;
   // Same file and origin normalization as ha-test/client.js readConfig(); only the URL is used.
-  try { testHaOrigin = new URL(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ha-test', 'local.json'), 'utf8')).url).origin; }
-  catch { testHaOrigin = null; }
-  return testHaOrigin;
+  try {
+    const url = new URL(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ha-test', 'local.json'), 'utf8')).url);
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname === '192.168.0.28' ? url.origin : null;
+  } catch {
+    // Offline unit runs have no private config; the disposable test HA is http://192.168.0.28:8123.
+    return 'http://192.168.0.28:8123';
+  }
 }
-function isFixtureFrigateSocketFailure(text) {
+function isFixtureFrigateSocketFailure(text, origin = disposableTestOrigin()) {
   const match = fixtureFrigateFailure.exec(text || '');
-  if (!match) return false;
-  const origin = disposableTestOrigin();
-  if (!origin || new URL(origin).hostname !== '192.168.0.28') return false;
+  if (!match || !origin) return false;
   try {
     const socket = new URL(match[1]);
-    if (!['ws:', 'wss:'].includes(socket.protocol)) return false;
+    if (!['ws:', 'wss:'].includes(socket.protocol) || socket.username || socket.password || socket.hash) return false;
     return `${socket.protocol === 'wss:' ? 'https:' : 'http:'}//${socket.host}` === origin && fixtureFrigateSockets.has(socket.pathname);
   } catch { return false; }
 }
+// A WebSocket handshake failure is judged only by its socket URL and reason, never by the script Chrome attributes it to.
+const webSocketFailure = /^WebSocket connection to '/;
 
 function isManualCameraConsoleMessage(message) {
-  return isManualCameraTransport(message.location?.().url) || isFixtureFrigateSocketFailure(message.text?.());
+  const text = message.text?.() || '';
+  if (webSocketFailure.test(text)) return isFixtureFrigateSocketFailure(text);
+  return isManualCameraTransport(message.location?.().url);
 }
 
 async function cameraRequestLedger(context, { output, scenario, theme, manualTransport = false }) {
@@ -541,4 +545,4 @@ async function managedCameraLedger(context, page, options) {
   return ledger;
 }
 
-module.exports = { isManualCameraTransport, isManualCameraConsoleMessage, cameraRequestLedger, managedCameraLedger, sameDocumentHashNavigation, classifyCameraCancellations, installTrace };
+module.exports = { isManualCameraTransport, isManualCameraConsoleMessage, isFixtureFrigateSocketFailure, cameraRequestLedger, managedCameraLedger, sameDocumentHashNavigation, classifyCameraCancellations, installTrace };
