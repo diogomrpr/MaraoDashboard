@@ -19,7 +19,7 @@ Implementation started at `07864fed3ddc85a526f764ff1d19c260e8b277e1` with a clea
 
 ## 3. Install and hand off
 
-- [ ] 3.1 Review the final implementation against the main/secondary and Sections/Masonry acceptance cases. Batch the final frontend install once through `prepareFrontend()` in `ha-test/prepare-frontend.js` on disposable HA `192.168.0.28`. Confirm the helper's served-asset/readiness result and give Diogo the configured `/marao-dashboard` URL and reload instruction. **Handled by QA.**
+- [x] 3.1 Review the final implementation against the main/secondary and Sections/Masonry acceptance cases. Batch the final frontend install once through `prepareFrontend()` in `ha-test/prepare-frontend.js` on disposable HA `192.168.0.28`. Confirm the helper's served-asset/readiness result and give Diogo the configured `/marao-dashboard` URL and reload instruction. **Handled by QA.**
 - [x] 3.2 Hand off the computed-style checks below to QA and the iPhone notch alignment check to Diogo. Browser automation, screenshot matrices and full suites are outside this change.
 
 QA owns installation and the Safari computed-style checks below. Diogo owns the iPhone Companion check. Local verification used targeted Node assertions and the HACS build.
