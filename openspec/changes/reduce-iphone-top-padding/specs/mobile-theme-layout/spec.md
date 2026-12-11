@@ -46,7 +46,7 @@ Top and side clearance SHALL track current insets across devices and orientation
 - **AND** subsequent card margins and inter-card gaps retain their existing values
 
 #### Scenario: Edit/refresh action row is shown with a positive top inset
-- **WHEN** a fullscreen Sections or Masonry view, on any page and any notched device, has a positive effective top inset and the edit/refresh action row (the shortcut row) is enabled
+- **WHEN** a fullscreen Sections or Masonry view, on any page and any notched device, has a positive effective top inset and the edit/refresh action row (the shortcut row) is enabled, and the view has no authored view header, badges or sidebar
 - **THEN** the action row's top edge SHALL sit at the lower safe-area boundary with a 0px gap, the same offset the first visible card gets when the row is disabled
 - **AND** there SHALL be no empty band between the safe-area boundary and the action row, and the row SHALL NOT receive the view's old top padding
 - **AND** the vertical gap between the action row's bottom edge and the first visible card or occupied section SHALL equal the dashboard's ordinary card/section gap for that layout (not 0px and not the pre-change top padding)

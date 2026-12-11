@@ -78,3 +78,4 @@ Use the effective top inset as the only layout trigger within the active fullscr
 - **Installation and device evidence answer different questions.** The future frontend-only sync verifies served assets. Diogo's Companion app check establishes the physical status-bar alignment. The planning artifacts supply neither result.
 
 - QA loop 3 (N4, Diogo iPhone check): with the shortcut row enabled and a positive inset, the row itself is the flush first item (0px below the safe-area boundary) and the row-to-first-card gap is the ordinary card/section gap; row-disabled layout unchanged.
+- Known limitations accepted for 0.44.0 (Lead, loop 3): with the shortcut row on, an authored view header or badges get about 24px from the row; an active authored sidebar tab on a phone gets 0px; the gap is measured once and refreshes only on resize or reload. These are deferred to a follow-up hardening change and are outside the buttons-on scenario.
