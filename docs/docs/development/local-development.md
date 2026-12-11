@@ -244,8 +244,9 @@ were retired at the user's request on 2026-10-29. The `connection` scope retains
 disconnected-action unit checks; full and upgrade runs do not inject that outage.
 
 The alignment check opens the Apple TV and generic media popups and verifies that
-icon-only controls are centered within 0.5 CSS pixels. It also checks the loaded resource
-fingerprint, narrow layouts, action/state-label contrast in both themes, and
+icon-only controls are centered within 0.5 CSS pixels. It verifies the loaded
+frontend against the native package identity or legacy workspace fingerprint.
+It also checks narrow layouts, action/state-label contrast in both themes, and
 essential readings at 200% text. Select it only for explicitly requested focused integration verification;
 publication defaults to affected unit checks and reuses development evidence.
 The slider check covers only light, fan, and cover value sliders across the mobile
@@ -385,9 +386,10 @@ runtime or replace the repository quality contract and application checks.
   instance's logs locally, keeping credentials and private data out of reports.
 - **Old UI appears in preview:** save the edit and wait for sync/browser refresh,
   or reopen preview; inspect its served-asset diagnostics. Watch runs only while open.
-- **Old UI appears after deployment:** rerun explicit sync and refresh the browser. The loaded resource
-  fingerprint must match the prepared workspace. Clear the device's Home
-  Assistant frontend cache only if a refresh still leaves an old session.
+- **Old UI appears after deployment:** rerun explicit sync and refresh the browser. The loaded
+  frontend must match the verified native package identity or legacy workspace
+  fingerprint. Clear the device's Home Assistant frontend cache only if a refresh
+  still leaves an old session.
 - **Legacy resource Repair:** remove only the exact legacy resource entries
   identified by the migration guide. Keep unrelated resources and themes,
   use native resource reload/refresh for current frontend resources, and follow

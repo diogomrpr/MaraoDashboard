@@ -358,7 +358,34 @@ function isManualCameraTransport(url) {
   catch { return false; }
 }
 
-function isManualCameraConsoleMessage(message) {
+// Chrome attributes WebSocket handshake failures to the opening script, so the Frigate live transport is matched by its message.
+// Only the disposable fixture's missing Frigate backend is expected: the .28 test origin, instance marao_test,
+// the mse or go2rtc/ws live socket, and a handshake refused with 404. Any other host, instance, socket or reason stays an error.
+const fixtureFrigateSockets = new Set(['/api/frigate/marao_test/mse/api/ws', '/api/frigate/marao_test/go2rtc/ws/api/ws']);
+const fixtureFrigateFailure = /^WebSocket connection to '([^']+)' failed: Error during WebSocket handshake: Unexpected response code: 404$/;
+function disposableTestOrigin() {
+  // Same file and origin normalization as ha-test/client.js readConfig(); only the URL is used.
+  try {
+    const url = new URL(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ha-test', 'local.json'), 'utf8')).url);
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname === '192.168.0.28' ? url.origin : null;
+  } catch { return null; } // No readable test origin: exclude nothing.
+}
+function isFixtureFrigateSocketFailure(text, origin = disposableTestOrigin()) {
+  const match = fixtureFrigateFailure.exec(text || '');
+  if (!match || !origin) return false;
+  try {
+    if (new URL(origin).hostname !== '192.168.0.28') return false;
+    const socket = new URL(match[1]);
+    if (!['ws:', 'wss:'].includes(socket.protocol) || socket.username || socket.password || socket.hash) return false;
+    return `${socket.protocol === 'wss:' ? 'https:' : 'http:'}//${socket.host}` === origin && fixtureFrigateSockets.has(socket.pathname);
+  } catch { return false; }
+}
+// A WebSocket handshake failure is judged only by its socket URL and reason, never by the script Chrome attributes it to.
+const webSocketFailure = /^WebSocket connection to '/;
+
+function isManualCameraConsoleMessage(message, origin = disposableTestOrigin()) {
+  const text = message.text?.() || '';
+  if (webSocketFailure.test(text)) return isFixtureFrigateSocketFailure(text, origin);
   return isManualCameraTransport(message.location?.().url);
 }
 
@@ -516,4 +543,4 @@ async function managedCameraLedger(context, page, options) {
   return ledger;
 }
 
-module.exports = { isManualCameraTransport, isManualCameraConsoleMessage, cameraRequestLedger, managedCameraLedger, sameDocumentHashNavigation, classifyCameraCancellations, installTrace };
+module.exports = { isManualCameraTransport, isManualCameraConsoleMessage, isFixtureFrigateSocketFailure, cameraRequestLedger, managedCameraLedger, sameDocumentHashNavigation, classifyCameraCancellations, installTrace };

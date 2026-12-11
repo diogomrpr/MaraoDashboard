@@ -127,7 +127,12 @@ function setBrowserToken(tokens) {
   localStorage.setItem("hassTokens", JSON.stringify(tokens));
 }
 
-async function assertCurrentFrontend(page, expected = fingerprint(path.join(repoRoot, "custom_components/marao_dashboard/frontend"))) {
+let installedFrontendIdentity;
+function rememberInstalledFrontend(identity) {
+  installedFrontendIdentity = identity;
+}
+
+async function assertCurrentFrontend(page, expected = installedFrontendIdentity ?? fingerprint(path.join(repoRoot, "custom_components/marao_dashboard/frontend"))) {
   // Native registration/bootstrap readiness does not require opening a card
   // editor, retired builder/Monaco assets, or a camera-specific runtime.
   const ready = await page.waitForFunction(expected => {
@@ -150,4 +155,4 @@ async function assertCurrentFrontend(page, expected = fingerprint(path.join(repo
 
 const frontendAssetURL = (version, filename) => `/api/marao_dashboard/frontend/${version}/${filename}?v=${version}`;
 
-module.exports = { accessToken, setBrowserToken, api, assertCurrentFrontend, assertDisposableHaTarget, configPath, connect, fingerprint, frontendAssetURL, readConfig, repoRoot, sourceFiles };
+module.exports = { accessToken, setBrowserToken, api, assertCurrentFrontend, assertDisposableHaTarget, configPath, connect, fingerprint, frontendAssetURL, readConfig, rememberInstalledFrontend, repoRoot, sourceFiles };

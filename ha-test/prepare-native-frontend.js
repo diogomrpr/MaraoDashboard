@@ -173,6 +173,7 @@ trap - 0 1 2 15`,{allowFailure:true});
     }
     if(staged) ssh(config,'rm -rf '+quote(stage));
     const editorURL=ordinary?'/marao-dashboard/'+encodeURIComponent(state.dashboard.views[0]?.path ?? '0'):'/marao-dashboard/'+preview.document.strategy.editor_path;
+    client.rememberInstalledFrontend(version);
     return {config,version,dashboard:current.dashboard,previewDashboard:preview.compiled,editorURL,frontendRoot,assets,installed:true,mode:'native',authoring:ordinary?'ordinary':'strategy'};
   } catch(error) {throw new Error(error.message+(staged?'; recovery data retained at '+stage:''));}
   finally {fs.rmSync(temporary,{recursive:true,force:true});}
