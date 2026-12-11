@@ -126,68 +126,129 @@ test('Sections flush the first occupied section and preserve later spacing', asy
     return;
   }
   t.after(() => browser.close());
-  const page = await browser.newPage({offline: true});
-  await page.setContent('<hui-sections-view></hui-sections-view>');
   const layoutSource = source.slice(source.indexOf('const leadingLayoutStyles'), source.indexOf('function syncFullscreenTop'))
     .replace('export function shouldFlushTop', 'function shouldFlushTop');
-  const styles = await page.evaluate(async script => {
-    const attachLeadingLayout = new Function(script + ';return syncLeadingLayout;')();
-    const view = document.querySelector('hui-sections-view');
-    const root = view.attachShadow({mode: 'open'});
-    root.innerHTML = `
-      <style>
-        .content { display: grid; row-gap: 12px; }
-        .section:has(hui-section[hidden]), [hidden] { display: none; }
-        .section-container { padding-top: 8px; margin-top: 6px; }
-        hui-section, hui-grid-section { display: block; }
-      </style>
-      <div class="wrapper"><div class="container"><ha-sortable><div class="content">
-        <div class="section" id="empty"><div class="section-container">
-          <hui-section><hui-grid-section></hui-grid-section></hui-section>
-        </div></div>
-        <div class="section" id="hidden"><div class="section-container">
-          <hui-section hidden><hui-grid-section></hui-grid-section></hui-section>
-        </div></div>
-        <div class="section" id="first"><div class="section-container">
-          <hui-section><hui-grid-section></hui-grid-section></hui-section>
-        </div></div>
-        <div class="section" id="later"><div class="section-container">
-          <hui-section><hui-grid-section></hui-grid-section></hui-section>
-        </div></div>
-      </div></ha-sortable></div></div>`;
-    const [empty, hidden, first, later] = Array.from(root.querySelectorAll('hui-grid-section'),
-      grid => grid.attachShadow({mode: 'open'}));
-    hidden.innerHTML = '<div class="card"><hui-card></hui-card></div>';
-    first.innerHTML = '<div class="card"><hui-card style="display:block;height:20px"></hui-card></div>';
-    later.innerHTML = '<div class="card"><hui-card style="display:block;height:20px"></hui-card></div>';
-    const spacing = id => {
-      const {paddingTop, marginTop} = getComputedStyle(root.querySelector(`#${id} > .section-container`));
-      return [paddingTop, marginTop];
-    };
-    const state = {style: document.createElement('style')};
-    attachLeadingLayout(view, state);
-    const initial = {
-      empty: spacing('empty'),
-      hidden: spacing('hidden'),
-      first: spacing('first'),
-      later: spacing('later'),
-      leadingGap: root.querySelector('#first').getBoundingClientRect().top -
-        root.querySelector('.content').getBoundingClientRect().top,
-      laterGap: root.querySelector('#later').getBoundingClientRect().top -
-        root.querySelector('#first').getBoundingClientRect().bottom,
-    };
-    empty.innerHTML = '<hui-section><hui-badge></hui-badge></hui-section>';
-    await Promise.resolve();
-    const afterBadge = {empty: spacing('empty'), first: spacing('first')};
-    attachLeadingLayout(null, state);
-    return {initial, afterBadge, restored: spacing('empty')};
-  }, layoutSource);
-  assert.deepEqual(styles, {
-    initial: {empty: ['8px', '6px'], hidden: ['8px', '6px'], first: ['0px', '0px'],
-      later: ['8px', '6px'], leadingGap: 0, laterGap: 12},
-    afterBadge: {empty: ['0px', '0px'], first: ['8px', '6px']},
-    restored: ['8px', '6px'],
-  });
+  for (const [markup, wrapped] of [['direct hui-section', false], ['wrapped hui-section', true]]) {
+    await t.test(markup, async t => {
+      const page = await browser.newPage({offline: true});
+      t.after(() => page.close());
+      await page.setContent('<hui-sections-view></hui-sections-view>');
+      const result = await page.evaluate(async ({layoutSource, wrapped}) => {
+        const syncLeadingLayout = new Function(layoutSource + ';return syncLeadingLayout;')();
+        const view = document.querySelector('hui-sections-view');
+        const root = view.attachShadow({mode: 'open'});
+        const section = (id, {sectionClass = '', containerClass = '', contentAttrs = ''} = {}) => {
+          const content = `<hui-section ${contentAttrs}><hui-grid-section></hui-grid-section></hui-section>`;
+          return `<div class="section ${sectionClass}" id="${id}">${wrapped
+            ? `<div class="section-container ${containerClass}">${content}</div>`
+            : content}</div>`;
+        };
+        root.innerHTML = `
+          <style>
+            .content { display: grid; row-gap: 12px; }
+            .section:has(.hidden, hui-section[hidden]), .hidden, [hidden] { display: none; }
+            .section-container { padding-top: 8px; margin-top: 6px; }
+            hui-section, hui-grid-section { display: block; }
+          </style>
+          <div class="wrapper"><div class="container"><ha-sortable><div class="content">
+            ${section('hidden-section', {sectionClass: 'hidden'})}
+            ${wrapped ? section('hidden-container', {containerClass: 'hidden'}) : ''}
+            ${section('hidden-content', {contentAttrs: 'hidden'})}
+            ${section('empty')}
+            ${section('first')}
+            ${section('later')}
+          </div></ha-sortable></div></div>`;
+        const find = id => root.getElementById(id);
+        const grids = Object.fromEntries([...root.querySelectorAll('.section')].map(element => [
+          element.id, element.querySelector('hui-grid-section').attachShadow({mode: 'open'}),
+        ]));
+        for (const [id, grid] of Object.entries(grids)) {
+          if (id !== 'empty') grid.innerHTML = '<div class="card"><hui-card style="display:block;height:20px"></hui-card></div>';
+        }
+        const spacing = id => {
+          const {paddingTop, marginTop} = getComputedStyle(find(id).firstElementChild);
+          return [paddingTop, marginTop];
+        };
+        const emptyVisible = () => getComputedStyle(find('empty')).display !== 'none';
+        const markers = () => [...root.querySelectorAll('[data-marao-section-content]')].map(
+          element => [element.id, element.getAttribute('data-marao-section-content')],
+        );
+        const snapshot = () => ({
+          markers: markers(), emptyVisible: emptyVisible(), empty: spacing('empty'),
+          first: spacing('first'), later: spacing('later'),
+        });
+        const state = {style: document.createElement('style')};
+        syncLeadingLayout(view, state);
+        const watcher = state.stopLeadingSection;
+        syncLeadingLayout(view, state);
+        const reusedWatcher = watcher === state.stopLeadingSection;
+        const initial = {
+          ...snapshot(),
+          leadingGap: find('first').getBoundingClientRect().top - root.querySelector('.content').getBoundingClientRect().top,
+          laterGap: find('later').getBoundingClientRect().top - find('first').getBoundingClientRect().bottom,
+        };
+
+        let backgrounds;
+        if (wrapped) {
+          const container = find('empty').firstElementChild;
+          const background = document.createElement('hui-section-background');
+          container.prepend(background);
+          await Promise.resolve();
+          const sibling = snapshot();
+          container.classList.add('has-background', 'align-background');
+          background.hidden = true;
+          await Promise.resolve();
+          const hidden = snapshot();
+          background.remove();
+          await Promise.resolve();
+          const containerClass = snapshot();
+          container.classList.remove('has-background', 'align-background');
+          await Promise.resolve();
+          backgrounds = {sibling, hidden, containerClass};
+        }
+
+        grids.empty.innerHTML = '<hui-badge></hui-badge>';
+        await Promise.resolve();
+        const afterBadge = snapshot();
+        grids.empty.replaceChildren();
+        await Promise.resolve();
+
+        syncLeadingLayout(null, state);
+        const restored = snapshot();
+        syncLeadingLayout(view, state);
+        const beforeDetach = snapshot();
+        state.style.remove();
+        syncLeadingLayout(null, state);
+        const restoredAfterDetach = snapshot();
+        grids.empty.innerHTML = '<hui-badge></hui-badge>';
+        await Promise.resolve();
+        return {initial, reusedWatcher, backgrounds, afterBadge, restored, beforeDetach, restoredAfterDetach,
+          markersAfterMutation: markers()};
+      }, {layoutSource, wrapped});
+
+      const reset = ['0px', '0px'];
+      const ordinary = wrapped ? ['8px', '6px'] : reset;
+      const flush = {
+        markers: [['empty', 'empty'], ['first', 'occupied']], emptyVisible: false,
+        empty: ordinary, first: reset, later: ordinary,
+      };
+      const emptyOccupied = {
+        markers: [['empty', 'occupied']], emptyVisible: true,
+        empty: reset, first: ordinary, later: ordinary,
+      };
+      const restored = {markers: [], emptyVisible: true, empty: ordinary, first: ordinary, later: ordinary};
+      assert.deepEqual(result.initial, {...flush, leadingGap: 0, laterGap: 12});
+      assert.equal(result.reusedWatcher, true);
+      if (wrapped) {
+        assert.deepEqual(result.backgrounds, {sibling: emptyOccupied, hidden: flush, containerClass: emptyOccupied});
+      }
+      assert.deepEqual(result.afterBadge, emptyOccupied);
+      assert.deepEqual(result.restored, restored);
+      assert.deepEqual(result.beforeDetach, flush);
+      assert.deepEqual(result.restoredAfterDetach, restored);
+      assert.deepEqual(result.markersAfterMutation, []);
+    });
+  }
 });
 
 test("fullscreen owns only active Marao roots and restores styles on replacement, exit and disconnect", async t => {

@@ -897,6 +897,7 @@ const topFlushAttribute = 'data-marao-top-flush';
 const topFlushViews = new Map();
 const leadingLayoutStyles = {
   // The Sections grid already gives its card wrappers zero top margin.
+  // Older views have no section container padding to reset.
   'hui-sections-view': `
     .wrapper { padding-top: 0 !important; }
     .wrapper.top-margin { margin-top: 0 !important; }
@@ -943,10 +944,16 @@ function watchLeadingSection(root) {
     const previous = new Set(marked);
     marked.clear();
     for (const section of root.querySelectorAll('.content:not(.hidden, [hidden]) > .section:not(.hidden, [hidden])')) {
-      const wrapper = section.querySelector(':scope > .section-container:not(.hidden, [hidden])');
-      const content = wrapper?.querySelector(':scope > hui-section:not(.hidden, [hidden])');
+      const content = section.querySelector(
+        ':scope > hui-section:not(.hidden, [hidden]), :scope > .section-container:not(.hidden, [hidden]) > hui-section:not(.hidden, [hidden])',
+      );
       if (!content) continue;
-      const occupied = hasVisibleContent(content);
+      const container = content.parentElement;
+      const background = container.querySelector(':scope > hui-section-background');
+      const hasBackground = background
+        ? !background.matches('.hidden, [hidden]')
+        : container.matches('.section-container.has-background');
+      const occupied = hasBackground || hasVisibleContent(content);
       section.setAttribute(marker, occupied ? 'occupied' : 'empty');
       marked.add(section);
       previous.delete(section);
@@ -964,7 +971,7 @@ function watchLeadingSection(root) {
 function syncLeadingLayout(layout, state) {
   const {style} = state;
   const shadow = layout?.shadowRoot ?? null;
-  if (style.parentNode === shadow) return;
+  if (shadow && style.parentNode === shadow) return;
   state.stopLeadingSection?.();
   state.stopLeadingSection = null;
   style.remove();
