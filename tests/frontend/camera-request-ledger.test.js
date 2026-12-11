@@ -21,6 +21,27 @@ test('manual camera console exclusion requires an exact camera transport source'
   assert.equal(isManualCameraConsoleMessage(socket('mse/api/ws')), true);
   assert.equal(isManualCameraConsoleMessage(socket('go2rtc/ws/api/ws')), true);
   assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
+  // Only that exact fixture failure is excluded; other hosts, instances, sockets and reasons remain errors.
+  const frigate = (target, reason = 'Error during WebSocket handshake: Unexpected response code: 404') => ({
+    location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
+    text: () => `WebSocket connection to '${target}' failed: ${reason}`,
+  });
+  for (const target of [
+    'ws://evil.example/api/frigate/marao_test/mse/api/ws?src=front',
+    'ws://evil.example:8123/api/frigate/marao_test/go2rtc/ws/api/ws?src=front',
+    'ws://192.168.0.28:8124/api/frigate/marao_test/mse/api/ws?src=front',
+    'ws://192.168.0.28:8123/api/frigate/other_instance/mse/api/ws?src=front',
+    'ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws/extra?src=front',
+    'ws://192.168.0.28:8123/api/frigate/marao_test/go2rtc/api/ws?src=front',
+  ]) assert.equal(isManualCameraConsoleMessage(frigate(target)), false, target);
+  for (const reason of [
+    'Error during WebSocket handshake: Unexpected response code: 401',
+    'Error in connection establishment: net::ERR_CONNECTION_REFUSED',
+    'Error during WebSocket handshake: Unexpected response code: 500',
+  ]) {
+    assert.equal(isManualCameraConsoleMessage(frigate('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws?src=front', reason)), false, reason);
+    assert.equal(isManualCameraConsoleMessage(frigate('ws://192.168.0.28:8123/api/frigate/marao_test/go2rtc/ws/api/ws?src=front', reason)), false, reason);
+  }
   for (const source of ['', 'http://192.168.0.28:8123/api/history/period/now', 'http://192.168.0.28:8123/frontend_latest/app.js']) {
     assert.equal(isManualCameraConsoleMessage(message(source)), false);
   }

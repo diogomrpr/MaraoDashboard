@@ -359,10 +359,32 @@ function isManualCameraTransport(url) {
 }
 
 // Chrome attributes WebSocket handshake failures to the opening script, so the Frigate live transport is matched by its message.
-const manualFrigateSocket = /^WebSocket connection to '[^']*\/api\/frigate\/[^/']+\/(?:mse|go2rtc)\/[^']*' failed: /;
+// Only the disposable fixture's missing Frigate backend is expected: the .28 test origin, instance marao_test,
+// the mse or go2rtc/ws live socket, and a handshake refused with 404. Any other host, instance, socket or reason stays an error.
+const fixtureFrigateSockets = new Set(['/api/frigate/marao_test/mse/api/ws', '/api/frigate/marao_test/go2rtc/ws/api/ws']);
+const fixtureFrigateFailure = /^WebSocket connection to '([^']+)' failed: Error during WebSocket handshake: Unexpected response code: 404$/;
+let testHaOrigin;
+function disposableTestOrigin() {
+  if (testHaOrigin !== undefined) return testHaOrigin;
+  // Same file and origin normalization as ha-test/client.js readConfig(); only the URL is used.
+  try { testHaOrigin = new URL(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ha-test', 'local.json'), 'utf8')).url).origin; }
+  catch { testHaOrigin = null; }
+  return testHaOrigin;
+}
+function isFixtureFrigateSocketFailure(text) {
+  const match = fixtureFrigateFailure.exec(text || '');
+  if (!match) return false;
+  const origin = disposableTestOrigin();
+  if (!origin || new URL(origin).hostname !== '192.168.0.28') return false;
+  try {
+    const socket = new URL(match[1]);
+    if (!['ws:', 'wss:'].includes(socket.protocol)) return false;
+    return `${socket.protocol === 'wss:' ? 'https:' : 'http:'}//${socket.host}` === origin && fixtureFrigateSockets.has(socket.pathname);
+  } catch { return false; }
+}
 
 function isManualCameraConsoleMessage(message) {
-  return isManualCameraTransport(message.location?.().url) || manualFrigateSocket.test(message.text?.() || '');
+  return isManualCameraTransport(message.location?.().url) || isFixtureFrigateSocketFailure(message.text?.());
 }
 
 async function cameraRequestLedger(context, { output, scenario, theme, manualTransport = false }) {
