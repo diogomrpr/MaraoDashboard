@@ -358,8 +358,11 @@ function isManualCameraTransport(url) {
   catch { return false; }
 }
 
+// Chrome attributes WebSocket handshake failures to the opening script, so the Frigate live transport is matched by its message.
+const manualFrigateSocket = /^WebSocket connection to '[^']*\/api\/frigate\/[^/']+\/(?:mse|go2rtc)\/[^']*' failed: /;
+
 function isManualCameraConsoleMessage(message) {
-  return isManualCameraTransport(message.location?.().url);
+  return isManualCameraTransport(message.location?.().url) || manualFrigateSocket.test(message.text?.() || '');
 }
 
 async function cameraRequestLedger(context, { output, scenario, theme, manualTransport = false }) {

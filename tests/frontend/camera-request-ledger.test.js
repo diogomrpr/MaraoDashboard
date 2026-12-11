@@ -15,6 +15,12 @@ test('manual camera console exclusion requires an exact camera transport source'
   const message = url => ({ location: () => ({ url }), text: () => 'Failed to load resource: 400' });
   assert.equal(isManualCameraConsoleMessage(message(url)), true);
   assert.equal(isManualCameraConsoleMessage(message('http://192.168.0.28:8123/api/camera_proxy_stream/camera.safe')), true);
+  // Native Frigate live view opens websockets; the fixture has no Frigate backend, so they fail by design.
+  const socket = path => ({ location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
+    text: () => `WebSocket connection to 'ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front' failed: Error during WebSocket handshake: Unexpected response code: 404` });
+  assert.equal(isManualCameraConsoleMessage(socket('mse/api/ws')), true);
+  assert.equal(isManualCameraConsoleMessage(socket('go2rtc/ws/api/ws')), true);
+  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
   for (const source of ['', 'http://192.168.0.28:8123/api/history/period/now', 'http://192.168.0.28:8123/frontend_latest/app.js']) {
     assert.equal(isManualCameraConsoleMessage(message(source)), false);
   }

@@ -30,9 +30,17 @@ async function run(){
    await nav.locator('[data-overflow]').tap();assert.ok(await bar.locator('.overflow a').count());await nav.locator('[data-overflow]').tap();
    const route=nav.locator('[data-route]:not([disabled])').first();await route.tap();await page.waitForURL('**/marao-dashboard/overview');await nav.waitFor({state:'visible'});assert.equal(await bar.count(),1);
    const point=await route.boundingBox(),cdp=await context.newCDPSession(page);
-   const navigation=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame());
    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x:point.x+point.width/2,y:point.y+point.height/2}]});
-   await navigation;await nav.waitFor({state:'visible'});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+   const menu=bar.locator('dialog.maintenance');await menu.waitFor({state:'visible'});
+   // The sheet opens under the finger; release away from it so the hold itself does not press a sheet action.
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{id:1,x:point.x+point.width/2,y:80}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+   await menu.waitFor({state:'visible'});
+   await Promise.all([
+     page.waitForEvent('framenavigated',frame=>frame===page.mainFrame()),
+     menu.locator('[data-refresh]').tap({noWaitAfter:true}),
+   ]);
+   await nav.waitFor({state:'visible'});
    await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page,version);assert.equal(new URL(page.url()).pathname,'/marao-dashboard/overview');assert.equal(await bar.count(),1);
    assert.deepEqual(await saved(),before,'Explicit refresh changed saved dashboard data');assert.deepEqual(services,[]);assert.deepEqual(errors.filter(item=>!item?.manual_camera_transport),[]);
    await page.screenshot({path:path.join(output,'navbar-android.png'),scale:'css'});
