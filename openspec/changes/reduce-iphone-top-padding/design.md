@@ -76,3 +76,5 @@ Use the effective top inset as the only layout trigger within the active fullscr
 - **HA layout internals can change.** A hidden placeholder or nested card is a poor anchor for a leading-margin rule. Scope to the layout-owned first visible item and review both layout types, including direct entry and active-view replacement.
 - **Saved omission changes what users see.** Document the two-second Maintenance path and how to opt back in. Keep explicit values and omissions intact when settings are merely opened or unrelated fields are saved.
 - **Installation and device evidence answer different questions.** The future frontend-only sync verifies served assets. Diogo's Companion app check establishes the physical status-bar alignment. The planning artifacts supply neither result.
+
+- QA loop 3 (N4, Diogo iPhone check): with the shortcut row enabled and a positive inset, the row itself is the flush first item (0px below the safe-area boundary) and the row-to-first-card gap is the ordinary card/section gap; row-disabled layout unchanged.

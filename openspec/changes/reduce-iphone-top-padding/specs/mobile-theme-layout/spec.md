@@ -45,6 +45,14 @@ Top and side clearance SHALL track current insets across devices and orientation
 - **AND** when a shortcut row or authored header precedes the cards, the first card follows that content in normal flow
 - **AND** subsequent card margins and inter-card gaps retain their existing values
 
+#### Scenario: Edit/refresh action row is shown with a positive top inset
+- **WHEN** a fullscreen Sections or Masonry view, on any page and any notched device, has a positive effective top inset and the edit/refresh action row (the shortcut row) is enabled
+- **THEN** the action row's top edge SHALL sit at the lower safe-area boundary with a 0px gap, the same offset the first visible card gets when the row is disabled
+- **AND** there SHALL be no empty band between the safe-area boundary and the action row, and the row SHALL NOT receive the view's old top padding
+- **AND** the vertical gap between the action row's bottom edge and the first visible card or occupied section SHALL equal the dashboard's ordinary card/section gap for that layout (not 0px and not the pre-change top padding)
+- **AND** both supported Sections markups SHALL follow the same rule
+- **AND** with the action row disabled the layout SHALL be unchanged from the "Positive top inset in Sections and Masonry" scenario
+
 #### Scenario: Empty sections precede the first occupied section
 - **WHEN** flush layout is active in a fullscreen Marao Sections view (effective top inset > 0) and one or more sections before the first occupied section have no visible card or badge and no authored background
 - **THEN** those empty sections SHALL collapse and SHALL leave no gap
