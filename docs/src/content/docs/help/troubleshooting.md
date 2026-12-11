@@ -19,7 +19,7 @@ If Home Assistant's view tabs appear, Home Assistant has loaded the dashboard. M
 
 The registered `MaraoFrontend.js` contains the configured navbar, its cache recovery action, and ordinary card controls such as lights and sensors. These work as soon as Home Assistant supplies their configuration, even if a release check or a separate script fails. Opening a feature such as the card editor loads its own code on demand.
 
-On a dashboard with Marao navigation enabled, use the main page's cache button or hold the navbar for two seconds to reach cache recovery. If only the bottom **Clear cache and reload** button is available, tap it. If the browser cannot execute `MaraoFrontend.js` itself, open the Companion app settings and select **Reset frontend cache**, or hard-refresh the external address in a browser. [Home Assistant cache recovery instructions](https://www.home-assistant.io/faq/#the-home-assistant-user-interface-is-acting-weird)
+On a dashboard with Marao navigation enabled, hold the navbar for two seconds. Administrators can select **Clear cache and refresh** in **Maintenance**. For regular users, the hold refreshes the frontend directly. The main-page cache button is off by default and appears only when you enable **Marao settings → Dashboard shortcuts → Show cache reset button**. If only the bottom **Clear cache and reload** button is available, tap it. If the browser cannot execute `MaraoFrontend.js` itself, open the Companion app settings and select **Reset frontend cache**, or hard-refresh the external address in a browser. [Home Assistant cache recovery instructions](https://www.home-assistant.io/faq/#the-home-assistant-user-interface-is-acting-weird)
 
 If the problem persists, these details help identify the cause.
 

@@ -49,7 +49,12 @@ export function buildAuthoringMetadata(packageVersion) {
     const docs=documentedCards.find(card=>card.id===id),properties={type:{const:docs.config.type},...common};
     for(const field of docs.fields)properties[field.path]||=fieldSchema(field);
     if(id==='camera-events')Object.assign(properties,{cameras:{type:'array',items:{type:'object',required:['entity'],properties:{entity},additionalProperties:true}},columns:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:100}});
-    else Object.assign(properties,{routes:{type:'array',items:{type:'object',required:['label'],properties:{path:text,url:text,label:text,icon:text},additionalProperties:true}},current_room:currentRoom});
+    else Object.assign(properties,{
+      routes:{type:'array',items:{type:'object',required:['label'],properties:{path:text,url:text,label:text,icon:text},additionalProperties:true}},
+      current_room:currentRoom,
+      show_cache_reset:{type:'boolean'},
+      show_editor_button:{type:'boolean'},
+    });
     cards.push({type:docs.config.type,title:docs.title,domains:docs.domains,documentation_url:`https://diogomrpr.github.io/MaraoDashboard/cards/${docs.slug}/`,examples:[docs.config],notes:docs.notes,schema:{type:'object',required:['type'],properties,additionalProperties:true}});
   }
   const generic=catalog.cards.map(entry=>{

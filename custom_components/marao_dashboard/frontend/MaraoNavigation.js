@@ -902,7 +902,10 @@ const leadingLayoutStyles = {
     .wrapper.top-margin { margin-top: 0 !important; }
     .wrapper > .container { padding-top: 0 !important; }
     .wrapper > .container .content:not(.hidden, [hidden]) >
-      :nth-child(1 of .section:not(.hidden, [hidden]):has(> .section-container:not(.hidden, [hidden]) > hui-section:not([hidden])))
+      .section[data-marao-section-content="empty"]:has(~ .section[data-marao-section-content="occupied"])
+      { display: none; }
+    .wrapper > .container .content:not(.hidden, [hidden]) >
+      .section[data-marao-section-content="occupied"]
       > .section-container { padding-top: 0 !important; margin-top: 0 !important; }
   `,
   'hui-masonry-view': `
@@ -917,13 +920,58 @@ export function shouldFlushTop(effectiveInsetPx, isActiveFullscreenView) {
   return isActiveFullscreenView && effectiveInsetPx > 0;
 }
 
-function syncLeadingLayout(layout, style) {
+function watchLeadingSection(root) {
+  const marker = 'data-marao-section-content';
+  const marked = new Set();
+  const observer = new MutationObserver(update);
+  const observe = target => observer.observe(target, {
+    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'],
+  });
+  // HA renders grid cards inside a shadow root. Walk only as far as the
+  // first visible card or badge, without entering card internals.
+  function hasVisibleContent(element) {
+    if (element.matches('.hidden, [hidden]')) return false;
+    if (element.matches('hui-card, hui-badge, hui-error-card')) return true;
+    if (Array.from(element.children).some(hasVisibleContent)) return true;
+    if (!element.shadowRoot) return false;
+    observe(element.shadowRoot);
+    return Array.from(element.shadowRoot.children).some(hasVisibleContent);
+  }
+  function update() {
+    observer.disconnect();
+    observe(root);
+    const previous = new Set(marked);
+    marked.clear();
+    for (const section of root.querySelectorAll('.content:not(.hidden, [hidden]) > .section:not(.hidden, [hidden])')) {
+      const wrapper = section.querySelector(':scope > .section-container:not(.hidden, [hidden])');
+      const content = wrapper?.querySelector(':scope > hui-section:not(.hidden, [hidden])');
+      if (!content) continue;
+      const occupied = hasVisibleContent(content);
+      section.setAttribute(marker, occupied ? 'occupied' : 'empty');
+      marked.add(section);
+      previous.delete(section);
+      if (occupied) break;
+    }
+    for (const section of previous) section.removeAttribute(marker);
+  }
+  update();
+  return () => {
+    observer.disconnect();
+    for (const section of marked) section.removeAttribute(marker);
+  };
+}
+
+function syncLeadingLayout(layout, state) {
+  const {style} = state;
   const shadow = layout?.shadowRoot ?? null;
   if (style.parentNode === shadow) return;
+  state.stopLeadingSection?.();
+  state.stopLeadingSection = null;
   style.remove();
   if (shadow) {
     style.textContent = leadingLayoutStyles[layout.localName];
     shadow.append(style);
+    if (layout.localName === 'hui-sections-view') state.stopLeadingSection = watchLeadingSection(shadow);
   }
 }
 
@@ -935,7 +983,7 @@ function syncFullscreenTop(view, active) {
       state.content.disconnect();
       state.resize.disconnect();
       state.layout?.removeEventListener('ll-upgrade', applyFullscreen);
-      syncLeadingLayout(null, state.style);
+      syncLeadingLayout(null, state);
       state.probe.remove();
       topFlushViews.delete(view);
     }
@@ -969,7 +1017,7 @@ function syncFullscreenTop(view, active) {
     if (layout && !layout.shadowRoot) layout.addEventListener('ll-upgrade', applyFullscreen, { once: true });
     state.layout = layout;
   }
-  syncLeadingLayout(layout, state.style);
+  syncLeadingLayout(layout, state);
   const targets = [view, view.parentNode, huiView, view.shadowRoot, layout?.shadowRoot];
   if (targets.some((target, index) => target !== state.targets?.[index])) {
     state.content.disconnect();
