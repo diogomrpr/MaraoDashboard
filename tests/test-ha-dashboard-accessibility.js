@@ -163,7 +163,9 @@ async function safeAreaGeometry(page, source) {
     const findNav=root=>{if(!root)return;const n=root.querySelector?.('marao-navbar-card:not([data-marao-navbar-placeholder])');if(n)return n;for(const e of root.querySelectorAll?.('*')||[]){const n=findNav(e.shadowRoot);if(n)return n;}};
     const nav=(navbar||findNav(document))?.shadowRoot.querySelector('nav')?.getBoundingClientRect();
     if(nav && (nav.left<(expected.left||0)-1||nav.right>innerWidth-(expected.right||0)+1))issues.push('Navbar overlaps a safe side edge');
-    const navBottom=/iPhone|iPod/.test(navigator.userAgent)?Math.max(4,(expected.bottom||0)-20):12;
+    const bottom = expected.bottom || 0;
+    // See the shared bottom gap in openspec/specs/navigation-popups/spec.md.
+    const navBottom = /iPhone|iPod/i.test(navigator.userAgent) ? Math.max(24, (bottom - 20) * 2) : 24 + bottom;
     if(nav && Math.abs(innerHeight-nav.bottom-navBottom)>1)issues.push('Navbar ignores the selected bottom inset');
     if(nav && [...(navbar||findNav(document)).shadowRoot.querySelectorAll('.nav a,.nav button')].some(a=>{const r=a.getBoundingClientRect();return r.width<48||r.height<48||r.left<nav.left||r.right>nav.right||r.top<nav.top||r.bottom>nav.bottom;}))issues.push('Navbar touch target is too small or outside its bar');
     return {issues, first:bounds.toJSON(), padding, nav:nav?.toJSON(), top: view.getBoundingClientRect().top,

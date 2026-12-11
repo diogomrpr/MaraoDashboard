@@ -28,8 +28,8 @@ async function run(){
    const bar=page.locator('[data-marao-navigation-surface]'),nav=bar.locator('.nav');await nav.waitFor({state:'visible'});await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page,version);
    assert.equal(await bar.count(),1);assert.equal(await nav.locator('a[href]').count(),0);
    await nav.locator('[data-overflow]').tap();assert.ok(await bar.locator('.overflow a').count());await nav.locator('[data-overflow]').tap();
-   const route=nav.locator('[data-route="0"]');await route.tap();await page.waitForURL('**/marao-dashboard/overview');await nav.waitFor({state:'visible'});assert.equal(await bar.count(),1);
-   const point=await nav.locator('[data-route="0"]').boundingBox(),cdp=await context.newCDPSession(page);
+   const route=nav.locator('[data-route]:not([disabled])').first();await route.tap();await page.waitForURL('**/marao-dashboard/overview');await nav.waitFor({state:'visible'});assert.equal(await bar.count(),1);
+   const point=await route.boundingBox(),cdp=await context.newCDPSession(page);
    const navigation=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame());
    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x:point.x+point.width/2,y:point.y+point.height/2}]});
    await navigation;await nav.waitFor({state:'visible'});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
