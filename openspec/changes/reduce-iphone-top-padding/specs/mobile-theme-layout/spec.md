@@ -45,6 +45,27 @@ Top and side clearance SHALL track current insets across devices and orientation
 - **AND** when a shortcut row or authored header precedes the cards, the first card follows that content in normal flow
 - **AND** subsequent card margins and inter-card gaps retain their existing values
 
+#### Scenario: Empty sections precede the first occupied section
+- **WHEN** flush layout is active in a fullscreen Marao Sections view (effective top inset > 0) and one or more sections before the first occupied section have no visible card or badge and no authored background
+- **THEN** those empty sections SHALL collapse and SHALL leave no gap
+- **AND** the first occupied section SHALL have 0px of leading spacing and later gaps SHALL retain their ordinary values
+
+#### Scenario: An authored background is the first visible item
+- **WHEN** flush layout is active in a Sections view and the first visible section has an authored, visible background but no visible card or badge
+- **THEN** that section SHALL count as occupied and its background SHALL remain visible as the first section item
+
+#### Scenario: Hidden sections and cards precede visible content
+- **WHEN** flush layout is active in a Sections view containing hidden sections or hidden cards
+- **THEN** Marao SHALL ignore hidden sections and hidden cards when finding the first occupied section
+
+#### Scenario: Collapsed sections return when flush layout ends
+- **WHEN** the effective top inset drops to zero, the user leaves Marao, or the user enters edit mode after flush layout has collapsed leading empty sections in a Sections view
+- **THEN** those sections SHALL be visible again and Marao SHALL remove all flush-layout markers from the view and its contents
+
+#### Scenario: Both supported Sections markups follow the same rules
+- **WHEN** flush layout is active in a Sections view on a supported Home Assistant frontend from `20251203.0` onward, with `hui-section` directly inside `.section` or wrapped in `.section-container`
+- **THEN** both markups SHALL follow the same occupancy, leading-spacing and restoration rules
+
 #### Scenario: The effective top inset is zero
 - **WHEN** the local top inset resolves to zero, including on desktop, iPad, a non-notch phone or a host that explicitly supplies zero over a positive fallback
 - **THEN** the view, container and first card keep exactly their pre-change top spacing for the same shortcut visibility, regardless of the side insets

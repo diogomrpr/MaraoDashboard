@@ -27,6 +27,8 @@ Put the decision in one pure predicate, `shouldFlushTop(effectiveInsetPx, isActi
 
 Within the positive-inset branch, inspect the first visible card and the HA layout container that positions it in each layout. Follow the Sections and Masonry shadow roots, including the first occupied column and any intervening wrapper that contributes a leading gap. Both layouts must yield a computed card `margin-top` of `0px` and container `padding-top` of `0px`. Scope the reset to the leading edge and release it with the shell. Subsequent cards, section rows and nested stacks retain their existing gaps.
 
+In both supported Sections markups, collapse empty sections only before the first visible section with a visible card, badge or authored visible background, and restore them when flush layout ends.
+
 Keep the existing prepend operation on every device. The top-right row can mount as soon as navigation is ready and scrolls with the page. When shown, its own box precedes the first card. When hidden, no row, spacer or compensating padding remains.
 
 ### Resolve each existing flag independently
