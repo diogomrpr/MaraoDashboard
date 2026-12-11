@@ -1,0 +1,11 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./d8d37c34a465adcc6d784daf82eb3fbd87d5bc9c2b68f817d4c5447f1794f71d--MaraoCore.js')).core;
+if (core.identity !== 'd8d37c34a465adcc6d784daf82eb3fbd87d5bc9c2b68f817d4c5447f1794f71d') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoNativeCards.js");
+const binding0 = module["MaraoNativeCard"];
+const binding1 = module["nativeCardDefaults"];
+const binding2 = module["nativeCardGridOptions"];
+const binding3 = module["nativeCardSetup"];
+const binding4 = module["nativeCardStub"];
+const binding5 = module["nativeEntitySuggestion"];
+const binding6 = module["registerNativeCards"];
+export {binding0 as MaraoNativeCard, binding1 as nativeCardDefaults, binding2 as nativeCardGridOptions, binding3 as nativeCardSetup, binding4 as nativeCardStub, binding5 as nativeEntitySuggestion, binding6 as registerNativeCards};
