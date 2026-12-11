@@ -661,7 +661,7 @@ export class MaraoNavbarCard extends BaseElement {
       row.setAttribute('data-marao-page-refresh', '');
       // HA flexes every view child; keep the refresh row from absorbing spare height.
       row.attachShadow({ mode: 'open' }).innerHTML = `<style>${pressStyles}
-        :host{display:flex;flex-direction:row!important;justify-content:flex-end;flex-wrap:wrap;gap:8px;box-sizing:border-box;width:100%;min-height:60px;min-width:0;flex:none!important;padding:12px 12px 0;font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}
+        :host{display:flex;flex-direction:row!important;justify-content:flex-end;flex-wrap:wrap;gap:8px;box-sizing:border-box;width:100%;min-height:calc(48px + var(--marao-shortcut-top-padding,12px));min-width:0;flex:none!important;padding:var(--marao-shortcut-top-padding,12px) 12px 0;margin-bottom:var(--marao-shortcut-bottom-gap,0px);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}
         button{display:grid;place-items:center;box-sizing:border-box;min-width:48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);box-shadow:var(--ha-card-box-shadow,0 1px 6px rgba(0,0,0,.12));cursor:pointer;appearance:none;-webkit-appearance:none;-webkit-tap-highlight-color:transparent}
         button:disabled{opacity:.5;cursor:default}button:focus{outline:none}button[hidden]{display:none}
       </style><button type="button" class="frontend-editor"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25M20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button><button type="button" class="frontend-refresh"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.5-2.6L20 7M4 17l2.4 2.6A7 7 0 0 0 17.9 17"/></svg></button>`;
@@ -895,6 +895,8 @@ const fullscreenOriginals = new Map();
 const fullscreenTopInset = 'var(--marao-safe-area-inset-top, var(--safe-area-inset-top, var(--app-safe-area-inset-top, env(safe-area-inset-top, 0px))))';
 const topFlushAttribute = 'data-marao-top-flush';
 const topFlushViews = new Map();
+const masonryVisibleCard = ':not([hidden], hui-card-options)';
+const masonryOccupiedColumn = `#columns:not(.edit-mode) > :nth-child(1 of .column:not([hidden]):has(> ${masonryVisibleCard}))`;
 const leadingLayoutStyles = {
   // The Sections grid already gives its card wrappers zero top margin.
   // Older views have no section container padding to reset.
@@ -911,9 +913,7 @@ const leadingLayoutStyles = {
   `,
   'hui-masonry-view': `
     :host { padding-top: 0 !important; }
-    #columns:not(.edit-mode) >
-      :nth-child(1 of .column:not([hidden]):has(> :not([hidden], hui-card-options)))
-      > :nth-child(1 of :not([hidden], hui-card-options)) { margin-top: 0 !important; }
+    ${masonryOccupiedColumn} > :nth-child(1 of ${masonryVisibleCard}) { margin-top: 0 !important; }
   `,
 };
 
@@ -982,6 +982,41 @@ function syncLeadingLayout(layout, state) {
   }
 }
 
+function shortcutLayoutGap(layout, style) {
+  const shadow = layout?.shadowRoot;
+  if (!shadow) return '0px';
+  if (layout.localName === 'hui-sections-view') {
+    const content = shadow.querySelector('.content:not(.hidden, [hidden])');
+    return content ? getComputedStyle(content).rowGap : '0px';
+  }
+  const column = shadow.querySelector(masonryOccupiedColumn);
+  if (!column) return '0px';
+  const [first, next] = column.querySelectorAll(`:scope > ${masonryVisibleCard}`);
+  if (next) {
+    // Measure the native gap, including any collapsing margins in a block column.
+    return `${next.getBoundingClientRect().top - first.getBoundingClientRect().bottom}px`;
+  }
+  // A single card still has the native margins used to space repeated cards.
+  style.sheet.disabled = true;
+  const {marginTop, marginBottom} = getComputedStyle(first);
+  style.sheet.disabled = false;
+  const top = parseFloat(marginTop), bottom = parseFloat(marginBottom);
+  const display = getComputedStyle(column).display;
+  return `${/flex|grid/.test(display) ? top + bottom : Math.max(top, bottom)}px`;
+}
+
+function syncShortcutRow(row, layout, state) {
+  if (state.row && state.row !== row) {
+    state.row.style.removeProperty('--marao-shortcut-top-padding');
+    state.row.style.removeProperty('--marao-shortcut-bottom-gap');
+  }
+  state.row = row;
+  if (row) {
+    setStyle(row, '--marao-shortcut-top-padding', '0px');
+    setStyle(row, '--marao-shortcut-bottom-gap', shortcutLayoutGap(layout, state.style));
+  }
+}
+
 function syncFullscreenTop(view, active) {
   let state = topFlushViews.get(view);
   if (!active) {
@@ -991,6 +1026,7 @@ function syncFullscreenTop(view, active) {
       state.resize.disconnect();
       state.layout?.removeEventListener('ll-upgrade', applyFullscreen);
       syncLeadingLayout(null, state);
+      syncShortcutRow(null, null, state);
       state.probe.remove();
       topFlushViews.delete(view);
     }
@@ -1025,15 +1061,22 @@ function syncFullscreenTop(view, active) {
     state.layout = layout;
   }
   syncLeadingLayout(layout, state);
-  const targets = [view, view.parentNode, huiView, view.shadowRoot, layout?.shadowRoot];
-  if (targets.some((target, index) => target !== state.targets?.[index])) {
+  const row = flush ? Array.from(view.children).find(child => child.hasAttribute('data-marao-page-refresh')) : null;
+  syncShortcutRow(row, layout, state);
+  const layoutRoot = layout?.shadowRoot;
+  const watchGap = Boolean(row && layoutRoot);
+  const targets = [view, view.parentNode, huiView, view.shadowRoot, layoutRoot];
+  if (watchGap !== state.watchGap || targets.some((target, index) => target !== state.targets?.[index])) {
     state.content.disconnect();
     for (const target of targets) {
       if (target) state.content.observe(target, target === view
         ? { childList: true, attributes: true, attributeFilter: ['class'] }
-        : { childList: true });
+        : watchGap && target === layoutRoot
+          ? { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] }
+          : { childList: true });
     }
     state.targets = targets;
+    state.watchGap = watchGap;
   }
   return flush;
 }

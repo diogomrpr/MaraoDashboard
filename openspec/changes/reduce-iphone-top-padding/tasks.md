@@ -40,4 +40,4 @@ After installing, QA can reload `/marao-dashboard` on disposable HA `192.168.0.2
 
 On a notched iPhone, open a card-first page at the top with shortcuts off. Confirm by eye that the first card meets the bottom of the notch/status-bar area without clipping or an extra gap.
 
-- [ ] Loop 3 (N4): shortcut row flush under the safe area when enabled, ordinary gap to first card; test asserts both gaps (Sections both markups + Masonry)
+- [x] Loop 3 (N4): shortcut row flush under the safe area when enabled, ordinary gap to first card; test asserts both gaps (Sections both markups + Masonry)

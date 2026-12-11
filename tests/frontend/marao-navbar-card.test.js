@@ -108,8 +108,8 @@ test('only an active fullscreen view with a positive top inset flushes', async (
 });
 
 test('leading spacing rules select occupied Masonry columns', () => {
-  const rules = source.slice(source.indexOf('const leadingLayoutStyles'), source.indexOf('export function shouldFlushTop'))
-    .replace(/\s+/g, ' ');
+  const stylesSource = source.slice(source.indexOf('const masonryVisibleCard'), source.indexOf('export function shouldFlushTop'));
+  const rules = new Function(stylesSource + ';return leadingLayoutStyles;')()['hui-masonry-view'].replace(/\s+/g, ' ');
   assert.ok(rules.includes('#columns:not(.edit-mode) > '
     + ':nth-child(1 of .column:not([hidden]):has(> :not([hidden], hui-card-options))) '
     + '> :nth-child(1 of :not([hidden], hui-card-options))'));
@@ -126,7 +126,7 @@ test('Sections flush the first occupied section and preserve later spacing', asy
     return;
   }
   t.after(() => browser.close());
-  const layoutSource = source.slice(source.indexOf('const leadingLayoutStyles'), source.indexOf('function syncFullscreenTop'))
+  const layoutSource = source.slice(source.indexOf('const masonryVisibleCard'), source.indexOf('function shortcutLayoutGap'))
     .replace('export function shouldFlushTop', 'function shouldFlushTop');
   for (const [markup, wrapped] of [['direct hui-section', false], ['wrapped hui-section', true]]) {
     await t.test(markup, async t => {
@@ -247,6 +247,162 @@ test('Sections flush the first occupied section and preserve later spacing', asy
       assert.deepEqual(result.beforeDetach, flush);
       assert.deepEqual(result.restoredAfterDetach, restored);
       assert.deepEqual(result.markersAfterMutation, []);
+    });
+  }
+});
+
+test('Fullscreen shortcuts meet the safe area and preserve the ordinary layout gap', async t => {
+  let browser;
+  try {
+    const {chromium} = await import('playwright');
+    browser = await chromium.launch({channel: 'chrome', headless: true, timeout: 5000});
+  } catch (error) {
+    t.skip(`Chrome unavailable: ${error.message.split('\n')[0]}`);
+    return;
+  }
+  t.after(() => browser.close());
+  const {pressStyles} = await import('../../custom_components/marao_dashboard/frontend/MaraoPressFeedback.js');
+  const fullscreenSource = source.slice(source.indexOf('const fullscreenUsers'), source.indexOf('export function registerNavigation'))
+    .replaceAll('export ', '');
+  const rowMethod = source.slice(source.indexOf('  _syncPageRefresh()'), source.indexOf('  _updateCurrent()'));
+  for (const markup of ['direct hui-section', 'wrapped hui-section', 'Masonry']) {
+    await t.test(markup, async t => {
+      const page = await browser.newPage({offline: true});
+      t.after(() => page.close());
+      await page.setContent('<style>body{margin:0}</style><hui-root></hui-root>');
+      const result = await page.evaluate(async ({fullscreenSource, rowMethod, pressStyles, markup}) => {
+        const {fullscreenUsers, applyFullscreen} = new Function(
+          'window', 'safeArea', 'navbarMainPage', 'navbarBottomGap', 'navbarHasUsableDestination',
+          fullscreenSource + ';return {fullscreenUsers, applyFullscreen};',
+        )({location: new URL('http://offline.test/marao-dashboard/home')}, () => '0px', () => true, () => '24px', () => true);
+        const syncPageRefresh = new Function('pressStyles', 'navbarMainPage', 'bindPressFeedback', 'localize',
+          `return ({${rowMethod}})._syncPageRefresh;`,
+        )(pressStyles, () => true, () => ({destroy() {}}), key => key);
+        const root = document.querySelector('hui-root');
+        root.lovelace = {};
+        root.attachShadow({mode: 'open'}).innerHTML = `
+          <style>#view{display:flex;flex-direction:column;--view-container-padding-top:9px}</style>
+          <div id="view"><hui-view></hui-view></div>
+          <marao-navbar-card></marao-navbar-card>`;
+        const view = root.shadowRoot.querySelector('#view');
+        const navbar = root.shadowRoot.querySelector('marao-navbar-card');
+        navbar._config = {dashboard_root: 'marao-dashboard', show_cache_reset: false};
+        navbar._view = () => view;
+        navbar._root = () => root;
+        const masonry = markup === 'Masonry';
+        const layout = view.firstElementChild.appendChild(document.createElement(masonry ? 'hui-masonry-view' : 'hui-sections-view'));
+        const shadow = layout.attachShadow({mode: 'open'});
+        const card = '<hui-card></hui-card>';
+        const sectionContent = `<hui-section>${card}</hui-section>`;
+        const section = `<div class="section">${markup === 'wrapped hui-section'
+          ? `<div class="section-container">${sectionContent}</div>` : sectionContent}</div>`;
+        shadow.innerHTML = masonry ? `
+          <style>
+            :host{display:block;padding-top:4px}
+            #columns{display:flex}
+            .column{display:flex;flex-direction:column}
+            .column.native{display:block}
+            hui-card{display:block;height:32px;margin:4px 4px 8px}
+          </style>
+          <div id="columns"><div class="column">${card.repeat(2)}</div></div>` : `
+          <style>
+            :host{display:block;--row-gap:16px}
+            .wrapper{padding-top:7px}
+            .container{padding-top:11px}
+            .content{display:grid;row-gap:var(--row-gap)}
+            .section-container{padding-top:8px;margin-top:6px}
+            hui-section,hui-card{display:block}
+            hui-card{height:32px}
+          </style>
+          <div class="wrapper"><div class="container"><div class="content">${section.repeat(2)}</div></div></div>`;
+        const [first, second] = shadow.querySelectorAll('hui-card');
+        const [firstItem, secondItem] = masonry ? [first, second] : shadow.querySelectorAll('.section');
+        const setInset = value => view.style.setProperty('--marao-safe-area-inset-top', `${value}px`);
+        const toggleRow = async enabled => {
+          navbar._config.show_cache_reset = enabled;
+          syncPageRefresh.call(navbar);
+          await Promise.resolve();
+        };
+        const snapshot = () => {
+          const row = view.querySelector('[data-marao-page-refresh]');
+          const bounds = row?.getBoundingClientRect();
+          return {
+            flush: view.hasAttribute('data-marao-top-flush'),
+            viewPadding: getComputedStyle(view).paddingTop,
+            firstTop: first.getBoundingClientRect().top,
+            ordinaryGap: secondItem.getBoundingClientRect().top - firstItem.getBoundingClientRect().bottom,
+            leadingSpacing: masonry
+              ? [getComputedStyle(layout).paddingTop, getComputedStyle(first).marginTop]
+              : ['.wrapper', '.container', '.section-container'].map(selector => {
+                const element = shadow.querySelector(selector);
+                return element ? getComputedStyle(element).paddingTop : null;
+              }),
+            sheets: shadow.querySelectorAll('style').length,
+            row: row && {
+              top: bounds.top, height: bounds.height,
+              buttonTop: row.shadowRoot.querySelector('.frontend-refresh').getBoundingClientRect().top,
+              padding: getComputedStyle(row).paddingTop,
+              gap: first.getBoundingClientRect().top - bounds.bottom,
+            },
+          };
+        };
+        await toggleRow(true);
+        const original = snapshot();
+        fullscreenUsers.add(navbar);
+        applyFullscreen();
+        const zero = snapshot();
+        setInset(47);
+        applyFullscreen();
+        const on = snapshot();
+        setInset(0);
+        applyFullscreen();
+        const rotated = snapshot();
+        setInset(47);
+        applyFullscreen();
+        await toggleRow(false);
+        const off = snapshot();
+        const detachedStyle = navbar._pageRefresh.style.cssText;
+        await toggleRow(true);
+        const reenabled = snapshot();
+        let nativeMasonry;
+        if (masonry) {
+          first.parentElement.classList.add('native');
+          await Promise.resolve();
+          const pair = snapshot();
+          second.remove();
+          await Promise.resolve();
+          nativeMasonry = {pair, single: snapshot()};
+          first.parentElement.append(second);
+          first.parentElement.classList.remove('native');
+        }
+        root.lovelace.editMode = true;
+        applyFullscreen();
+        const editing = snapshot();
+        return {original, zero, on, rotated, off, detachedStyle, reenabled, nativeMasonry, editing};
+      }, {fullscreenSource, rowMethod, pressStyles, markup});
+
+      const {original, zero, on, rotated, off, detachedStyle, reenabled, nativeMasonry, editing} = result;
+      assert.equal(zero.flush, false);
+      assert.equal(zero.viewPadding, '9px');
+      assert.deepEqual(zero.leadingSpacing, original.leadingSpacing);
+      assert.deepEqual(zero.row, {top: 9, height: 60, buttonTop: 21, padding: '12px', gap: original.row.gap});
+      assert.equal(zero.sheets, 1);
+      assert.deepEqual(rotated, zero);
+      assert.deepEqual(editing, original);
+      assert.equal(on.flush, true);
+      assert.equal(on.viewPadding, '47px');
+      assert.equal(on.ordinaryGap, markup === 'Masonry' ? 12 : 16);
+      assert.deepEqual(on.row, {top: 47, height: 48, buttonTop: 47, padding: '0px', gap: on.ordinaryGap});
+      assert.deepEqual(on.leadingSpacing, off.leadingSpacing);
+      assert.deepEqual(off, {...on, firstTop: 47, row: null});
+      assert.equal(on.sheets, 2);
+      assert.equal(detachedStyle, '');
+      assert.deepEqual(reenabled, on);
+      if (nativeMasonry) {
+        assert.equal(nativeMasonry.pair.ordinaryGap, 8);
+        assert.equal(nativeMasonry.pair.row.gap, nativeMasonry.pair.ordinaryGap);
+        assert.equal(nativeMasonry.single.row.gap, nativeMasonry.pair.ordinaryGap);
+      }
     });
   }
 });
