@@ -2,6 +2,7 @@ import { cardFormMethods } from './card-form-tools.js';
 import { bindCardDrag } from "./editor-drag.js";
 import "./panel.css";
 import { cameraTitleFields, formData, patchForm, sameFormValue, sensorThresholdError, MAIN_PAGE_BUTTONS } from "./editor-model.js";
+import { updateDashboardShortcuts } from "./dashboard-settings-validation.js";
 
 import {
   cardForEntity,
@@ -777,18 +778,21 @@ class MaraoDashboardPanel extends HTMLElement {
 
   _mountGeneralForm(host) {
     const config = this._model, pages = config.config_version === 2;
-    const data = { name: config.name || "", slug: config.slug || "", theme: config.theme || "", icon: config.icon || "", ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key]) => [key, config[key] !== false])), ...(pages ? { landing_page: config.landing_page } : {}) };
+    const data = { name: config.name || "", slug: config.slug || "", theme: config.theme || "", icon: config.icon || "", ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key]) => [key, config[key] === true])), ...(pages ? { landing_page: config.landing_page } : {}) };
     const themes = Object.keys(this._hass?.themes?.themes || {}).sort().map((theme) => ({ value: theme, label: theme }));
     this._mountForm(host, data, [
       this._schema("name", "Dashboard name", { text: {} }, true),
       this._schema("slug", "URL slug", { text: {} }),
       this._schema("theme", "Theme", { select: { mode: "dropdown", custom_value: true, options: themes } }),
       this._schema("icon", "Icon", { icon: {} }),
-      ...MAIN_PAGE_BUTTONS.map(([key, label], index) => ({ ...this._schema(key, label, { boolean: {} }), helper: index ? this._l('Hold the navbar for 3 seconds to open Maintenance.') : '' })),
+      ...MAIN_PAGE_BUTTONS.map(([key, label], index) => ({ ...this._schema(key, label, { boolean: {} }), helper: index ? this._l('Hold the navbar for 2 seconds to open Maintenance.') : '' })),
       ...(pages ? [this._schema('landing_page', 'Landing page', { select: { mode: 'dropdown', options: this._availablePages().map(page => ({ value: page.path, label: page.name })) } }, true)] : []),
     ], (value) => {
       const landing = this._model.landing_page;
-      Object.assign(this._model, value);
+      const fields = {...value};
+      for (const [key] of MAIN_PAGE_BUTTONS) delete fields[key];
+      Object.assign(this._model, fields);
+      updateDashboardShortcuts(this._model, value);
       this._setDirty();
       if (this._model.config_version === 2 && landing !== this._model.landing_page) this._refreshPages();
     });

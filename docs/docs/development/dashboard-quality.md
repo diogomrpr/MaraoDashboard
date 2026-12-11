@@ -247,13 +247,16 @@ the action it affects.
   also retain that content; they must not rebuild tall cards or duplicate listeners.
 - Avoid nested scrolling except inside a bounded popup.
 
-Resolve each safe edge from the Marao development override, locally inherited
+Resolve each safe edge from the Marao development override, inherited
 Home Assistant `--safe-area-inset-*`, then browser `env(safe-area-inset-*, 0px)`.
-Home Assistant incorporates app-provided insets; an explicit local zero remains
-authoritative when a host already protects that edge. The active page owns top
-and side clearance once, preserving normal spacing. Restore owned styles and
-priorities on view replacement or route exit. Preserve the accepted compact
-iPhone navbar offset; never assume a fixed cutout or home-indicator size.
+For fullscreen top clearance, consult `--app-safe-area-inset-top` before the
+browser fallback. An explicit local zero remains authoritative. At a positive
+effective top inset, the active fullscreen page uses exactly that inset once.
+Remove only the leading Sections or Masonry spacing so a card-first layout meets
+the safe-area boundary. Preserve ordinary spacing at zero inset, authored headers
+and in-flow shortcuts, and the gaps between subsequent cards. Restore owned
+styles and priorities on view replacement or route exit. Preserve the compact
+iPhone navbar offset and resolve it from the current safe area.
 
 ### Montserrat and scaling
 

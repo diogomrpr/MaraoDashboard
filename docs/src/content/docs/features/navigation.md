@@ -7,7 +7,9 @@ Marao's floating navbar stays in one row and leaves room for the phone's safe ar
 
 Swipe left across the floating bar for the next configured page or right for the previous one. The order includes pages under **More destinations** and stops at either end. The current-room shortcut and popup links remain available by tap.
 
-Configure navigation once in [dashboard settings](../../start/dashboard/). Administrators can hold the bar for two seconds to open editing, settings and cache maintenance. Short taps still navigate. Regular users do not receive administrator settings or editing controls.
+Configure navigation once in dashboard settings. Administrators can hold the bar for two seconds, then choose **Maintenance → Edit dashboard** or **Clear cache and refresh**. A two-second hold refreshes the frontend directly for regular users. Short taps navigate. [Dashboard settings](../../start/dashboard/)
+
+The main-page shortcuts are off by default. To place either shortcut above the cards, open **Marao settings** from the hold menu, turn on **Show cache reset button** or **Show editor button** under **Dashboard shortcuts**, and save. The edit shortcut requires administrator access and an available editor.
 
 ## Follow the current room
 

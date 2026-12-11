@@ -33,6 +33,20 @@ function blocked(result) {
   for(const key of ['config','patch','config_hash'])assert.equal(Object.hasOwn(result,key),false,key);
 }
 
+test('navbar authoring accepts only booleans for both main-page shortcuts', () => {
+  const navbar = structuredClone(documentedCards.find(card => card.id === 'navbar').config);
+  for (const flag of ['show_cache_reset', 'show_editor_button']) {
+    for (const value of [true, false]) {
+      const result = validateDashboard({config: documentFor({...navbar, [flag]: value})});
+      assert.equal(result.valid, true, JSON.stringify(result.diagnostics));
+    }
+    const result = validateDashboard({config: documentFor({...navbar, [flag]: 'true'})});
+    assert.equal(result.valid, false);
+    assert.ok(result.diagnostics.some(diagnostic =>
+      diagnostic.path === owner + '/' + flag && diagnostic.message === 'Expected boolean.'));
+  }
+});
+
 test('metadata covers public native types, documented examples, aliases and audited defaults',()=>{
   for(const type of Object.values(NATIVE_CARD_TYPES))assert.ok(metadata.cards.some(card=>card.type===type),type);
   for(const docs of documentedCards) {
