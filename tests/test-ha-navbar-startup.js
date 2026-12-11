@@ -12,16 +12,16 @@ async function run(){
  const ws=await connect(config),digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
  const saved=async()=>{
   const dashboard=await ws.call({type:'lovelace/config',url_path:'marao-dashboard'});
-  if(/^[a-f0-9]{64}$/.test(version)) return {dashboard:digest(dashboard)};
+  if(prepared.mode==='native') return {dashboard:digest(dashboard)};
   const value=await ws.call({type:'marao_dashboard/config/get'});
   // The management payload also contains changing entity state; compare the saved source, history and generated document.
   return {source:digest(value.config),history:digest(value.history),generated:digest(dashboard)};
  };
  const before=await saved(),browser=await chromium.launch(),context=await browser.newContext({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
- const page=await context.newPage(),errors=[],services=[],output=artifactDirectory('navbar-startup-ha');
+ const page=await context.newPage(),errors=[],services=[],saves=[],output=artifactDirectory('navbar-startup-ha');
  page.on('pageerror',error=>errors.push(error.message));
  page.on('console',message=>{if(['warning','error'].includes(message.type())){errors.push(require('./camera-request-ledger').isManualCameraConsoleMessage(message)?{manual_camera_transport:true,message:message.text()}:message.text());fs.writeFileSync(path.join(output,'browser-diagnostics.json'),JSON.stringify(errors),{mode:0o600});}});
- page.on('websocket',socket=>socket.on('framesent',frame=>{try{const value=JSON.parse(frame.payload);if(value.type==='call_service')services.push(value.type);}catch{}}));
+ page.on('websocket',socket=>socket.on('framesent',frame=>{try{const value=JSON.parse(frame.payload);if(value.type==='call_service')services.push(value.type);if(value.type==='lovelace/config/save')saves.push(value.type);}catch{}}));
  try{
    await context.addInitScript(setBrowserToken,{hassUrl:config.url,...accessToken(config)});
    await page.goto(config.url+'/marao-dashboard/rooms');
@@ -42,7 +42,7 @@ async function run(){
    ]);
    await nav.waitFor({state:'visible'});
    await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page,version);assert.equal(new URL(page.url()).pathname,'/marao-dashboard/overview');assert.equal(await bar.count(),1);
-   assert.deepEqual(await saved(),before,'Explicit refresh changed saved dashboard data');assert.deepEqual(services,[]);assert.deepEqual(errors.filter(item=>!item?.manual_camera_transport),[]);
+   assert.deepEqual(await saved(),before,'Explicit refresh changed saved dashboard data');assert.deepEqual(services,[]);assert.deepEqual(saves,[],'Explicit refresh saved the dashboard');assert.deepEqual(errors.filter(item=>!item?.manual_camera_transport),[]);
    await page.screenshot({path:path.join(output,'navbar-android.png'),scale:'css'});
    const result={version:version||null,configPreserved:true,oneNavbar:true,overflow:true,routeTransition:true,touchRefresh:true,services:services.length,errors,physicalPhone:false};
    fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({output,...result}));
