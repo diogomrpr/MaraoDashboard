@@ -22,7 +22,7 @@ test('manual camera console exclusion requires an exact camera transport source'
   // The console predicate uses the configured origin (.28:8123 when no private config exists), so build the real message from that origin.
   let configured = 'http://192.168.0.28:8123';
   try {
-    const url = new URL(JSON.parse(fs.readFileSync(new URL('../../ha-test/local.json', import.meta.url), 'utf8')).url);
+    const url = new URL(JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'ha-test', 'local.json'), 'utf8')).url);
     if (['http:', 'https:'].includes(url.protocol) && url.hostname === '192.168.0.28') configured = url.origin;
   } catch {}
   const configuredSocket = `${configured.startsWith('https:') ? 'wss:' : 'ws:'}//${new URL(configured).host}`;
