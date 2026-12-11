@@ -79,3 +79,4 @@ Use the effective top inset as the only layout trigger within the active fullscr
 
 - QA loop 3 (N4, Diogo iPhone check): with the shortcut row enabled and a positive inset, the row itself is the flush first item (0px below the safe-area boundary) and the row-to-first-card gap is the ordinary card/section gap; row-disabled layout unchanged.
 - Known limitations accepted for 0.44.0 (Lead, loop 3): with the shortcut row on, an authored view header or badges get about 24px from the row; an active authored sidebar tab on a phone gets 0px; the gap is measured once and refreshes only on resize or reload. These are deferred to a follow-up hardening change and are outside the buttons-on scenario.
+- QA loop 4 (N5, Diogo iPhone check): the flush target with the shortcut row on is the visible button top, not the row box; the row min-height, centring and button margins must not offset the buttons.
