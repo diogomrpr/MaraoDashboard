@@ -11,8 +11,9 @@ async function run(){
  assert.equal(new URL(config.url).hostname,'192.168.0.28');
  const ws=await connect(config),digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
  const saved=async()=>{
-  const value=await ws.call({type:'marao_dashboard/config/get'});
   const dashboard=await ws.call({type:'lovelace/config',url_path:'marao-dashboard'});
+  if(/^[a-f0-9]{64}$/.test(version)) return {dashboard:digest(dashboard)};
+  const value=await ws.call({type:'marao_dashboard/config/get'});
   // The management payload also contains changing entity state; compare the saved source, history and generated document.
   return {source:digest(value.config),history:digest(value.history),generated:digest(dashboard)};
  };
@@ -24,7 +25,7 @@ async function run(){
  try{
    await context.addInitScript(setBrowserToken,{hassUrl:config.url,...accessToken(config)});
    await page.goto(config.url+'/marao-dashboard/rooms');
-   const bar=page.locator('[data-marao-navigation-surface]'),nav=bar.locator('.nav');await nav.waitFor({state:'visible'});await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page);
+   const bar=page.locator('[data-marao-navigation-surface]'),nav=bar.locator('.nav');await nav.waitFor({state:'visible'});await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page,version);
    assert.equal(await bar.count(),1);assert.equal(await nav.locator('a[href]').count(),0);
    await nav.locator('[data-overflow]').tap();assert.ok(await bar.locator('.overflow a').count());await nav.locator('[data-overflow]').tap();
    const route=nav.locator('[data-route="0"]');await route.tap();await page.waitForURL('**/marao-dashboard/overview');await nav.waitFor({state:'visible'});assert.equal(await bar.count(),1);
@@ -32,8 +33,8 @@ async function run(){
    const navigation=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame());
    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,x:point.x+point.width/2,y:point.y+point.height/2}]});
    await navigation;await nav.waitFor({state:'visible'});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
-   await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page);assert.equal(new URL(page.url()).pathname,'/marao-dashboard/overview');assert.equal(await bar.count(),1);
-   assert.deepEqual(await saved(),before,'Explicit refresh changed saved source, generated configuration or history');assert.deepEqual(services,[]);assert.deepEqual(errors.filter(item=>!item?.manual_camera_transport),[]);
+   await page.waitForFunction(()=>window.MaraoDashboard?.popupScrollGuardInstalled);await assertCurrentFrontend(page,version);assert.equal(new URL(page.url()).pathname,'/marao-dashboard/overview');assert.equal(await bar.count(),1);
+   assert.deepEqual(await saved(),before,'Explicit refresh changed saved dashboard data');assert.deepEqual(services,[]);assert.deepEqual(errors.filter(item=>!item?.manual_camera_transport),[]);
    await page.screenshot({path:path.join(output,'navbar-android.png'),scale:'css'});
    const result={version:version||null,configPreserved:true,oneNavbar:true,overflow:true,routeTransition:true,touchRefresh:true,services:services.length,errors,physicalPhone:false};
    fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({output,...result}));

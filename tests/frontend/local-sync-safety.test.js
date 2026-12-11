@@ -7,36 +7,57 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { changePlan, composeDashboard, patchPackages, referencedEntities, targetKey } = require("../../ha-test/prepare.js");
-const { assertCurrentFrontend, fingerprint, readConfig } = require("../../ha-test/client.js");
+const { assertCurrentFrontend, fingerprint, readConfig, rememberInstalledFrontend, repoRoot } = require("../../ha-test/client.js");
 
-test('current frontend waits for late card imports and rejects stale fingerprints within a bound', async () => {
+test('without a recorded identity, readiness waits for both legacy modules at the workspace fingerprint', async () => {
+  const version = fingerprint(path.join(repoRoot, 'custom_components/marao_dashboard/frontend'));
   let disposed = false;
   await assertCurrentFrontend({ async waitForFunction(predicate, expected, options) {
+    assert.equal(expected, version);
     assert.deepEqual(options, { timeout: 15000, polling: 50 });
-    const entries = [{ name: 'http://test/MaraoDashboard.js?v=current' }];
+    const entries = [{ name: 'http://test/MaraoDashboard.js?v=' + version }];
     const check = vm.runInNewContext('(' + predicate.toString() + ')', { URL, performance: { getEntriesByType: () => entries } });
     assert.equal(check(expected), false, 'the early navbar does not establish card readiness');
-    entries.push({ name: 'http://test/MaraoCards.js?v=old' }, { name: 'http://test/MaraoFrigateEventsCard.js?v=current' });
+    entries.push({ name: 'http://test/MaraoCards.js?v=old' }, { name: 'http://test/MaraoFrigateEventsCard.js?v=' + version });
     assert.equal(check(expected), false, 'a stale card module must not pass');
-    entries.push({ name: 'http://test/MaraoCards.js?v=current' });
+    entries.push({ name: 'http://test/MaraoCards.js?v=' + version });
     assert.equal(check(expected), true);
     return { async dispose() { disposed = true; } };
-  } }, 'current');
+  } });
   assert.equal(disposed, true);
   const deadline = new Error('asset readiness deadline');
   await assert.rejects(assertCurrentFrontend({ async waitForFunction() { throw deadline; } }, 'current'), deadline);
 });
 
-test('native readiness requires the current native graph without retired editor or optional camera imports', async () => {
-  const expected='a'.repeat(64),entries=[],window={MaraoFrontendPackage:{identity:expected}};
-  await assertCurrentFrontend({async waitForFunction(predicate,identity){
-    const check=vm.runInNewContext('('+predicate.toString()+')',{URL,window,performance:{getEntriesByType:()=>entries}});
-    for(const file of ['MaraoNativeDashboard.js','MaraoNativeBootstrap.js','MaraoDashboard.js'])entries.push({name:'http://test/'+expected+'--'+file});
-    assert.equal(check(identity),false,'a strategy alone does not register ordinary cards');
-    entries.push({name:'http://test/'+expected+'--MaraoNativeCards.js'});assert.equal(check(identity),true);
-    window.MaraoFrontendPackage.identity='b'.repeat(64);assert.equal(check(identity),false,'the active package must match');
-    return {async dispose(){}};
-  }},expected);
+test('native readiness defaults to the recorded identity and requires its graph without legacy URLs', async (t) => {
+  const expected = 'a'.repeat(64), stale = 'b'.repeat(64);
+  const entries = [], window = { MaraoFrontendPackage: { identity: expected } };
+  rememberInstalledFrontend(expected);
+  t.after(() => rememberInstalledFrontend(undefined));
+  await assertCurrentFrontend({ async waitForFunction(predicate, identity) {
+    assert.equal(identity, expected);
+    const check = vm.runInNewContext('(' + predicate.toString() + ')', { URL, window, performance: { getEntriesByType: () => entries } });
+    for (const file of ['MaraoNativeDashboard.js', 'MaraoNativeBootstrap.js', 'MaraoDashboard.js']) {
+      entries.push({ name: 'http://test/' + expected + '--' + file });
+    }
+    entries.push({ name: 'http://test/' + stale + '--MaraoNativeCards.js' });
+    assert.equal(check(identity), false, 'cards from another graph must not satisfy readiness');
+    entries.push({ name: 'http://test/' + expected + '--MaraoNativeCards.js' });
+    assert.equal(check(identity), true);
+    window.MaraoFrontendPackage.identity = stale;
+    assert.equal(check(identity), false, 'the active package must match');
+    return { async dispose() {} };
+  } });
+});
+
+test('an explicit frontend version overrides the recorded native identity', async (t) => {
+  rememberInstalledFrontend('a'.repeat(64));
+  t.after(() => rememberInstalledFrontend(undefined));
+  const explicit = '0123456789abcdef';
+  await assertCurrentFrontend({ async waitForFunction(predicate, expected) {
+    assert.equal(expected, explicit);
+    return { async dispose() {} };
+  } }, explicit);
 });
 
 test('canonical Cases composition retains ordinary pages, is idempotent and adds no legacy storage', () => {
