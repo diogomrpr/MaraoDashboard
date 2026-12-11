@@ -1,6 +1,6 @@
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 import {refreshCardMetadata} from './native-card-language.js';
-import {readSettings} from './dashboard-settings-validation.js';
+import {dashboardShortcutKeys, readSettings} from './dashboard-settings-validation.js';
 import {createPopupCoordinator} from './popup-coordinator.js';
 // Cached older loaders publish installed metadata before loading this graph.
 if (globalThis.window?.MaraoInstalledFrontendPackage && !window.MaraoFrontendPackage) {
@@ -46,9 +46,12 @@ export function attachDashboardHost(root) {
       this.path ||= path;
       try {
         const settings = readSettings(config, navigation.locationError);
-        navigation.setDashboardNavigation(root, settings ? {...settings.navbar,
-          show_cache_reset: settings.show_cache_reset !== false, show_editor_button: settings.show_editor_button !== false,
-          dashboard_root: path, native_editor: true} : null);
+        const navbar = settings ? {...settings.navbar, dashboard_root: path, native_editor: true} : null;
+        if (navbar) for (const key of dashboardShortcutKeys) {
+          if (Object.hasOwn(settings, key)) navbar[key] = settings[key];
+          else delete navbar[key];
+        }
+        navigation.setDashboardNavigation(root, navbar);
         this.error?.remove();this.error=null;
       } catch (error) {
         navigation.setDashboardNavigation(root, null);

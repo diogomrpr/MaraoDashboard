@@ -920,17 +920,30 @@ Graph cards SHALL expose an ordered optional Power devices list with a sensor bi
 - **THEN** validation explains that a power sensor is required instead of estimating instantaneous power from energy totals
 
 ### Requirement: Optional cache reset shortcut
-The dashboard editor SHALL offer a General toggle labelled Show cache reset button. The optional boolean `show_cache_reset` SHALL preserve explicit false through Visual/JSON editing, save and generation. Missing settings SHALL retain the enabled behavior without migration. Native navbar editing SHALL expose the equivalent option.
+Native Marao settings SHALL offer Show cache reset button and Show editor button. Editing, conversion, save and generation SHALL preserve the optional booleans `show_cache_reset` and `show_editor_button` independently. Omitted flags SHALL display as off without migration. The dialog and all save paths SHALL write only flags the user changed and preserve each untouched flag’s value or omission.
 
 #### Scenario: Administrator disables the shortcut
-- **WHEN** the administrator disables the toggle and saves
+- **WHEN** the administrator disables Show cache reset button and saves
 - **THEN** navigation configuration contains `show_cache_reset: false`
 - **AND** unrelated dashboard fields remain unchanged
 
 #### Scenario: An existing configuration omits the option
 - **WHEN** the editor opens the configuration
-- **THEN** the toggle is enabled by default
+- **THEN** each omitted toggle displays off
 - **AND** opening the editor alone does not alter the source
+
+#### Scenario: Saving with an untouched toggle
+- **WHEN** an administrator saves settings with either shortcut flag absent and its toggle untouched, including when changing the other shortcut or an unrelated field
+- **THEN** the untouched key remains absent from the saved configuration, with neither false nor true written for it
+
+#### Scenario: An administrator restores a previously implicit shortcut
+- **WHEN** an administrator explicitly enables either shortcut in Marao settings and saves
+- **THEN** the selected flag is stored as true and the other flag retains its original value or omission
+- **AND** opening settings or saving an unrelated edit does not materialize omitted shortcut defaults
+
+#### Scenario: Explicit settings survive conversion
+- **WHEN** a supported saved dashboard with `show_cache_reset: false` and `show_editor_button: true` is explicitly converted and compiled
+- **THEN** the resulting configuration retains both boolean values and the settings show only the editor shortcut as enabled
 
 ### Requirement: Native Home Assistant card editing
 The builder SHALL offer a Home Assistant tab in Add card with the installed native searchable picker, including registered custom cards. It SHALL reuse native visual and YAML editors, provide a non-interactive preview and retain manual YAML fallback when native components cannot load.

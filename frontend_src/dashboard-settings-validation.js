@@ -1,5 +1,12 @@
 export const SETTINGS_VERSION = 1;
+export const dashboardShortcutKeys = ['show_cache_reset', 'show_editor_button'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function updateDashboardShortcuts(settings, values) {
+  for (const key of dashboardShortcutKeys) {
+    if (typeof values[key] === 'boolean' && values[key] !== (settings[key] === true)) settings[key] = values[key];
+  }
+}
 
 export function validateSettings(value, locationError) {
   if (!object(value) || value.version !== SETTINGS_VERSION) throw new Error('Unsupported Marao dashboard settings version.');
@@ -11,7 +18,7 @@ export function validateSettings(value, locationError) {
     if (!address.startsWith('/') && !/^https?:\/\//i.test(address)) throw new Error('Navigation addresses must be dashboard paths or HTTP links.');
   }
   const error=locationError(value.navbar.current_room);if(error)throw new Error(error);
-  for (const key of ['show_cache_reset', 'show_editor_button']) if (Object.hasOwn(value, key) && typeof value[key] !== 'boolean') throw new Error('Marao shortcut settings must be booleans.');
+  for (const key of dashboardShortcutKeys) if (Object.hasOwn(value, key) && typeof value[key] !== 'boolean') throw new Error('Marao shortcut settings must be booleans.');
   return value;
 }
 

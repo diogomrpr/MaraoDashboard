@@ -7,6 +7,7 @@ import {languageCode} from '../../custom_components/marao_dashboard/frontend/Mar
 import {validateDashboardSettings,readDashboardSettings,patchDashboardSettings,saveDashboardSettings,dashboardViewForAddress,patchNavbarRoute,moveNavbarRoute} from '../../frontend_src/dashboard-settings.js';
 import {mountLocationSettings} from '../../frontend_src/location-settings.js';
 import {mountMigrationSettings} from '../../frontend_src/dashboard-migration-settings.js';
+import {updateDashboardShortcuts} from '../../frontend_src/dashboard-settings-validation.js';
 
 function mappingDOM(t){
  const previous=globalThis.document;t.after(()=>{globalThis.document=previous;});
@@ -45,7 +46,7 @@ function loadingDialogFixture() {
     constructor(){this.nodes=new Map();this.handlers=new Map();this.hidden=true;this.disabled=true;}
     querySelector(selector){if(!this.nodes.has(selector))this.nodes.set(selector,new Node());return this.nodes.get(selector);}
     addEventListener(type,handler){this.handlers.set(type,handler);}
-    append(){} replaceChildren(){} setAttribute(){}
+    append(...children){(this.children ||= []).push(...children);} replaceChildren(){} setAttribute(){}
     showModal(){this.open=true;} close(){this.open=false;} remove(){this.removed=true;}
   }
   let resolveSettings,rejectSettings,resolveControls,settingsStarted=false,controlsStarted=false;
@@ -55,7 +56,7 @@ function loadingDialogFixture() {
   const source=readFileSync(new URL('../../frontend_src/dashboard-settings-dialog.js',import.meta.url),'utf8')
     .replace(/^const \{mountLocationPreferences\}=await import.*\n/m,'').replace(/^import .*\n/gm,'').replace(/^const navigation=await import.*\n/m,'const navigation=globalThis.navigation;\n').replace('export async function','async function');
   const context={SETTINGS_ROW_CSS,languageCode,mountMigrationSettings,document:{createElement:()=>new Node()},location:{pathname:'/house/home'},window:{addEventListener(){}},customElements:{get:()=>false},
-    loadCardHelpers(){controlsStarted=true;return controls;},navigation:{focusRestorer:()=>()=>{},haptic(){}},mountLocationSettings(){return()=>{};},AbortController,structuredClone,readDashboardSettings,moveNavbarRoute,queueMicrotask};
+    loadCardHelpers(){controlsStarted=true;return controls;},navigation:{focusRestorer:()=>()=>{},haptic(){}},mountLocationSettings(){return()=>{};},AbortController,structuredClone,readDashboardSettings,validateDashboardSettings,saveDashboardSettings,updateDashboardShortcuts,moveNavbarRoute,queueMicrotask};
   vm.runInNewContext(source+';globalThis.openSettings=openDashboardSettings;',context);
   return {root,open:()=>context.openSettings(root,{}),started:()=>settingsStarted&&controlsStarted,resolveSettings,rejectSettings,
     resolveControls:()=>resolveControls({createCardElement:()=>({constructor:{getConfigElement:async()=>{}}})})};
@@ -82,6 +83,35 @@ test('loading settings enables editing only after readiness and offers retry on 
     assert.equal(dialog.open,true);assert.equal(dialog.querySelector('[data-save]').disabled,failed);
     if(failed){assert.match(dialog.querySelector('[data-loading]').textContent,/Could not load settings/);assert.equal(dialog.querySelector('[data-retry]').hidden,false);}
     else{assert.equal(dialog.querySelector('[data-settings]').hidden,false);assert.equal(dialog.querySelector('[data-loading]').hidden,true);}
+  }
+});
+
+test('settings save preserves untouched shortcut values and omissions', async () => {
+  for (const [flags, edits, expected] of [
+    [{}, {}, {}],
+    [{}, {show_cache_reset:true}, {show_cache_reset:true}],
+    [{show_editor_button:false}, {show_cache_reset:true}, {show_cache_reset:true,show_editor_button:false}],
+    [{show_editor_button:true}, {show_cache_reset:true}, {show_cache_reset:true,show_editor_button:true}],
+    [{show_cache_reset:true}, {show_cache_reset:false}, {show_cache_reset:false}],
+  ]) {
+    const fixture = loadingDialogFixture();
+    const pending = fixture.open(), dialog = fixture.root._maraoSettingsDialog;
+    const baseline = {views:[], marao:{version:1,navbar:{routes:[]},...flags}};
+    fixture.resolveSettings(baseline);
+    fixture.resolveControls();
+    await pending;
+    const [form] = dialog.querySelector('[data-flags]').children;
+    assert.equal(form.data.show_cache_reset, flags.show_cache_reset === true);
+    assert.equal(form.data.show_editor_button, flags.show_editor_button === true);
+    form.handlers.get('value-changed')({stopPropagation(){}, detail:{value:{...form.data,...edits}}});
+    let written;
+    fixture.root.hass.callWS = async request => {
+      if (request.type === 'lovelace/config') return baseline;
+      assert.equal(request.type, 'lovelace/config/save');
+      written = request.config;
+    };
+    await dialog.querySelector('[data-save]').onclick();
+    assert.deepEqual(written, {views:[], marao:{version:1,navbar:{routes:[]},...expected}});
   }
 });
 

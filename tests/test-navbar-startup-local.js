@@ -6,7 +6,7 @@ const { chromium, webkit } = require('playwright');
 const { artifactDirectory } = require('./verification-browser');
 const frontend = path.resolve(__dirname, '../custom_components/marao_dashboard/frontend');
 const routes = Array.from({length:8}, (_, i) => ({url:'/marao-dashboard/' + (i === 0 ? 'overview' : i === 1 ? 'rooms' : 'page-' + i),label:'Route ' + i,icon:'mdi:home'}));
-const navbar = {type:'custom:marao-navbar-card',routes,future:{keep:[]}};
+const navbar = {type:'custom:marao-navbar-card',routes,show_cache_reset:true,future:{keep:[]}};
 const views = routes.map(route => ({path:route.url.split('/').at(-1),cards:[navbar]}));
 views.push({path:'empty', cards:[]});
 function html() {

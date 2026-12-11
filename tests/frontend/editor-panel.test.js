@@ -6,6 +6,7 @@ import * as model from "../../frontend_src/editor-model.js";
 import { PT_LABELS, MOVE_PT_LABELS } from "../../frontend_src/editor-labels.js";
 import { prepareJson } from '../../frontend_src/json-preparation.js';
 import { NativeSession } from '../../frontend_src/native-session.js';
+import { updateDashboardShortcuts } from '../../frontend_src/dashboard-settings-validation.js';
 
 const source = await fs.readFile(new URL("../../frontend_src/MaraoDashboardPanel.js", import.meta.url), "utf8");
 let Panel;
@@ -14,6 +15,7 @@ const context = vm.createContext({
   ...model,
   cameraTitleFields: model.cameraTitleFields, formData: model.formData,
   patchForm: model.patchForm, sameFormValue: model.sameFormValue,
+  updateDashboardShortcuts,
   performance, URL, AbortController, setTimeout, clearTimeout,
   document: { hidden: false },
   requestAnimationFrame: callback => callback(),
@@ -107,20 +109,23 @@ test('General main-page button toggles preserve defaults, explicit false and unr
     let form;
     p._mountForm=(host,data,schema,changed)=>{form={data,schema,changed};};
     p._mountGeneralForm({});
-    assert.equal(form.data.show_cache_reset,true);assert.equal(form.data.show_editor_button,true);
+    assert.equal(form.data.show_cache_reset,false);assert.equal(form.data.show_editor_button,false);
     assert.equal(p._source(),before,'Opening General must not write a default');
     assert.deepEqual(JSON.parse(JSON.stringify(form.schema.find(field=>field.name==='show_cache_reset').selector)),{boolean:{}});
     assert.deepEqual(Array.from(form.schema).filter(field=>field.name.startsWith('show_')).map(field=>field.name),['show_cache_reset','show_editor_button']);
-    assert.match(form.schema.find(field=>field.name==='show_editor_button').helper,/navbar.*3 seconds/);
-    form.changed({...form.data,show_cache_reset:false,show_editor_button:false});
+    assert.match(form.schema.find(field=>field.name==='show_editor_button').helper,/navbar.*2 seconds/);
+    form.changed({...form.data,show_cache_reset:true});
+    const updated=JSON.parse(p._source());
+    assert.equal(updated.show_cache_reset,true);assert.equal(Object.hasOwn(updated,'show_editor_button'),false);
+    form.changed({...form.data,show_cache_reset:false});
     const saved=JSON.parse(p._source());
-    assert.equal(saved.show_cache_reset,false);assert.equal(saved.show_editor_button,false);
+    assert.equal(saved.show_cache_reset,false);assert.equal(Object.hasOwn(saved,'show_editor_button'),false);
     assert.deepEqual(saved.future,{keep:[]});
     p._mountGeneralForm({});assert.equal(form.data.show_cache_reset,false);assert.equal(form.data.show_editor_button,false);
     assert.ok(!model.validateConfig(saved,2).some(error=>error.includes('cache reset')));
     assert.ok(model.validateConfig({...saved,show_cache_reset:'false'},2).some(error=>error.includes('must be a boolean')));
     assert.ok(model.validateConfig({...saved,show_editor_button:'false'},2).some(error=>error.includes('Show editor button must be a boolean')));
-    p._hass.language='pt';p._mountGeneralForm({});assert.match(form.schema.find(field=>field.name==='show_editor_button').helper,/3 segundos/);
+    p._hass.language='pt';p._mountGeneralForm({});assert.match(form.schema.find(field=>field.name==='show_editor_button').helper,/2 segundos/);
   }
   const schema=model.buildJsonSchema({cards:[],pages:{},config_version:2},[]);
   assert.equal(schema.allOf[0].then.properties.show_cache_reset.type,'boolean');

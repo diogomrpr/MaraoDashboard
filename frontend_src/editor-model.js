@@ -962,7 +962,7 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
       slug: { type: "string", description: "URL-safe dashboard identifier." },
       theme: { type: "string" },
       icon: { type: "string" },
-      ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key, label]) => [key, { type: "boolean", description: `${label} on the main page. Enabled when omitted.` }])),
+      ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key, label]) => [key, { type: "boolean", description: `${label} on the main page when explicitly enabled.` }])),
       navigation: {
         type: "array",
         items: {

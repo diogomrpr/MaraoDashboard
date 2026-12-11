@@ -18,7 +18,7 @@ function mountDashboard() {
   ];
   const routes = [{path:'/marao-dashboard/home',label:'Home'}, {path:'/marao-dashboard/studio',label:'Studio'}];
   const timeline = {type:'custom:marao-state-timeline-card',entity:'light.desk',name:'Desk history'};
-  const config = {marao:{version:1,navbar:{routes}}, views:[
+  const config = {marao:{version:1,navbar:{routes},show_cache_reset:true}, views:[
     {path:'home', sections:[{type:'grid', cards:[...cards, timeline]}]}, {path:'studio', cards:[...cards, timeline]},
   ]};
   const hass = {
