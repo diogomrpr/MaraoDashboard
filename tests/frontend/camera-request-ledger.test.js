@@ -19,19 +19,10 @@ test('manual camera console exclusion requires an exact camera transport source'
   const origin = 'http://192.168.0.28:8123';
   const socketText = (target, reason = 'Error during WebSocket handshake: Unexpected response code: 404') =>
     `WebSocket connection to '${target}' failed: ${reason}`;
-  // The console predicate uses the configured origin (.28:8123 when no private config exists), so build the real message from that origin.
-  let configured = 'http://192.168.0.28:8123';
-  try {
-    const url = new URL(JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'ha-test', 'local.json'), 'utf8')).url);
-    if (['http:', 'https:'].includes(url.protocol) && url.hostname === '192.168.0.28') configured = url.origin;
-  } catch {}
-  const configuredSocket = `${configured.startsWith('https:') ? 'wss:' : 'ws:'}//${new URL(configured).host}`;
+  // The console predicate gets an explicit synthetic origin here, so these cases do not depend on the private config.
   for (const path of ['mse/api/ws', 'go2rtc/ws/api/ws']) {
-    assert.equal(isManualCameraConsoleMessage({ location: () => ({ url: `${configured}/hacsfiles/MaraoDashboard/core.js` }),
-      text: () => socketText(`${configuredSocket}/api/frigate/marao_test/${path}?src=front&authSig=fixture`) }), true, path);
-  }
-  for (const path of ['mse/api/ws', 'go2rtc/ws/api/ws']) {
-    assert.equal(isFixtureFrigateSocketFailure(socketText(`ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front&authSig=fixture`), origin), true, path);
+    assert.equal(isManualCameraConsoleMessage({ location: () => ({ url: 'http://192.168.0.28:8123/hacsfiles/MaraoDashboard/core.js' }),
+      text: () => socketText(`ws://192.168.0.28:8123/api/frigate/marao_test/${path}?src=front&authSig=fixture`) }, origin), true, path);
   }
   assert.equal(isFixtureFrigateSocketFailure(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), null), false, 'no configured origin');
   assert.equal(isFixtureFrigateSocketFailure(socketText('wss://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), 'https://192.168.0.28:8123'), true, 'https origin');

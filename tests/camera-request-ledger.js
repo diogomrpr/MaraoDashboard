@@ -368,10 +368,7 @@ function disposableTestOrigin() {
   try {
     const url = new URL(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ha-test', 'local.json'), 'utf8')).url);
     return ['http:', 'https:'].includes(url.protocol) && url.hostname === '192.168.0.28' ? url.origin : null;
-  } catch {
-    // Offline unit runs have no private config; the disposable test HA is http://192.168.0.28:8123.
-    return 'http://192.168.0.28:8123';
-  }
+  } catch { return null; } // No readable test origin: exclude nothing.
 }
 function isFixtureFrigateSocketFailure(text, origin = disposableTestOrigin()) {
   const match = fixtureFrigateFailure.exec(text || '');
@@ -385,9 +382,9 @@ function isFixtureFrigateSocketFailure(text, origin = disposableTestOrigin()) {
 // A WebSocket handshake failure is judged only by its socket URL and reason, never by the script Chrome attributes it to.
 const webSocketFailure = /^WebSocket connection to '/;
 
-function isManualCameraConsoleMessage(message) {
+function isManualCameraConsoleMessage(message, origin = disposableTestOrigin()) {
   const text = message.text?.() || '';
-  if (webSocketFailure.test(text)) return isFixtureFrigateSocketFailure(text);
+  if (webSocketFailure.test(text)) return isFixtureFrigateSocketFailure(text, origin);
   return isManualCameraTransport(message.location?.().url);
 }
 
