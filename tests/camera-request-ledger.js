@@ -374,6 +374,7 @@ function isFixtureFrigateSocketFailure(text, origin = disposableTestOrigin()) {
   const match = fixtureFrigateFailure.exec(text || '');
   if (!match || !origin) return false;
   try {
+    if (new URL(origin).hostname !== '192.168.0.28') return false;
     const socket = new URL(match[1]);
     if (!['ws:', 'wss:'].includes(socket.protocol) || socket.username || socket.password || socket.hash) return false;
     return `${socket.protocol === 'wss:' ? 'https:' : 'http:'}//${socket.host}` === origin && fixtureFrigateSockets.has(socket.pathname);

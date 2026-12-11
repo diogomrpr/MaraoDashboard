@@ -12,11 +12,11 @@ const stack = 'Error\n at Hls.destroy (http://192.168.0.28:8123/frontend_latest/
 const entity = 'camera.marao_dashboard_test_camera';
 
 test('manual camera console exclusion requires an exact camera transport source', () => {
-  const message = url => ({ location: () => ({ url }), text: () => 'Failed to load resource: 400' });
-  assert.equal(isManualCameraConsoleMessage(message(url)), true);
-  assert.equal(isManualCameraConsoleMessage(message('http://192.168.0.28:8123/api/camera_proxy_stream/camera.safe')), true);
-  // Native Frigate live view opens websockets; the fixture has no Frigate backend, so they fail by design.
   const origin = 'http://192.168.0.28:8123';
+  const message = url => ({ location: () => ({ url }), text: () => 'Failed to load resource: 400' });
+  assert.equal(isManualCameraConsoleMessage(message(url), origin), true);
+  assert.equal(isManualCameraConsoleMessage(message('http://192.168.0.28:8123/api/camera_proxy_stream/camera.safe'), origin), true);
+  // Native Frigate live view opens websockets; the fixture has no Frigate backend, so they fail by design.
   const socketText = (target, reason = 'Error during WebSocket handshake: Unexpected response code: 404') =>
     `WebSocket connection to '${target}' failed: ${reason}`;
   // The console predicate gets an explicit synthetic origin here, so these cases do not depend on the private config.
@@ -26,7 +26,7 @@ test('manual camera console exclusion requires an exact camera transport source'
   }
   assert.equal(isFixtureFrigateSocketFailure(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), null), false, 'no configured origin');
   assert.equal(isFixtureFrigateSocketFailure(socketText('wss://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws'), 'https://192.168.0.28:8123'), true, 'https origin');
-  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
+  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }, origin), false);
   // Only that exact fixture failure is excluded; other hosts, instances, sockets and reasons remain errors.
   for (const target of [
     'ws://evil.example/api/frigate/marao_test/mse/api/ws?src=front',
@@ -49,13 +49,16 @@ test('manual camera console exclusion requires an exact camera transport source'
   }
   // A WebSocket failure attributed by Chrome to a camera media URL is still judged by its own socket and reason.
   const attributed = text => ({ location: () => ({ url: 'http://192.168.0.28:8123/api/hls/fake-session/playlist.m3u8' }), text: () => text });
-  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws', 'Error during WebSocket handshake: Unexpected response code: 401'))), false);
-  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://evil.example/api/frigate/marao_test/mse/api/ws'))), false);
-  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }), false);
+  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://192.168.0.28:8123/api/frigate/marao_test/mse/api/ws', 'Error during WebSocket handshake: Unexpected response code: 401')), origin), false);
+  assert.equal(isManualCameraConsoleMessage(attributed(socketText('ws://evil.example/api/frigate/marao_test/mse/api/ws')), origin), false);
+  assert.equal(isManualCameraConsoleMessage({ text: () => "WebSocket connection to 'ws://192.168.0.28:8123/api/websocket' failed: closed" }, origin), false);
   for (const source of ['', 'http://192.168.0.28:8123/api/history/period/now', 'http://192.168.0.28:8123/frontend_latest/app.js']) {
-    assert.equal(isManualCameraConsoleMessage(message(source)), false);
+    assert.equal(isManualCameraConsoleMessage(message(source), origin), false);
   }
-  assert.equal(isManualCameraConsoleMessage({}), false);
+  assert.equal(isManualCameraConsoleMessage({}, origin), false);
+  // The .28 restriction holds even when a caller supplies a matching foreign origin.
+  assert.equal(isFixtureFrigateSocketFailure(socketText('wss://other.invalid/api/frigate/marao_test/mse/api/ws'), 'https://other.invalid'), false);
+  assert.equal(isManualCameraConsoleMessage({ text: () => socketText('ws://other.invalid/api/frigate/marao_test/mse/api/ws') }, 'http://other.invalid'), false);
 });
 const fixture = () => ({ failures: [{ document: 'first-document', url, xhr: 1, type: 'xhr', error: 'net::ERR_ABORTED', started: 100, date: 200 }],
   trace: { document: 'first-document', sessions: [{ entity, prefix: 'http://192.168.0.28:8123/api/hls/fake-session/' }], stops: [], events: [
