@@ -14,9 +14,12 @@ const [connection, {bindHistoryScrub}, cards, history, {escapeHtml, localize}] =
 ]);
 const {dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection} = connection;
 const {periodRange:historyPeriodRange, energyBuckets, statisticsBuckets, energyTotal} = history;
+const {volumeFactors, isVolumeUnit, isMetricVolume, periodCommodity, periodMeterError,
+  waterDisplayError, waterSources, translatePeriodError} = await load('MaraoPeriodUnits.js');
+
 const {
   nativeEditing, bindNativeEditing, loadHistoryChart, createHistoryPlaceholder, historySamples, energyFormatting,
-  energyValue, energyHistoryValue, energyLabel, binaryState, cardProblem, problemStyle, focusRestorer, haptic,
+  energyUnits, energyValue, energyHistoryValue, energyLabel, binaryState, cardProblem, problemStyle, focusRestorer, haptic,
   controlGridStyles, updateCardSurface, problemLabel, showCardDetails, layoutState, formatLocale,
 } = cards;
 
@@ -378,6 +381,41 @@ class MaraoStateTimelineCard extends HTMLElement {
 
 registerSpecialtyRenderer('marao-state-timeline-card', MaraoStateTimelineCard);
 
+function waterValue(raw, source, target, variables) {
+  const reading = energyValue(raw, source, { ...Object.hasOwn(variables, 'display_precision') && { display_precision: variables.display_precision } });
+  if (!reading || reading.error) return reading;
+  if (!isVolumeUnit(source) || !isVolumeUnit(target)) return { ...reading, error: 'unit' };
+  const value = source === target ? reading.value : reading.value * volumeFactors[source] / volumeFactors[target];
+  return Number.isFinite(value) ? { value, unit: target } : { ...reading, error: 'unit' };
+}
+
+function waterHistoryValue(record, liveUnit, target, variables, statistics = false) {
+  const unit = record.attributes?.unit_of_measurement;
+  const reading = waterValue(record.state, unit, target, variables);
+  if (!reading || reading.error || statistics || unit === liveUnit || isMetricVolume(unit) && isMetricVolume(liveUnit)) return reading;
+  return { ...reading, error: 'unit' };
+}
+
+function waterTariff(config, hass, preferences) {
+  if (config.calculate_cost !== true) return {};
+  const currency = hass?.config?.currency, unavailable = { reason: 'water.price_unavailable' };
+  if (!currency) return unavailable;
+  if (Object.hasOwn(config, 'cost_per_m3')) {
+    return Number.isFinite(config.cost_per_m3) && config.cost_per_m3 >= 0
+      ? { value: config.cost_per_m3, currency, source: 'energy.price_override' } : unavailable;
+  }
+  const matches = waterSources(preferences, config.entity);
+  if (matches.length !== 1) return unavailable;
+  const source = matches[0];
+  const price = hass?.states?.[source.entity_energy_price];
+  const [money, denominator, extra] = (price?.attributes?.unit_of_measurement || '').split('/');
+  const amount = source.entity_energy_price ? energyValue(price?.state, '', {})?.value : source.number_energy_price;
+  const priceUnit = source.entity_energy_price ? denominator : hass.config.unit_system?.length === 'mi' ? 'gal' : 'm³';
+  if (!Number.isFinite(amount) || amount < 0 || !isVolumeUnit(priceUnit) || source.entity_energy_price && (money !== currency || extra !== undefined)) return unavailable;
+  const value = amount / volumeFactors[priceUnit];
+  return Number.isFinite(value) ? { value, currency, source: source.entity_energy_price ? 'energy.price_current' : 'energy.price_home_assistant' } : unavailable;
+}
+
 function energyTariff(config, hass, preferences) {
   const currency = hass?.config?.currency;
   if (!currency) return { reason: 'energy.price_missing' };
@@ -423,8 +461,10 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     if (next.sub_entities !== undefined && (!Array.isArray(next.sub_entities) || next.sub_entities.some(item => !item || !/^sensor\.[a-z0-9_]+$/.test(item.entity_id) || (item.cost_entity != null && item.cost_entity !== '' && !/^sensor\.[a-z0-9_]+$/.test(item.cost_entity)) || (item.name !== undefined && typeof item.name !== 'string')))) throw new Error(localize("energy.invalid_sub_entities", this._hass));
     if (new Set((next.sub_entities || []).map(item => item.entity_id)).size !== (next.sub_entities || []).length) throw new Error(localize("energy.duplicate_sources", this._hass));
     if (next.cost_per_kwh !== undefined && (!Number.isFinite(next.cost_per_kwh) || next.cost_per_kwh < 0)) throw new Error(localize("energy.invalid_tariff", this._hass));
+    if (Object.hasOwn(next, 'cost_per_m3') && (!Number.isFinite(next.cost_per_m3) || next.cost_per_m3 < 0)) throw new Error(localize('water.invalid_tariff', this._hass));
+    if (Object.hasOwn(next, 'commodity') && !['energy', 'water'].includes(next.commodity)) throw new Error(localize('water.invalid_commodity', this._hass));
     if (next.calculate_cost !== undefined && typeof next.calculate_cost !== 'boolean') throw new Error(localize("energy.invalid_cost", this._hass));
-    const changed = !this._config || ["entity", "period", "popup", "calculate_cost", "cost_per_kwh"].some(key => this._config[key] !== next[key]) || JSON.stringify(this._config.sub_entities) !== JSON.stringify(next.sub_entities);
+    const changed = !this._config || ["entity", "period", "popup", "calculate_cost", "cost_per_kwh", "commodity", "cost_per_m3"].some(key => this._config[key] !== next[key]) || JSON.stringify(this._config.sub_entities) !== JSON.stringify(next.sub_entities);
     this._config = next;
     if (changed) { this._layoutMetadata = {}; this._breakdownNames = {}; }
     if (changed) {
@@ -442,14 +482,51 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     this._load();
   }
 
+  _isWater(hass = this._hass) {
+    return periodCommodity(this._config || {}, hass?.states?.[this._config?.entity]?.attributes) === 'water';
+  }
+
+  _sourceIds() {
+    const config = this._config;
+    const includeCost = !this._isWater() || config?.calculate_cost === true;
+    return [...new Set([config?.entity, ...(config?.popup ? config.sub_entities || [] : [])
+      .flatMap(item => includeCost ? [item.entity_id, item.cost_entity] : [item.entity_id])].filter(Boolean))];
+  }
+
+  _meterProblem() {
+    const config = this._config, state = this._hass?.states?.[config?.entity];
+    if (!config || !state) return '';
+    const water = this._isWater(), commodity = water ? 'water' : 'energy';
+    const key = water ? 'cost_per_kwh' : 'cost_per_m3';
+    if ((config.commodity || state.attributes?.unit_of_measurement || water) && Object.hasOwn(config, key)) return `${key} is incompatible with ${commodity}.`;
+    return periodMeterError(config.entity, state.attributes, commodity, energyUnits, config.commodity === 'energy' || config.calculate_cost === true)
+      || (water && Object.hasOwn(config, 'display_unit') ? waterDisplayError(state.attributes?.unit_of_measurement, config.display_unit) : '');
+  }
+
+  _meterState() {
+    const state = historyEntityState(this._hass, this._config);
+    if (state === 'unknown' && this._hass?.states && !this._hass.states[this._config?.entity]) return 'missing';
+    if (!state && this._isWater() && !this._hass.states[this._config.entity]?.attributes?.unit_of_measurement) return 'unknown';
+    return state;
+  }
+
+  _tariff() {
+    if (this._isWater()) return waterTariff(this._config, this._hass, this._preferences);
+    return energyTariff(this._config || {}, this._hass, this._preferences);
+  }
+
   set hass(hass) {
     const wasUnavailable = this._availabilityState;
     const previousSources = this._sourceAvailability;
     const previousZone = this._hass?.config?.time_zone;
     const previousThemes = this._hass?.themes;
     this._hass = hass;
-    this._availabilityState = historyEntityState(hass, this._config);
-    this._sourceAvailability = JSON.stringify((this._config?.sub_entities || []).flatMap(item => [item.entity_id, item.cost_entity]).filter(Boolean).map(entity => historyEntityState(hass, { entity })));
+    this._availabilityState = this._meterState();
+    const sources = this._sourceIds();
+    this._sourceAvailability = JSON.stringify([this._isWater(), sources.map(entity => {
+      const attributes = hass?.states?.[entity]?.attributes;
+      return [entity, historyEntityState(hass, { entity }), attributes?.unit_of_measurement, attributes?.state_class];
+    })]);
     if (this._availabilityState !== wasUnavailable || previousSources !== undefined && previousSources !== this._sourceAvailability || previousZone !== hass?.config?.time_zone) {
       this._clearPeriodCache();
       this._loadId += 1;
@@ -458,10 +535,9 @@ class MaraoEnergyPeriodCard extends HTMLElement {
       this._history = []; this._series = {};
       this._error = false; this._preferences = null; this._priceError = false; this._priceOffline = false;
     }
-    const sources = [this._config?.entity, ...(this._config?.sub_entities || []).flatMap(item => [item.entity_id, item.cost_entity]).filter(Boolean)];
     const renderKey = JSON.stringify([this._availabilityState, this._sourceAvailability,
       sources.map(id => { const state = hass?.states?.[id]; return [state?.state, state?.attributes]; }),
-      hass?.locale, hass?.language, hass?.config?.time_zone, energyTariff(this._config || {}, hass, this._preferences), this._config && +this._range().start]);
+      hass?.locale, hass?.language, hass?.config?.time_zone, this._tariff(), this._config && +this._range().start]);
     if (renderKey !== this._hassRenderKey || previousThemes !== hass?.themes) {
       this._hassRenderKey = renderKey;
       this._render();
@@ -579,28 +655,51 @@ class MaraoEnergyPeriodCard extends HTMLElement {
 
   async _fetchPeriod({ start, end }) {
     const config = this._config, hass = this._hass, context = this._periodContext;
-    const ids = [...new Set([config.entity, ...(config.popup ? config.sub_entities || [] : []).flatMap(item => [item.entity_id, item.cost_entity]).filter(Boolean)])];
+    const ids = this._sourceIds();
+    const water = this._isWater();
+    const quantities = new Set([config.entity, ...(config.sub_entities || []).map(item => item.entity_id)]);
+    const volumeUnit = id => hass.states?.[id]?.attributes?.unit_of_measurement;
     const usable = ids.filter(entity => !historyEntityState(hass, { entity }));
-    const needsPrice = config.calculate_cost || config.popup && (config.sub_entities || []).some(item => !item.cost_entity);
+    const needsPrice = config.calculate_cost || !water && config.popup && (config.sub_entities || []).some(item => !item.cost_entity);
     const loadPrice = async () => {
-      if (!needsPrice || config.cost_per_kwh !== undefined || !hass.callWS) return {};
+      if (!needsPrice || config[water ? 'cost_per_m3' : 'cost_per_kwh'] !== undefined || !hass.callWS) return {};
       try { return { preferences: await (context.price ||= hass.callWS({ type: 'energy/get_prefs' })) }; }
       catch (error) { context.price = null; return await isDashboardOfflineError(error) ? { priceOffline: true } : { priceError: error?.code !== 'not_found' }; }
     };
     const loadHistory = async () => {
       let metadata = [], statistics = {}, statisticsOffline = false;
+      const statisticsUnits = new Map();
       try {
         if (hass.callWS) metadata = await (context.metadata ||= hass.callWS({ type: 'recorder/get_statistics_metadata', statistic_ids: usable }));
         if (context !== this._periodContext || this.isConnected === false) return {};
-        const meters = metadata.filter(item => item.has_sum).map(item => item.statistic_id);
-        if (meters.length) statistics = await hass.callWS({ type: 'recorder/statistics_during_period', statistic_ids: meters,
-          start_time: start.toISOString(), end_time: end.toISOString(), period: config.period === 'month' ? 'day' : 'hour', units: { energy: 'kWh' }, types: ['change'] });
+        const groups = new Map();
+        for (const item of metadata.filter(item => item.has_sum)) {
+          const id = item.statistic_id;
+          const unit = item.statistics_unit_of_measurement;
+          const volume = water && quantities.has(id);
+          const target = volume && isVolumeUnit(volumeUnit(id)) ? (isMetricVolume(volumeUnit(id)) ? 'm³' : volumeUnit(id)) : null;
+          const key = water ? target : 'kWh';
+          // Recorder converts only statistics with a compatible stored unit and unit class.
+          statisticsUnits.set(id, volume ? target && isVolumeUnit(unit) ? target : unit
+            : energyUnits[unit]?.[0] === 'energy' ? 'kWh' : unit);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(id);
+        }
+        for (const [unit, meters] of groups) {
+          if (context !== this._periodContext || this.isConnected === false) return {};
+          const units = water ? unit ? { volume: unit } : {} : { energy: 'kWh' };
+          const response = await hass.callWS({ type: 'recorder/statistics_during_period', statistic_ids: meters,
+            start_time: start.toISOString(), end_time: end.toISOString(), period: config.period === 'month' ? 'day' : 'hour', units, types: ['change'] });
+          Object.assign(statistics, response);
+        }
       } catch (error) {
         if (!await isDashboardOfflineError(error)) throw error;
         statisticsOffline = true;
       }
       if (context !== this._periodContext || this.isConnected === false) return {};
-      const missing = usable.filter(entity => !statistics[entity]?.length);
+      const hasStatistics = entity => statistics[entity]?.length && (!water || statistics[entity].some(row =>
+        energyValue(row.change, '', {}) != null));
+      const missing = usable.filter(entity => !hasStatistics(entity));
       let records = {}, historyFailed = false, historyOffline = false;
       if (missing.length) {
         const query = new URLSearchParams({ filter_entity_id: missing.join(','), end_time: end.toISOString() });
@@ -613,10 +712,7 @@ class MaraoEnergyPeriodCard extends HTMLElement {
         }
       }
       return Object.fromEntries(usable.map(entity => {
-        if (statistics[entity]?.length) {
-          const unit = metadata.find(item => item.statistic_id === entity)?.statistics_unit_of_measurement;
-          return [entity, { statistics: statistics[entity], unit: energyValue(1, unit, { display_unit: 'kWh' })?.error ? unit : 'kWh' }];
-        }
+        if (hasStatistics(entity)) return [entity, { statistics: statistics[entity], unit: statisticsUnits.get(entity) }];
         if (historyFailed) return [entity, { error: true }];
         if (historyOffline || statisticsOffline && !records[entity]?.length) return [entity, { offline: true }];
         return [entity, { records: records[entity] || [] }];
@@ -632,7 +728,7 @@ class MaraoEnergyPeriodCard extends HTMLElement {
   }
 
   async _load() {
-    if (this.isConnected === false || this.preview || globalThis.document?.visibilityState === "hidden" || !this._config || historyEntityState(this._hass, this._config)) return;
+    if (this.isConnected === false || this.preview || globalThis.document?.visibilityState === "hidden" || !this._config || this._meterState() || this._meterProblem()) return;
     const range = this._range(), key = range.start.toISOString();
     const cached = this._periodCache.get(key), now = Date.now();
     // Only a read issued after the boundary can cover the complete day or month.
@@ -667,16 +763,20 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     if (!result.failed) this._prefetchPeriods();
   }
 
-  _consumption(entityId, variables = this._config, range = this._range()) {
+  _consumption(entityId, variables = this._config, range = this._range(), water = this._isWater()) {
     const state = this._hass?.states?.[entityId], series = this._series?.[entityId] || {};
     const unavailable = historyEntityState(this._hass, { entity: entityId });
     if (unavailable) return { samples: [], total: null, reason: `common.${unavailable}` };
     if (series.offline) return { samples: [], total: null, reason: 'history.offline_range' };
     if (series.error) return { samples: [], total: null, reason: 'timeline.history_unavailable' };
+    const sourceUnit = state?.attributes?.unit_of_measurement;
+    if (water && (!isVolumeUnit(sourceUnit) || periodMeterError(entityId, state?.attributes, 'water', energyUnits))) {
+      return { samples: [], total: null, reason: 'energy.format_error' };
+    }
     const records = series.statistics || (entityId === this._config.entity ? this._history : series.records);
     const key = JSON.stringify([entityId, +range.start, +range.end, this._config.period,
       this._hass?.config?.time_zone, state?.attributes?.state_class, state?.attributes?.unit_of_measurement,
-      variables.display_unit, variables.display_precision, series.unit, Math.floor(Date.now() / 60000)]);
+      variables.display_unit, variables.display_precision, water, series.unit, Math.floor(Date.now() / 60000)]);
     this._consumptionCache ||= new Map();
     const cached = this._consumptionCache.get(key);
     if (cached && cached.records === records) return cached.result;
@@ -684,13 +784,14 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     const options = { range, period: this._config.period, timeZone: this._hass?.config?.time_zone || 'UTC', stateClass: state?.attributes?.state_class,
       convert: (value, record) => {
         const source = series.statistics ? { state: value, attributes: { unit_of_measurement: series.unit } } : record;
-        const converted = energyHistoryValue(source, state?.attributes?.unit_of_measurement, variables);
+        const converted = water ? waterHistoryValue(source, sourceUnit, variables.display_unit ?? sourceUnit, variables, !!series.statistics)
+          : energyHistoryValue(source, sourceUnit, variables);
         if (converted?.error) error = true;
         return converted?.error ? null : converted?.value;
       } };
     const data = series.statistics ? statisticsBuckets(series.statistics, options)
       : energyBuckets(entityId === this._config.entity ? this._history : series.records || [], options);
-    const unit = energyValue(0, state?.attributes?.unit_of_measurement, variables)?.unit || '';
+    const unit = water ? variables.display_unit ?? sourceUnit : energyValue(0, sourceUnit, variables)?.unit || '';
     const result = { ...data, unit, total: error ? null : energyTotal(data.samples), reason: error ? 'energy.format_error' : null };
     if (this._consumptionCache.size >= 64) this._consumptionCache.delete(this._consumptionCache.keys().next().value);
     this._consumptionCache.set(key, { records, result });
@@ -700,33 +801,36 @@ class MaraoEnergyPeriodCard extends HTMLElement {
   _breakdown(tariff, metric, range) {
     if (!this._config.sub_entities?.length && !this._config.calculate_cost) return undefined;
     const format = (value, unit) => energyLabel({ value, unit }, this._config, this._hass);
+    const water = this._isWater(), showCost = !water || this._config.calculate_cost === true;
+    const unit = water ? this._config.display_unit ?? this._hass?.states?.[this._config.entity]?.attributes?.unit_of_measurement : 'kWh';
     this._breakdownNames ||= {};
     const items = (this._config.sub_entities || []).map(item => {
-      const energy = this._consumption(item.entity_id, { display_unit: 'kWh' }, range);
-      const cost = item.cost_entity ? this._consumption(item.cost_entity, {}, range) : null;
+      const energy = this._consumption(item.entity_id, { display_unit: unit }, range);
+      const cost = showCost && item.cost_entity ? this._consumption(item.cost_entity, {}, range, false) : null;
       const currency = cost?.unit || tariff.currency;
       const expectedCurrency = metric === 'cost' && !this._config.calculate_cost ? this._hass?.states?.[this._config.entity]?.attributes?.unit_of_measurement : this._hass?.config?.currency;
       const compatible = !cost || !!currency && currency === expectedCurrency;
-      const costValue = !compatible ? null : cost ? cost.total : energy.total != null && tariff.value != null ? energy.total * tariff.value : null;
+      const costValue = !compatible ? null : cost ? cost.total : energy.total != null && tariff.value != null ? energy.total * (water ? volumeFactors[unit] : 1) * tariff.value : null;
       const reason = energy.reason || cost?.reason || (!compatible ? 'energy.format_error' : null);
       return { name: item.name || (this._breakdownNames[item.entity_id] = this._hass?.states?.[item.entity_id]?.attributes?.friendly_name || this._breakdownNames[item.entity_id]) || item.entity_id,
-        energyLabel: energy.total == null ? '—' : `${energy.limited ? '≈ ' : ''}${format(energy.total, 'kWh')}`,
+        energyLabel: energy.total == null ? '—' : `${energy.limited ? '≈ ' : ''}${format(energy.total, unit)}`,
         costLabel: costValue == null ? '—' : `${!cost || cost.limited ? '≈ ' : ''}${format(costValue, currency)}`,
         value: metric === 'cost' ? cost?.reason || !compatible ? null : costValue : energy.reason ? null : energy.total,
-        problem: reason ? localize(reason, this._hass) : energy.total == null || costValue == null ? localize('energy.incomplete', this._hass) : '' };
+        problem: reason ? localize(reason, this._hass) : energy.total == null || showCost && costValue == null && (!water || cost || tariff.value != null) ? localize('energy.incomplete', this._hass) : '' };
     });
-    const derived = this._config.calculate_cost || this._config.sub_entities.some(item => !item.cost_entity);
-    const note = derived ? this._priceOffline ? localize('history.offline_range', this._hass) : this._priceError ? localize('energy.price_error', this._hass)
+    const derived = this._config.calculate_cost || !water && this._config.sub_entities.some(item => !item.cost_entity);
+    const note = derived ? this._priceOffline ? localize('history.offline_range', this._hass) : this._priceError ? localize(water ? 'water.price_error' : 'energy.price_error', this._hass)
       : tariff.reason ? localize(tariff.reason, this._hass)
-        : `${localize('energy.estimated_cost', this._hass)} · ${format(tariff.value, `${tariff.currency}/kWh`)}` : '';
-    return { items, metric, note };
+        : `${localize('energy.estimated_cost', this._hass)} · ${format(tariff.value, `${tariff.currency}/${water ? 'm³' : 'kWh'}`)}` : '';
+    return { items, metric, note, ...(water ? { quantityLabel: 'Volume', showCost } : {}) };
   }
 
   _values() {
     const unit = this._hass?.states?.[this._config.entity]?.attributes?.unit_of_measurement;
     let error = false;
     const values = historySamples(this._history, { convert: (_value, record) => {
-      const reading = energyHistoryValue(record, unit, this._config);
+      const reading = this._isWater() ? waterHistoryValue(record, unit, this._config.display_unit ?? unit, this._config)
+        : energyHistoryValue(record, unit, this._config);
       if (reading?.error) error = true;
       return reading?.error ? null : reading?.value;
     } });
@@ -738,50 +842,69 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     const restoreFocus = this.shadowRoot.activeElement ? focusRestorer(this.shadowRoot.activeElement) : null;
     const entity = layoutState(this, this._hass?.states?.[this._config.entity]);
     const title = this._config.name || entity?.attributes?.friendly_name || this._config.entity;
-    const unavailable = historyEntityState(this._hass, this._config);
+    const unavailable = this._meterState();
+    const water = this._isWater(), meterProblem = unavailable ? '' : this._meterProblem();
+    const localizedMeterProblem = formatLocale(this._hass).toLowerCase().startsWith('pt') ? translatePeriodError(meterProblem) : meterProblem;
     const formatting = energyFormatting(this._config);
-    const reading = formatting ? energyValue(entity?.state, entity?.attributes?.unit_of_measurement, this._config) : null;
+    const sourceUnit = entity?.attributes?.unit_of_measurement;
+    const reading = water ? waterValue(entity?.state, sourceUnit, this._config.display_unit ?? sourceUnit, this._config)
+      : formatting ? energyValue(entity?.state, sourceUnit, this._config) : null;
     const history = unavailable ? {values: [], error: false} : this._values();
-    const consumption = !unavailable ? this._consumption(this._config.entity) : { samples: [], total: null };
-    const tariff = energyTariff(this._config, this._hass, this._preferences);
+    const consumption = !unavailable && !meterProblem ? this._consumption(this._config.entity) : { samples: [], total: null };
+    const tariff = this._tariff();
     const costMode = this._config.calculate_cost;
-    const costValue = value => { const kwh = energyValue(value, consumption.unit || entity?.attributes?.unit_of_measurement, { display_unit: 'kWh' }); return kwh && !kwh.error && tariff.value != null ? kwh.value * tariff.value : null; };
-    const offline = consumption.reason === 'history.offline_range' || costMode && this._priceOffline;
+    const costValue = value => {
+      const source = consumption.unit || sourceUnit;
+      const quantity = water ? waterValue(value, source, 'm³', {}) : energyValue(value, source, { display_unit: 'kWh' });
+      return quantity && !quantity.error && tariff.value != null ? quantity.value * tariff.value : null;
+    };
+    const offline = consumption.reason === 'history.offline_range' || !water && costMode && this._priceOffline;
     const offlineLabel = offline ? localize('history.offline_range', this._hass) : '';
-    const priceProblem = costMode && !this._loading && !this._priceOffline ? this._priceError ? localize('energy.price_error', this._hass) : tariff.reason ? localize(tariff.reason, this._hass) : '' : '';
-    const formatError = reading?.error || history.error || consumption.reason === "energy.format_error" || costMode && energyValue(1, entity?.attributes?.unit_of_measurement, { display_unit: 'kWh' })?.error ? localize("energy.format_error", this._hass) : "";
-    const problem = cardProblem(this._config, this._hass, { contentSource: priceProblem && !formatError ? tariff.entity || "" : this._config.entity, contentError: formatError || priceProblem || (this._error ? localize("timeline.history_unavailable", this._hass) : ""), loading: this._loading });
+    const priceProblem = costMode && !this._loading && !unavailable
+      ? this._priceOffline ? water ? localize('history.offline_range', this._hass) : ''
+        : this._priceError ? localize(water ? 'water.price_error' : 'energy.price_error', this._hass) : tariff.reason ? localize(tariff.reason, this._hass) : '' : '';
+    const formatError = localizedMeterProblem || (!unavailable && (reading?.error || history.error || consumption.reason === 'energy.format_error'
+      || !water && costMode && energyValue(1, sourceUnit, { display_unit: 'kWh' })?.error) ? localize('energy.format_error', this._hass) : '');
+    const contentError = formatError || (!water ? priceProblem : '') || (this._error ? localize('timeline.history_unavailable', this._hass) : '');
+    const problem = cardProblem(this._config, this._hass, { contentSource: !water && priceProblem && !formatError ? tariff.entity || '' : this._config.entity, contentError, loading: this._loading });
     this._faultSourceIds = problem?.sources || [];
     const values = consumption.samples.filter(record => Number.isFinite(record.value));
     let current = !this._hass?.states ? localize("common.loading", this._hass) : unavailable ? localize(`common.${unavailable}`, this._hass) : '—';
     if (!unavailable && !this._loading && consumption.total != null) {
-      const amount = costMode ? costValue(consumption.total) : consumption.total;
-      if (amount != null) current = `${costMode || consumption.limited ? '≈ ' : ''}${energyLabel({ value: amount, unit: costMode ? tariff.currency : consumption.unit }, this._config, this._hass)}`;
+      const estimate = costMode ? costValue(consumption.total) : null;
+      const showEstimate = costMode && (!water || estimate != null);
+      const amount = showEstimate ? estimate : consumption.total;
+      if (amount != null) current = `${showEstimate || consumption.limited ? '≈ ' : ''}${energyLabel({ value: amount, unit: showEstimate ? tariff.currency : consumption.unit }, this._config, this._hass)}`;
     }
     const period = this._periodLabel();
     const range = this._range();
     const unit = reading?.unit || entity?.attributes?.unit_of_measurement || "";
-    const bound = value => energyLabel({value, unit: costMode ? tariff.currency : unit}, this._config, this._hass);
-    const samples = costMode ? consumption.samples.map(sample => ({ ...sample, value: sample.value == null ? null : costValue(sample.value) })) : consumption.samples;
-    const total = costMode ? energyTotal(samples) : consumption.total;
-    const metric = costMode || entity?.attributes?.device_class === 'monetary' || unit === this._hass?.config?.currency ? 'cost' : 'energy';
+    const chartCost = costMode && !water;
+    const bound = value => energyLabel({value, unit: chartCost ? tariff.currency : unit}, this._config, this._hass);
+    const waterEstimate = water && costMode && consumption.total != null ? costValue(consumption.total) : null;
+    const rate = waterEstimate == null ? '' : energyLabel({value:tariff.value, unit:`${tariff.currency}/m³`}, this._config, this._hass);
+    const samples = chartCost ? consumption.samples.map(sample => ({ ...sample, value: sample.value == null ? null : costValue(sample.value) })) : consumption.samples;
+    const total = chartCost ? energyTotal(samples) : consumption.total;
+    const metric = !water && (costMode || entity?.attributes?.device_class === 'monetary' || unit === this._hass?.config?.currency) ? 'cost' : 'energy';
     const previous = localize("energy.previous_period", this._hass);
     const next = localize("energy.next_period", this._hass);
-    const disabled = unavailable || this._loading;
-    const status = formatError || priceProblem || offlineLabel || (!this._hass?.states ? localize("common.loading", this._hass) : unavailable ? localize(`common.${unavailable}`, this._hass)
+    const disabled = unavailable || meterProblem || this._loading;
+    const status = contentError || offlineLabel || (!this._hass?.states ? localize("common.loading", this._hass) : unavailable ? localize(`common.${unavailable}`, this._hass)
       : this._loading ? localize("timeline.loading", this._hass)
         : this._error ? localize("timeline.history_unavailable", this._hass) : localize("energy.no_data", this._hass));
-    const historyState = !this._hass?.states ? "loading" : unavailable || (this._loading ? "loading" : this._error || formatError || priceProblem ? "error" : offline ? "offline" : values.length ? "ready" : "empty");
+    const historyState = !this._hass?.states ? "loading" : unavailable || (this._loading ? "loading" : contentError ? "error" : offline ? "offline" : values.length ? "ready" : "empty");
     const body = this._config.popup
       ? `<h2>${escapeHtml(title)}</h2><div class="period-nav"><button data-period="previous" aria-label="${escapeHtml(previous)}"${disabled ? " disabled" : ""}><ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon></button><strong>${escapeHtml(period)}</strong><button data-period="next" aria-label="${escapeHtml(next)}"${disabled || this._selectedStart == null ? " disabled" : ""}><ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon></button></div><div class="chart" aria-label="${escapeHtml(`${title} ${period}`)}"><span class="empty" role="status">${escapeHtml(status)}</span></div>`
-      : `<span class="value${problem && problem.kind !== "loading" ? " placeholder" : ""}">${escapeHtml(problem ? "—" : String(current))}</span><span class="period">${escapeHtml(problem && problem.kind !== "loading" ? problemLabel(problem, this._hass) : offlineLabel || (!this._loading && consumption.total == null ? localize("energy.no_data", this._hass) : period))}</span>`;
+      : `<span class="value${problem && problem.kind !== "loading" ? " placeholder" : ""}">${escapeHtml(problem ? "—" : String(current))}</span><span class="period">${escapeHtml(problem && problem.kind !== "loading" ? problemLabel(problem, this._hass) : offlineLabel || (!this._loading && consumption.total == null ? localize("energy.no_data", this._hass) : period))}</span>${water && costMode && !unavailable && !contentError && !this._loading
+        ? `<span class="water-price">${escapeHtml(priceProblem || (rate ? `${localize('energy.estimated_cost', this._hass)} · ${rate}` : ''))}</span>` : ''}`;
     const surfaceTag = this._config.popup ? "div" : "button";
-    const surfaceAttributes = this._config.popup ? "" : ` type="button" aria-label="${escapeHtml(`${title}${formatting ? ` ${current}` : ""}`)}"${this.preview || unavailable ? ' disabled aria-disabled="true"' : ""}`;
+    const surfaceAttributes = this._config.popup ? "" : ` type="button" aria-label="${escapeHtml(`${title}${formatting || water ? ` ${current}` : ""}`)}"${this.preview || unavailable ? ' disabled aria-disabled="true"' : ""}`;
     const markup = `<style>
       :host{display:block;width:100%;container:marao-energy / inline-size;}:host([data-marao-control-cell]){display:grid;min-width:0}:host([data-marao-control-cell])>.surface{height:100%} .surface{display:flex;min-height:112px;min-width:0;max-width:100%;width:100%;box-sizing:border-box;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:18px 20px;border:0;border-radius:var(--ha-card-border-radius,18px);background:var(--ha-card-background);color:var(--primary-text-color);font:inherit;text-align:left;cursor:pointer;} .surface:focus{outline:none;} .surface:disabled{cursor:default;color:var(--secondary-text-color);} .surface>*{min-width:0;max-width:100%;overflow-wrap:anywhere;} h2{width:100%;margin:0;font-size:var(--font-size-primary,18px);font-weight:var(--font-weight-primary,700);} .value{font-size:clamp(var(--font-size-primary,18px),9cqi,calc(var(--font-size-primary,18px) * 1.78));font-weight:800;line-height:1.25;} .period{color:var(--secondary-text-color);font-size:var(--font-size-secondary,14px);} .period-nav{position:sticky;top:var(--marao-popup-header-height,0px);z-index:1;background:var(--ha-card-background,var(--card-background-color));display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;width:100%;gap:8px;padding:8px 0 12px;text-align:center;} .period-nav strong{font-size:var(--font-size-primary,18px);} .surface>[data-history-retry]{min-width:48px;min-height:48px;padding:10px 12px;border:0;border-radius:12px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-family:var(--primary-font-family);font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);overflow-wrap:anywhere;} .surface>[data-history-retry]:focus{outline:none;} .period-nav button{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--secondary-background-color);color:var(--primary-text-color);} .period-nav ha-icon{--mdc-icon-size:24px;width:24px;height:24px;pointer-events:none;} .period-nav button:focus{outline:none;} .period-nav button:disabled{opacity:.35;} .chart{display:grid;position:relative;width:100%;min-height:190px;overflow:hidden;} svg{grid-area:1/1;display:block;width:100%;height:100%;min-height:190px;} polyline{fill:none;stroke:var(--primary-color);stroke-width:2.5;vector-effect:non-scaling-stroke;} .scale{grid-area:1/1;position:relative;margin:8px;min-height:174px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;justify-content:space-between;color:var(--secondary-text-color);font-size:var(--font-size-caption,14px);} .scale span{max-width:100%;overflow-wrap:anywhere;}.scale span:last-child{align-self:flex-end;} .empty{display:grid;min-height:190px;place-items:center;padding:16px;color:var(--secondary-text-color);font-size:var(--font-size-primary,18px);text-align:center;} @container marao-energy (max-width:240px){.surface{padding:12px 8px}.period-nav{grid-template-columns:repeat(2,minmax(0,1fr));justify-items:center}.period-nav strong{grid-column:1/-1;grid-row:1}}
       div.surface{padding:var(--marao-popup-card-padding,18px 20px);padding-top:0;cursor:default} div.surface>h2{display:var(--marao-popup-detail-title-display,block)} @container marao-energy (max-width:240px){div.surface{padding:var(--marao-popup-card-padding,12px 8px);padding-top:0}}
       .value{height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.period{height:1.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.placeholder{visibility:hidden}
       [data-history-state="offline"] .period{height:auto;white-space:normal}
+      ${water ? '.surface .value,.surface .period{height:auto;white-space:normal}.water-price{font-size:var(--font-size-secondary,14px);color:var(--secondary-text-color)}.water-price:empty{display:none}' : ''}
       .problem{font-family:var(--primary-font-family);font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.25;}
     </style><${surfaceTag} class="surface"${problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem)}"` : ""} data-history-state="${historyState}"${surfaceAttributes}>${this._config.popup ? body : `<h2>${escapeHtml(title)}</h2>${body}`}</${surfaceTag}>`;
     if (!this._config.popup && markup === this._renderedMarkup && this.shadowRoot.querySelector('.surface')) return;
@@ -793,20 +916,21 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     } : undefined);
     this._renderedMarkup = markup;
     if (this._config.popup) this._syncDetail(this.shadowRoot.querySelector('.chart'), {
-      samples, bars: true, interval: this._config.period === 'month' ? 'day' : 'hour', range, windows: false, unit: costMode ? tariff.currency : unit,
-      summaryLabel: total == null || this._loading || unavailable ? '' : `${costMode || consumption.limited ? '≈ ' : ''}${bound(total)}`,
+      samples, bars: true, interval: this._config.period === 'month' ? 'day' : 'hour', range, windows: false, unit: chartCost ? tariff.currency : unit,
+      ...(water ? { quantityLabel: 'Volume' } : {}),
+      summaryLabel: total == null || this._loading || unavailable ? '' : `${chartCost || consumption.limited ? '≈ ' : ''}${bound(total)}${waterEstimate == null ? '' : ` · ≈ ${energyLabel({ value: waterEstimate, unit: tariff.currency }, this._config, this._hass)}`}`,
       breakdownGridStyles: controlGridStyles('.history-breakdown-layout'),
       breakdown: this._breakdown(tariff, metric), hass: this._hass, stateClass: entity?.attributes?.state_class,
       breakdownForSample: this._config.period === 'month' && !this._loading && !unavailable
         ? sample => this._breakdown(tariff, metric, sample ? { start: new Date(sample.time), end: new Date(sample.end) } : undefined) : undefined,
-      format: bound, offlineCoverage: offlineLabel, unavailable: unavailable ? localize(`common.${unavailable}`, this._hass) : "", loading: Boolean(this._loading), error: formatError || priceProblem || (this._error ? localize("timeline.history_unavailable", this._hass) : ""),
+      format: bound, offlineCoverage: offlineLabel, unavailable: unavailable ? localize(`common.${unavailable}`, this._hass) : "", loading: Boolean(this._loading), error: contentError,
       localize: key => localize(key, this._hass), onRetry: () => { this._loadedKey = ''; this._load(); },
       coverageLimited: Boolean(consumption.limited),
     });
     if (this._config.popup) {
       this.shadowRoot.querySelectorAll("[data-period]").forEach((button) => button.addEventListener("click", (event) => {
         event.stopPropagation();
-        if (button.disabled || historyEntityState(this._hass, this._config) || this._loading || (button.dataset.period === "next" && this._selectedStart == null)) return;
+        if (button.disabled || this._meterState() || this._loading || (button.dataset.period === "next" && this._selectedStart == null)) return;
         const selected = this._range(button.dataset.period === "previous" ? -1 : 1);
         this._selectedStart = +selected.end > Date.now() ? null : selected.start;
         window.MaraoDashboard?.haptic?.("heavy");
@@ -816,9 +940,9 @@ class MaraoEnergyPeriodCard extends HTMLElement {
     } else {
       const surface = this.shadowRoot.querySelector(".surface");
       surface?.addEventListener("click", () => {
-        if (this.preview || historyEntityState(this._hass, this._config)) return;
+        if (this.preview || this._meterState()) return;
         if (problem && problem.kind !== 'loading') { showCardDetails(this, problem.reason, surface, problem.sources); return; }
-        if (historyEntityState(this._hass, this._config)) return;
+        if (this._meterState()) return;
         surface.focus?.({ preventScroll: true });
         window.MaraoDashboard?.haptic?.("heavy");
         const hash = this._config.popup_hash;

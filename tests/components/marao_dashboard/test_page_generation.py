@@ -507,3 +507,69 @@ def test_optional_event_columns_forward_without_rewriting_omitted_defaults():
     for value in (None, True, "2", 0, -1, 1.5):
         with pytest.raises(ValueError, match="positive integer"):
             camera_popup_stream("camera.front", {"event_columns": value})
+
+
+def test_released_energy_period_output_bytes():
+    descriptor = {"template": "md_energy_period_card", "entity_id": "sensor.energy", "name": "Electricity",
+                  "variables": {"period": "month", "sub_entities": [], "future": {"keep": []}}}
+    source = {"config_version": 2, "name": "Energy", "landing_page": "energy",
+              "pages": [{"name": "Energy", "path": "energy", "entities": [descriptor]}]}
+    serialize = lambda value: json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    expected_source = ('{"config_version":2,"name":"Energy","landing_page":"energy","pages":[{"name":"Energy","path":"energy",'
+                       '"entities":[{"template":"md_energy_period_card","entity_id":"sensor.energy","name":"Electricity",'
+                       '"variables":{"period":"month","sub_entities":[],"future":{"keep":[]}}}]}]}')
+    expected_output = ('[{"type":"custom:marao-energy-period-card","sub_entities":[],"entity":"sensor.energy","name":"Electricity",'
+                       '"period":"month","popup_hash":"#page-energy-card-1-popup","popup":false,"icon":"mdi:flash"},'
+                       '{"type":"custom:marao-popup-card","hash":"#page-energy-card-1-popup","entity":"sensor.energy",'
+                       '"name":"Electricity","icon":"mdi:flash","show_icon":true,"show_name":true,"show_state":true,'
+                       '"height":"auto","max_height":"100%","cards":[{"type":"custom:marao-energy-period-card",'
+                       '"sub_entities":[],"entity":"sensor.energy","name":"Electricity","period":"month","popup_hash":null,'
+                       '"popup":true,"icon":"mdi:flash"}]}]')
+    for icon in (None, "mdi:home-lightning-bolt"):
+        if icon:
+            descriptor["icon"] = icon
+        item = g._resolve_pages(source, [{"entity_id": "sensor.energy", "unit_of_measurement": "kWh"}])["pages"][0]["_sections"][0]["ordered_cards"][0]
+        tile = g._page_card(item, "marao-dashboard")
+        popup = g._page_card_popups(item)[0]
+        assert serialize([tile, popup]) == expected_output.replace("mdi:flash", icon or "mdi:flash")
+    assert expected_source == serialize(source).replace(',"icon":"mdi:home-lightning-bolt"', '')
+
+
+def test_water_period_options_and_mixed_units():
+    options = {"period": "month", "display_unit": "L", "calculate_cost": True, "cost_per_m3": 2,
+               "sub_entities": [{"entity_id": "sensor.branch", "name": "Kitchen", "cost_entity": "sensor.cost"}]}
+    descriptor = {"template": "md_energy_period_card", "entity_id": "sensor.water", "variables": options}
+    source = {"config_version": 2, "name": "Energy", "landing_page": "energy",
+              "pages": [{"name": "Energy", "path": "energy", "entities": [descriptor]}]}
+    registry = [{"entity_id": "sensor.water", "device_class": "water", "unit_of_measurement": "m³"},
+                {"entity_id": "sensor.branch", "unit_of_measurement": "L"},
+                {"entity_id": "sensor.cost", "unit_of_measurement": "EUR", "device_class": "monetary"}]
+    original = deepcopy(source)
+    for icon in (None, "mdi:waves"):
+        if icon:
+            descriptor["icon"] = icon
+        item = g._resolve_pages(source, registry)["pages"][0]["_sections"][0]["ordered_cards"][0]
+        tile = g._page_card(item, "marao-dashboard")
+        popup = g._page_card_popups(item)[0]
+        assert tile["popup_hash"] == popup["hash"]
+        assert popup["icon"] == (icon or "mdi:water")
+        for card in (tile, popup["cards"][0]):
+            assert card["entity"] == "sensor.water"
+            assert card["icon"] == (icon or "mdi:water")
+            assert {key: card[key] for key in options} == options
+            assert "commodity" not in card
+    for target in ("m³", "L"):
+        for unit in ("gal", "ft³", "CCF"):
+            options["display_unit"] = target
+            registry[0]["unit_of_measurement"] = unit
+            before = deepcopy(source)
+            with pytest.raises(ValueError, match=f"{unit} requerem a unidade de apresentação Automática"):
+                g._resolve_pages(source, registry, language="pt-PT")
+            assert source == before
+    options["display_unit"] = "L"
+    registry[0]["unit_of_measurement"] = "m³"
+    registry[1]["unit_of_measurement"] = "kWh"
+    with pytest.raises(ValueError, match=r"sensor.branch \(kWh\).*cumulative water"):
+        g._resolve_pages(source, registry)
+    descriptor.pop("icon")
+    assert source == original

@@ -598,3 +598,23 @@ test('card index names every shortcut after its page and keeps every independent
   }
   assert.deepEqual(composeDashboard(config,view),config);
 });
+
+
+test('water period examples reuse the documented native configuration with fictional cumulative meters', () => {
+  const source = require('../../ha-test/marao_dashboard_test_dashboard.json');
+  const meter = 'sensor.marao_dashboard_test_water_meter';
+  const cases = view.entities.filter(card => card.entity_id === meter);
+  const energy = source.pages.find(page => page.path === 'energy').sections.flatMap(section => section.entities || []);
+  assert.deepEqual(cases.map(card => card.variables.period),['day','month']);
+  assert.deepEqual(energy.filter(card => card.entity_id === meter),cases);
+  const guide = fs.readFileSync(new URL('../../docs/src/content/docs/cards/energy-period.mdx',import.meta.url),'utf8');
+  const example = guide.split('```yaml').slice(1).map(block => YAML.parse(block.split('```')[0])).find(card => card.entity_id === meter);
+  const {template,id,...data} = cases[1];
+  assert.deepEqual(example,{type:'custom:marao-energy-card',...data});
+  const sensors = helpers.template.flatMap(block => block.sensor || []);
+  for (const entity of [meter,...example.variables.sub_entities.map(row => row.entity_id)]) {
+    const sensor = sensors.find(item => item.default_entity_id === entity);
+    assert.equal(sensor.device_class,'water');
+    assert.equal(sensor.state_class,'total_increasing');
+  }
+});

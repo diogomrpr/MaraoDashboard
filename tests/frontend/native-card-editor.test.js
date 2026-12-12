@@ -361,6 +361,8 @@ test('native vacuum sibling editing retains structured commands and empty or fal
 test('native energy and current forms retain explicit emptiness and reject invalid presets without mutation',()=>{
   const energy={type:'custom:marao-energy-card',template:'md_energy_period_card',entity_id:'sensor.energy',variables:{sub_entities:[],display_precision:0,calculate_cost:false,future:[]},layout_options:{grid_columns:2}};
   const initial=nativeCardFormData(energy,card(energy.template));
+  assert.equal(JSON.stringify(patchNativeCard(energy,card(energy.template),initial,initial)),
+    '{"type":"custom:marao-energy-card","template":"md_energy_period_card","entity_id":"sensor.energy","variables":{"sub_entities":[],"display_precision":0,"calculate_cost":false,"future":[]},"layout_options":{"grid_columns":2}}');
   const next=patchNativeCard(energy,card(energy.template),initial,{...initial,'var__display_precision':'2'});
   assert.deepEqual(next.variables.sub_entities,[]);assert.equal(next.variables.calculate_cost,false);
   assert.equal(next.variables.display_precision,2);assert.deepEqual(next.layout_options,energy.layout_options);
@@ -955,4 +957,30 @@ test('standalone Plex setup edits library options without media controls or chan
   const entry=card('md_plex_library_card'),data=nativeCardFormData(source,entry);
   assert.deepEqual(patchNativeCard(source,entry,data,{...data,name:'Renamed'}),{...source,name:'Renamed'});
   assert.deepEqual(source.apple_tv,options);
+});
+
+
+test('water period editor warns about an unmatched tariff and still accepts the card', async t => {
+  const meter = 'sensor.water';
+  const original = {type:'custom:marao-energy-card',entity_id:meter,variables:{commodity:'water'}};
+  const calls = [];
+  const {editor,forms,events} = nativeFormHarness(t,original,{
+    language:'pt-PT',states:{},callWS:async request => {
+      calls.push(request);
+      return {energy_sources:[{type:'water',stat_energy_from:'sensor.other'}]};
+    },
+  });
+  const host = editor.shadowRoot.querySelector('[data-fields]');
+  const hint = host.children.find(item => item.role === 'status');
+  hint.isConnected = true;
+  const form = forms.find(form => form.schema.some(field => field.name === 'var__calculate_cost'));
+  assert.ok(form.schema.find(field => field.name === 'var__display_unit').selector.select.options.some(option => option.value === 'L'));
+  form.change({...form.data,var__calculate_cost:true});
+  await Promise.resolve();
+  assert.equal(hint.hidden,false);
+  assert.match(hint.textContent,/Defina cost_per_m3/);
+  assert.deepEqual(events.at(-1),{...original,variables:{commodity:'water',calculate_cost:true}});
+  assert.deepEqual(calls,[{type:'energy/get_prefs'}]);
+  form.change({...form.data,var__cost_per_m3:0});
+  assert.equal(hint.hidden,true);
 });

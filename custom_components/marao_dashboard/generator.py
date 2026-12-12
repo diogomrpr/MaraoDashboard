@@ -524,13 +524,13 @@ def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def resolve_dashboard_config(
-    config: dict[str, Any], registry_entities: Iterable[dict[str, Any]] | None = None
+    config: dict[str, Any], registry_entities: Iterable[dict[str, Any]] | None = None, *, language: str = "en"
 ) -> dict[str, Any]:
     """Resolve rooms against HA registry/entity data and explicit overrides."""
 
     registry = list(registry_entities) if registry_entities is not None else None
     normalized = normalize_config(migrate_dashboard_config(config, registry))
-    return _resolve_pages(normalized, registry)
+    return _resolve_pages(normalized, registry, language=language)
 
 
 def _resolve_legacy_config(normalized, registry=None, *, validate_source_units=True):
@@ -727,8 +727,13 @@ def _resolve_entity_group(group, registry, used_ids, *, legacy_overview=False, c
     return {**group, "popup_filter": popup_filter, "entities": list(selected.values())}
 
 
-def _validate_energy_formatting(value: Any, registry: list[dict[str, Any]], *, validate_source_units=True) -> None:
+def _validate_energy_formatting(value: Any, registry: list[dict[str, Any]], *, validate_source_units=True, language="en") -> None:
     """Validate opt-in reading options against actual live source metadata."""
+    from .page_model import METRIC_VOLUME_UNITS, VOLUME_UNITS, period_commodity, validate_energy_options
+
+    def reject(english, portuguese):
+        raise ValueError(portuguese if language.lower().startswith("pt") else english)
+
     units = {entity["entity_id"]: entity.get("unit_of_measurement") for entity in registry}
     metadata = {entity["entity_id"]: entity for entity in registry}
 
@@ -761,23 +766,49 @@ def _validate_energy_formatting(value: Any, registry: list[dict[str, Any]], *, v
                 sources = [main, *[member["entity_id"] for member in options["power_devices"]]]
                 if any(units.get(source) and ENERGY_UNITS.get(units[source], (None,))[0] != "power" for source in sources):
                     raise ValueError("Power devices require power sensors in W or kW.")
-        if (direct or template == "md_energy_period_card") and isinstance(options, dict):
-            from .page_model import validate_energy_options
+        period = direct or template == "md_energy_period_card"
+        meter = metadata.get(entity_id, {}) if validate_source_units else {}
+        commodity = period_commodity(options, meter) if period and isinstance(options, dict) else "energy"
+        if period and isinstance(options, dict):
             validate_energy_options(options)
+            known = options.get("commodity") or meter.get("unit_of_measurement") or meter.get("device_class") == "water"
+            misplaced = "cost_per_kwh" if commodity == "water" else "cost_per_m3"
+            if known and misplaced in options:
+                localized = "água" if commodity == "water" else "energia"
+                reject(f"{misplaced} is incompatible with {commodity}.", f"{misplaced} é incompatível com {localized}.")
             if validate_source_units:
-                sources = ([entity_id] if options.get("calculate_cost") else []) + [member["entity_id"] for member in options.get("sub_entities", [])]
-                if any(units.get(source) and ENERGY_UNITS.get(units[source], (None,))[0] != "energy" for source in sources):
-                    raise ValueError("Cost calculations and breakdowns require energy sensors.")
-                for member in options.get("sub_entities", []):
+                members = options.get("sub_entities", [])
+                sources = [(entity_id, False), *((member["entity_id"], True) for member in members)]
+                for source_id, contributor in sources:
+                    source = metadata.get(source_id, {})
+                    unit = source.get("unit_of_measurement")
+                    if not unit:
+                        continue
+                    if commodity == "water" and (unit not in VOLUME_UNITS or source.get("state_class") not in (None, "", "total", "total_increasing")):
+                        reject(f"{source_id} ({unit}) requires a cumulative water volume sensor.",
+                               f"{source_id} ({unit}) requer um sensor de volume de água acumulado.")
+                    requires_energy = contributor or options.get("calculate_cost") or options.get("commodity") == "energy" or unit in VOLUME_UNITS
+                    if commodity == "energy" and requires_energy and ENERGY_UNITS.get(unit, (None,))[0] != "energy" and (known or unit not in VOLUME_UNITS):
+                        reject(f"{source_id} ({unit}): cost calculations and breakdowns require energy sensors.",
+                               f"{source_id} ({unit}): os cálculos de custo e as distribuições requerem sensores de energia.")
+                for member in members:
                     source = metadata.get(member.get("cost_entity"), {})
-                    if source.get("unit_of_measurement") in ENERGY_UNITS or source.get("device_class") not in (None, "", "monetary"):
-                        raise ValueError("Cost breakdown requires monetary sensors.")
+                    unit = source.get("unit_of_measurement")
+                    if unit in ENERGY_UNITS or unit in VOLUME_UNITS or source.get("device_class") not in (None, "", "monetary"):
+                        reject("Cost breakdown requires monetary sensors.", "A distribuição de custos requer sensores monetários.")
         if eligible and isinstance(options, dict) and any(key in options for key in ("display_unit", "display_precision")):
             precision = options.get("display_precision")
             if "display_precision" in options and (type(precision) is not int or not 0 <= precision <= 6):
                 raise ValueError("display_precision must be an integer between 0 and 6")
             if "display_unit" in options:
                 target = options["display_unit"]
+                if period and (commodity == "water" or not meter.get("unit_of_measurement") and not options.get("commodity") and target in METRIC_VOLUME_UNITS):
+                    if target not in METRIC_VOLUME_UNITS:
+                        reject("Choose m³ or L as the water display unit.", "Escolha m³ ou L como unidade de apresentação da água.")
+                    unit = meter.get("unit_of_measurement")
+                    if unit in VOLUME_UNITS and unit not in METRIC_VOLUME_UNITS:
+                        reject(f"{unit} meters require Auto for display unit.", f"Os contadores em {unit} requerem a unidade de apresentação Automática.")
+                    return
                 if not isinstance(target, str) or target not in ENERGY_UNITS:
                     raise ValueError("display_unit must be a supported power or energy unit")
                 sources = [options.get("power_entity")] if template == "md_switch_card" else [entity_id or load_source]
@@ -931,7 +962,7 @@ def write_dashboard(
 ) -> GeneratedDashboard:
     """Generate and write a complete Marao Dashboard dashboard folder."""
 
-    resolved = resolve_dashboard_config(config, registry_entities)
+    resolved = resolve_dashboard_config(config, registry_entities, language=language)
     slug = resolved["slug"]
     dashboard_key = validate_dashboard_key(dashboard_key_override or dashboard_key_for_slug(slug))
     output_dir = Path(output_base_dir) / slug
@@ -1913,6 +1944,11 @@ def _power_history_card(entity: dict[str, Any], title: str) -> dict[str, Any]:
     }
 
 
+def _period_icon(entity, default="mdi:flash"):
+    from .page_model import period_commodity
+    return entity.get("icon") or ("mdi:water" if period_commodity(entity.get("variables") or {}, entity) == "water" else default)
+
+
 def _energy_period_card(
     entity: dict[str, Any], title: str, period: str, icon: str, popup_hash: str | None,
     *, popup: bool = False,
@@ -1922,13 +1958,13 @@ def _energy_period_card(
     return {
         "type": "custom:marao-energy-period-card",
         **{key: value for key, value in variables.items()
-           if key in ("display_unit", "display_precision", "sub_entities", "calculate_cost", "cost_per_kwh")},
+           if key in ("display_unit", "display_precision", "sub_entities", "calculate_cost", "cost_per_kwh", "commodity", "cost_per_m3")},
         "entity": entity["entity_id"],
         "name": entity.get("name") or title,
         "period": period,
         "popup_hash": popup_hash,
         "popup": popup,
-        "icon": entity.get("icon") or icon,
+        "icon": _period_icon(entity, icon),
     }
 
 
@@ -2124,7 +2160,7 @@ def _configured_name(item, language="en"):
     return item.get("name") or _friendly_name(item.get("entity_id") or item.get("path") or item.get("id") or "")
 
 
-def _resolve_pages(config, registry=None, *, validate_source_units=True):
+def _resolve_pages(config, registry=None, *, validate_source_units=True, language="en"):
     """Validate and resolve each occurrence without persisting live metadata."""
     from .editor import EDITOR_CATALOG
     from .page_model import access_template, page_entries, page_sections, validate_pages
@@ -2181,7 +2217,7 @@ def _resolve_pages(config, registry=None, *, validate_source_units=True):
             section["ordered_cards"] = selected
         page["_sections"] = sections
     # Historical options remain opaque and never participate in current validation.
-    _validate_energy_formatting(resolved["pages"], list(metadata.values()), validate_source_units=validate_source_units)
+    _validate_energy_formatting(resolved["pages"], list(metadata.values()), validate_source_units=validate_source_units, language=language)
     for page in resolved["pages"]:
         hashes = set()
         for section in page["_sections"]:
@@ -2292,7 +2328,8 @@ def _page_card_popups(entity, language="en"):
             card = _power_history_card(item, item["name"])
         else:
             card = _energy_graph_card(item, item["name"], item.get("icon") or "mdi:flash", None)
-        return [{**_popup_header(variables["popup_hash"], item["entity_id"], item["name"], item.get("icon") or "mdi:flash"), "cards": [card]}]
+        icon = _period_icon(item) if role == "md_energy_period_card" else item.get("icon") or "mdi:flash"
+        return [{**_popup_header(variables["popup_hash"], item["entity_id"], item["name"], icon), "cards": [card]}]
     if role == "md_climate_card":
         return [] if variables.get("enable_popup") is False else [_climate_mode_popup(item, language)]
     if role == "md_media_card":

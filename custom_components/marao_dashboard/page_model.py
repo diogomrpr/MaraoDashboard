@@ -102,13 +102,26 @@ def camera_popup_stream(entity: str, options: dict[str, Any]) -> str:
     return stream
 
 
+VOLUME_UNITS = ("m³", "L", "gal", "ft³", "CCF")
+METRIC_VOLUME_UNITS = ("m³", "L")
+
+
+def period_commodity(options, metadata):
+    return options.get("commodity") or (
+        "water" if metadata.get("device_class") == "water" or metadata.get("unit_of_measurement") in VOLUME_UNITS else "energy"
+    )
+
+
 def validate_energy_options(options: dict[str, Any]) -> None:
     """Validate optional breakdown bindings without changing saved row data."""
     if "calculate_cost" in options and type(options["calculate_cost"]) is not bool:
         raise ValueError("Calculate cost must be a boolean.")
-    price = options.get("cost_per_kwh")
-    if "cost_per_kwh" in options and (type(price) not in (int, float) or not math.isfinite(price) or price < 0):
-        raise ValueError("Price per kWh must be a finite nonnegative number.")
+    if "commodity" in options and options["commodity"] not in ("energy", "water"):
+        raise ValueError("Choose Energy, Water or Automatic.")
+    for key, unit in (("cost_per_kwh", "kWh"), ("cost_per_m3", "m³")):
+        price = options.get(key)
+        if key in options and (type(price) not in (int, float) or price < 0 or type(price) is float and not math.isfinite(price)):
+            raise ValueError(f"Price per {unit} must be a finite nonnegative number.")
     if "sub_entities" not in options:
         return
     members = options["sub_entities"]

@@ -488,3 +488,25 @@ test('climate countdown helpers survive validation and compilation with saved op
   assert.deepEqual(card.variables, variables);
   assert.throws(() => validateNativeCardConfig({...card, variables:{...variables, off_timer_entity:variables.on_timer_entity}}), /separate on and off timer helpers/);
 });
+
+
+test('native water period composition carries the same options and icon into its sheet', () => {
+  const meter = 'sensor.water';
+  const options = {period:'day',display_unit:'L',cost_per_m3:0,calculate_cost:true,
+    sub_entities:[{entity_id:'sensor.garden',name:'Garden'}]};
+  const entities = [{entity_id:meter,device_class:'water',unit_of_measurement:'m³'},{entity_id:'sensor.garden',unit_of_measurement:'L'}];
+  for (const icon of [undefined,'mdi:waves']) {
+    const source = {type:'custom:marao-energy-card',entity_id:meter,variables:options,...(icon ? {icon} : {})};
+    const before = JSON.stringify(source);
+    const {card, popups:[popup]} = composeNativeCard(source,{instanceId:'water',entities});
+    assert.equal(card.popup_hash,popup.hash);
+    assert.equal(popup.icon,icon || 'mdi:water');
+    for (const renderer of [card,popup.cards[0]]) {
+      assert.equal(renderer.entity,meter);
+      assert.equal(renderer.icon,icon || 'mdi:water');
+      assert.deepEqual(Object.fromEntries(Object.keys(options).map(key => [key,renderer[key]])),options);
+      assert.equal(Object.hasOwn(renderer,'commodity'),false);
+    }
+    assert.equal(JSON.stringify(source),before);
+  }
+});

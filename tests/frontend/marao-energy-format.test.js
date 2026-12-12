@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {historyText, renderHistoryBreakdown} from '../../custom_components/marao_dashboard/frontend/MaraoHistoryLayout.js';
 globalThis.HTMLElement=class {attachShadow(){this.shadowRoot={innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[]};}};
 globalThis.customElements={get:()=>true};
 globalThis.window={MaraoDashboard:{haptic(){}},location:{pathname:'/marao-dashboard/card-test',search:''}};
@@ -10,10 +11,11 @@ const {energyUnits,energyValue,energyFormatting,energyHistoryValue,energyLabel,f
 globalThis.navigationTranslations = (await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')).navigationTranslations;
 const dashboard=await fs.readFile(new URL('../../custom_components/marao_dashboard/frontend/MaraoRuntime.js', import.meta.url), 'utf8');
 const connectionModule = new URL('../../custom_components/marao_dashboard/frontend/MaraoConnection.js', import.meta.url).href;
+const periodUnits = new URL('../../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js', import.meta.url).href;
 const historyData = new URL('../../frontend_src/history-data.js', import.meta.url).href;
 const classes=dashboard.slice(dashboard.indexOf('function historyEntityState('),dashboard.indexOf("registerSpecialtyRenderer('marao-energy-period-card'"))
   .replace(/^registerSpecialtyRenderer\(.*\);$/gm, '');
-const {MaraoEnergyPeriodCard,energyTariff}=await import('data:text/javascript;base64,'+Buffer.from(`import {escapeText as escapeHtml} from "${new URL('../../custom_components/marao_dashboard/frontend/MaraoCollections.js', import.meta.url).href}";\nimport { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport {nativeEditing,bindNativeEditing,historySamples,loadHistoryChart,energyFormatting,energyValue,energyHistoryValue,energyLabel,formatEnergyNumber,binaryState,cardProblem,problemStyle,problemLabel,showCardDetails,createHistoryPlaceholder,layoutState,focusRestorer,controlGridStyles,updateCardSurface, formatLocale} from "${uri}";const localize=key=>key;${classes};export {MaraoEnergyPeriodCard,energyTariff};`).toString('base64'));
+const {MaraoEnergyPeriodCard,energyTariff,waterTariff}=await import('data:text/javascript;base64,'+Buffer.from(`import {volumeFactors, isVolumeUnit, isMetricVolume, periodCommodity, periodMeterError, waterDisplayError, waterSources, translatePeriodError} from "${periodUnits}";\nimport {escapeText as escapeHtml} from "${new URL('../../custom_components/marao_dashboard/frontend/MaraoCollections.js', import.meta.url).href}";\nimport { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport {nativeEditing,bindNativeEditing,historySamples,loadHistoryChart,energyFormatting,energyUnits,energyValue,energyHistoryValue,energyLabel,formatEnergyNumber,binaryState,cardProblem,problemStyle,problemLabel,showCardDetails,createHistoryPlaceholder,layoutState,focusRestorer,controlGridStyles,updateCardSurface, formatLocale} from "${uri}";const localize=key=>key;${classes};export {MaraoEnergyPeriodCard,energyTariff,waterTariff};`).toString('base64'));
 const sample=(value,unit,time=Date.now()-1000)=>({entity_id:'sensor.energy',state:String(value),attributes:{unit_of_measurement:unit,friendly_name:'Reading'},last_changed:new Date(time).toISOString()});
 const tick=()=>new Promise(resolve=>setTimeout(resolve, 10));
 const waitFor=async condition=>{
@@ -267,6 +269,11 @@ test('statistics bars and item costs use interval changes, common units and actu
   assert.deepEqual(card._detailOptions.breakdown.items.map(item=>[item.name,item.energyLabel,item.costLabel,item.value]),[['Kitchen','3.00 kWh','2.00 EUR',2],['Heating','5.00 kWh','≈ 1.25 EUR',1.25]]);
   assert.match(card._detailOptions.breakdown.note,/0.25 EUR\/kWh/);
   assert.equal(card._detailOptions.interval,'hour');
+  assert.deepEqual(calls.find(call=>call.type==='recorder/statistics_during_period'), {
+    type:'recorder/statistics_during_period',statistic_ids:Object.keys(states),
+    start_time:'2026-10-18T00:00:00.000Z',end_time:'2026-10-18T02:00:00.000Z',
+    period:'hour',units:{energy:'kWh'},types:['change'],
+  });
   for(let i=0;i<3;i++)card.hass={...card._hass};assert.equal(calls.length,3,'Unrelated updates must not refetch');
   card._series['sensor.kitchen_cost']={error:true};card._config.calculate_cost=false;card._render();
   assert.equal(card._detailOptions.breakdown.items[0].value,3,'A cost failure cannot erase known energy');
@@ -350,4 +357,212 @@ test('derived consumption reuses unchanged data and invalidates record or unit c
   const changed=card._consumption('sensor.energy',{},range);assert.equal(changed.total,3);assert.notEqual(changed,first);
   assert.equal(card._consumption('sensor.energy',{display_unit:'Wh'},range).total,3000);
   card._clearPeriodCache();assert.notEqual(card._consumption('sensor.energy',{},range),changed);
+});
+
+
+const waterMeter = 'sensor.water';
+const hourMs = 3600000;
+const waterStart = Date.parse('2026-10-18T00:00:00Z');
+const changes = (values, start = waterStart, interval = hourMs) => values.map((change, index) => ({
+  start: start + index * interval, end: start + (index + 1) * interval, change,
+}));
+const waterState = (value, unit, time) => ({
+  ...sample(value, unit, time), entity_id:waterMeter,
+  attributes:{unit_of_measurement:unit, device_class:'water', state_class:'total_increasing'},
+});
+
+function waterCard(options, states, {statistics, history, preferences, intervals = 2, language = 'en'} = {}) {
+  const calls = [], period = options.period || 'day';
+  const unitInterval = period === 'month' ? 24 * hourMs : hourMs;
+  const start = period === 'month' ? Date.parse('2026-10-01T00:00:00Z') : waterStart;
+  const card = new MaraoEnergyPeriodCard();
+  const config = {entity:waterMeter, popup:true, ...options};
+  card.setConfig(config);
+  card._range = () => ({start:new Date(start), end:new Date(start + intervals * unitInterval)});
+  card.hass = {
+    ...hass(states, async (_method, url) => { calls.push(url); return history ? history() : []; }),
+    language, config:{currency:'EUR',time_zone:'UTC'},
+    callWS:async request => {
+      calls.push(request);
+      if (request.type === 'energy/get_prefs') return preferences || {energy_sources:[]};
+      if (request.type === 'recorder/get_statistics_metadata') return request.statistic_ids.map(statistic_id => ({
+        statistic_id, has_sum:!!statistics, statistics_unit_of_measurement:states[statistic_id].attributes.unit_of_measurement,
+        unit_class:states[statistic_id].attributes.device_class === 'water' ? 'volume' : null,
+      }));
+      return Object.fromEntries(request.statistic_ids.filter(id => statistics[id]).map(id => [id, changes(statistics[id], start, unitInterval)]));
+    },
+  };
+  return {card,calls,config};
+}
+
+test('water period statistics keep recorded units for day and month, with cached display conversion', async () => {
+  for (const [unit, recorderUnit, period, readings, expected, labels] of [
+    ['m³','m³','day',[.12,.33],'0.45 m³',['0.12 m³','0.33 m³']],
+    ['L','m³','day',[.12,.33],'450 L',['120 L','330 L']],
+    ['m³','m³','month',[3,.45],'3.45 m³',['3 m³','0.45 m³']],
+    ['L','m³','month',[3,.45],'3450 L',['3000 L','450 L']],
+    ...['gal','ft³','CCF'].map(unit => [unit,unit,'day',[1,1],`2 ${unit}`,[`1 ${unit}`,`1 ${unit}`]]),
+  ]) {
+    const states = {[waterMeter]:waterState(123450, unit)};
+    const {card,calls,config} = waterCard({period},states,{statistics:{[waterMeter]:readings}});
+    await waitFor(() => !card._loading);
+    const detail = card._detailOptions;
+    assert.equal(detail.summaryLabel, expected);
+    assert.deepEqual(detail.samples.map(item => detail.format(item.value)), labels);
+    const request = calls.find(call => call.type === 'recorder/statistics_during_period');
+    assert.deepEqual(request.units, {volume:recorderUnit});
+    assert.deepEqual(request.types, ['change']);
+    assert.equal(request.period, period === 'day' ? 'hour' : 'day');
+    if (unit === 'L') {
+      const loaded = card._loadedKey;
+      const count = calls.length;
+      card.setConfig({...config,display_unit:'m³'});
+      assert.equal(card._loadedKey,loaded);
+      assert.equal(calls.length,count);
+      assert.ok(card._detailOptions.summaryLabel.endsWith(period === 'day' ? '0.45 m³' : '3.45 m³'));
+    }
+    const {card:tile} = waterCard({period,popup:false},states,{statistics:{[waterMeter]:readings}});
+    await waitFor(() => !tile._loading);
+    assert.ok(tile.shadowRoot.innerHTML.includes(`class="value">${expected}</span>`));
+  }
+});
+
+test('water raw-history fallback normalizes samples and keeps zero, gaps and failures distinct', async () => {
+  const states = {[waterMeter]:waterState(1450, 'L')};
+  const {card,calls} = waterCard({display_unit:'m³'},states,{
+    history:() => [[waterState(1200,'L',waterStart),waterState(1.45,'m³',waterStart+hourMs)]],
+  });
+  await waitFor(() => !card._loading);
+  assert.deepEqual(card._detailOptions.samples.map(sample => sample.value),[.25,null]);
+  assert.equal(card._detailOptions.summaryLabel,'≈ 0.25 m³');
+  assert.match(calls.find(call => typeof call === 'string'), /filter_entity_id=sensor.water/);
+
+  const {card:partial} = waterCard({period:'month'},states,{intervals:3,statistics:{[waterMeter]:[0,.025,null]}});
+  await waitFor(() => !partial._loading);
+  assert.deepEqual(partial._detailOptions.samples.map(sample => sample.value),[0,25,null]);
+  assert.equal(partial._detailOptions.summaryLabel,'≈ 25 L');
+  for (const failed of [false,true]) {
+    const {card:unreadable} = waterCard({},states,{history:() => {if (failed) throw Error('Read failed'); return [];}});
+    await waitFor(() => !unreadable._loading);
+    assert.equal(unreadable._detailOptions.summaryLabel,'');
+    assert.equal(unreadable._detailOptions.error,failed ? 'timeline.history_unavailable' : '');
+    assert.match(unreadable.shadowRoot.innerHTML,new RegExp(failed ? 'data-history-state="error"' : 'data-history-state="empty"'));
+  }
+});
+
+test('water breakdown shares use common volume, and monetary series require opt-in', async () => {
+  const states = {
+    [waterMeter]:waterState(1.5,'m³'),
+    'sensor.kitchen':waterState(250,'L'),
+    'sensor.garden':waterState(.75,'m³'),
+    'sensor.kitchen_cost':sample(1.8,'EUR'),
+  };
+  const sub_entities = [{entity_id:'sensor.kitchen',cost_entity:'sensor.kitchen_cost'}, {entity_id:'sensor.garden'}];
+  const statistics = {[waterMeter]:[1, .5], 'sensor.kitchen':[.25, 0], 'sensor.garden':[.75, .5], 'sensor.kitchen_cost':[1.8, 0]};
+  for (const calculate_cost of [false,true]) {
+    const {card,calls,config} = waterCard({period:'month',calculate_cost,sub_entities,display_precision:2},states,{
+      statistics,preferences:{energy_sources:[{type:'water',stat_energy_from:waterMeter,number_energy_price:2}]},
+    });
+    await waitFor(() => !card._loading);
+    const detail = card._detailOptions;
+    const day = detail.breakdownForSample(detail.samples[0]);
+    assert.deepEqual(day.items.map(item => [item.value,item.energyLabel]),[[.25,'0.25 m³'],[.75,'0.75 m³']]);
+    assert.equal(day.quantityLabel,'Volume');
+    assert.equal(day.showCost,calculate_cost);
+    assert.equal(calls.some(call => call.type === 'energy/get_prefs'),calculate_cost);
+    assert.equal(calls.some(call => call.statistic_ids?.includes('sensor.kitchen_cost')),calculate_cost);
+    if (calculate_cost) {
+      assert.deepEqual(day.items.map(item => item.costLabel),['1.80 EUR','≈ 1.50 EUR']);
+      assert.match(day.note,/2.00 EUR\/m³/);
+    } else {
+      assert.equal(day.note,'');
+      for (const language of ['en','pt-PT']) {
+        const rendered = [];
+        const make = (_tag,_className,parent) => {
+          const element = {children:[],style:{},setAttribute(key,value) { if (key === 'aria-label') rendered.push(value); }};
+          parent?.children.push(element);
+          return element;
+        };
+        renderHistoryBreakdown({make,breakdown:{replaceChildren(){}}},day,{language,text:key=>historyText({hass:{language}},key)});
+        assert.ok(rendered.includes('Volume: 0.25 m³'));
+        assert.ok(rendered.includes('Volume: 0.75 m³'));
+        assert.ok(!rendered.some(label => /^(Cost|Custo):/.test(label)));
+      }
+    }
+    card.setConfig({...config,display_unit:'L'});
+    assert.deepEqual(card._detailOptions.breakdownForSample(detail.samples[0]).items.map(item => item.energyLabel),['250.00 L','750.00 L']);
+    assert.deepEqual(card._detailOptions.breakdown.items.map(item => item.energyLabel),['250.00 L','1250.00 L']);
+  }
+});
+
+test('water tariffs use only an explicit price or a unique exact water match', async () => {
+  const exact = {type:'water',stat_energy_from:waterMeter,number_energy_price:3};
+  const grid = {type:'grid',stat_energy_from:waterMeter,number_energy_price:99};
+  const states = {[waterMeter]:waterState(1500,'L'),'sensor.price':sample(.003,'EUR/L')};
+  const config = {entity:waterMeter,calculate_cost:true};
+  const connection = {states,config:{currency:'EUR'}};
+  for (const [override, sources, expected] of [
+    [2,[exact],2], [0,[exact],0], [undefined,[grid,exact],3],
+    [undefined,[{...exact,entity_energy_price:'sensor.price'}],3],
+    [undefined,[{...exact,stat_energy_from:'sensor.other'}],undefined],
+    [undefined,[exact,exact,grid],undefined], [undefined,[grid],undefined],
+    [undefined,[{...exact,number_energy_price:-1}],undefined],
+  ]) {
+    const options = override === undefined ? config : {...config,cost_per_m3:override};
+    const rate = waterTariff(options,connection,{energy_sources:sources});
+    assert.equal(rate.value,expected);
+    assert.equal(rate.reason,expected === undefined ? 'water.price_unavailable' : undefined);
+  }
+  assert.ok(Math.abs(waterTariff(config,{...connection,config:{currency:'EUR',unit_system:{length:'mi'}}},
+    {energy_sources:[{...exact,number_energy_price:2*.003785411784}]}).value - 2) < 1e-12);
+  for (const [display_unit,cost_per_m3] of [['L',2],['m³',2],['L',0],['L',undefined]]) {
+    for (const popup of [false,true]) {
+      const options = {display_unit,popup,calculate_cost:true,...(cost_per_m3 === undefined ? {} : {cost_per_m3})};
+      const {card,calls} = waterCard(options,states,{statistics:{[waterMeter]:[.5,1]},
+        preferences:{energy_sources:[{...exact,stat_energy_from:'sensor.other'},grid]}});
+      await waitFor(() => !card._loading);
+      assert.equal(calls.some(call => call.type === 'energy/get_prefs'),cost_per_m3 === undefined);
+      const label = popup ? card._detailOptions.summaryLabel : card.shadowRoot.innerHTML;
+      if (cost_per_m3 === undefined) {
+        assert.match(label,/1500 L/);
+        assert.doesNotMatch(label,/\d EUR/);
+        assert.match(popup ? card._detailOptions.breakdown.note : label,/water.price_unavailable/);
+      } else {
+        assert.match(label,new RegExp(`≈ ${cost_per_m3 ? 3 : 0} EUR`));
+        if (popup) assert.match(card._detailOptions.breakdown.note,new RegExp(`${cost_per_m3} EUR/m³`));
+      }
+    }
+  }
+});
+
+
+test('late water metadata invalidates in-flight statistics and rejects incompatible bindings', async () => {
+  const card = new MaraoEnergyPeriodCard();
+  card.setConfig({entity:waterMeter,commodity:'water'});
+  card._range = () => ({start:new Date(waterStart),end:new Date(waterStart+hourMs)});
+  let release, requests = [];
+  const connection = {
+    ...hass({[waterMeter]:waterState(1500,'L')}),config:{currency:'EUR'},
+    callWS:async request => {
+      requests.push(request);
+      if (request.type === 'recorder/get_statistics_metadata') return [{
+        statistic_id:waterMeter,statistics_unit_of_measurement:release ? 'gal' : 'L',has_sum:true,unit_class:'volume',
+      }];
+      if (request.units.volume === 'm³') return new Promise(resolve => { release = resolve; });
+      return {[waterMeter]:changes([2])};
+    },
+  };
+  card.hass = connection;
+  await waitFor(() => release);
+  card.hass = {...connection, states:{[waterMeter]:waterState(5,'gal')}};
+  await waitFor(() => !card._loading);
+  release({[waterMeter]:changes([1.5])});
+  await Promise.resolve();
+  assert.match(card.shadowRoot.innerHTML,/>2 gal</);
+  const count = requests.length;
+  card.hass = {...connection,states:{[waterMeter]:waterState(1500,'kWh')}};
+  assert.match(card.shadowRoot.innerHTML,/sensor.water \(kWh\).*cumulative water/);
+  assert.equal(requests.length,count);
+  card.hass = {...connection,states:{}};
+  assert.match(card.shadowRoot.innerHTML,/data-history-state="missing".* disabled/);
 });

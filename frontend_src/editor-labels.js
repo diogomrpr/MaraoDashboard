@@ -1,3 +1,4 @@
+import {translatePeriodError} from '../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js';
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 import { cameraOptionLabels } from '../custom_components/marao_dashboard/frontend/MaraoCameraOptions.js';
 import { FLOOR_PT_LABELS } from '../custom_components/marao_dashboard/frontend/MaraoFloorPlanText.js';
@@ -213,6 +214,17 @@ export const PT_LABELS = {
   "Cost sensor (optional)": "Sensor de custo (opcional)",
   "Calculate cost from energy": "Calcular custo a partir da energia",
   "Price per kWh": "Preço por kWh",
+  "Meter": "Contador",
+  "Commodity": "Tipo de consumo",
+  "Water": "Água",
+  "Consumption sensor": "Sensor de consumo",
+  "Price per m³": "Preço por m³",
+  "Calculate cost": "Calcular custo",
+  "Leave empty to use the tariff for this meter in Home Assistant Energy.": "Deixe em branco para usar a tarifa deste contador na Energia do Home Assistant.",
+  "Choose Energy, Water or Automatic.": "Escolha Energia, Água ou Automático.",
+  "Choose m³ or L as the water display unit.": "Escolha m³ ou L como unidade de apresentação da água.",
+  "Price per m³ must be a finite nonnegative number.": "O preço por m³ tem de ser um número finito não negativo.",
+  "Set cost_per_m3 to estimate the selected meter’s cost.": "Defina cost_per_m3 para estimar o custo do contador selecionado.",
   "Leave empty to use the Home Assistant Energy tariff. Calculated costs are estimates.": "Deixe vazio para usar a tarifa de Energia do Home Assistant. Os custos calculados são estimativas.",
   "Calculate cost must be a boolean.": "Calcular custo tem de ser um valor booleano.",
   "Price per kWh must be a finite nonnegative number.": "O preço por kWh tem de ser um número finito não negativo.",
@@ -596,7 +608,7 @@ export const PT_LABELS = {
 export function editorLabel(label, hass) {
   if (label === "Mode buttons") label = "Mode selector";
   const language = languageCode(hass);
-  return language === "pt" ? PT_LABELS[label] || PT_LABELS[label + "."]?.replace(/\.$/, "") || label : label;
+  return language === "pt" ? PT_LABELS[label] || PT_LABELS[label + "."]?.replace(/\.$/, "") || translatePeriodError(label) : label;
 }
 
 export const MOVE_PT_LABELS = {

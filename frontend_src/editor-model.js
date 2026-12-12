@@ -1,3 +1,4 @@
+import { isVolumeUnit, isMetricVolume, periodCommodity, periodMeterError, waterDisplayError } from '../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js';
 import {climateConfigError} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
 import {cameraOptionsError} from '../custom_components/marao_dashboard/frontend/MaraoCameraOptions.js';
 import {peopleError,sectionsError} from '../custom_components/marao_dashboard/frontend/MaraoCollections.js';
@@ -48,7 +49,7 @@ export function patchForm(config, fields, previous, next) {
     const key = field.path;
     if (sameFormValue(previous[key], next[key])) continue;
     let value = next[key];
-    if (["energy_unit", "energy_precision"].includes(field.kind) && ["", "auto", undefined].includes(value)) value = undefined;
+    if (["energy_unit", "energy_precision", "period_commodity"].includes(field.kind) && ["", "auto", undefined].includes(value)) value = undefined;
     else if (field.kind === "energy_precision" && value !== undefined) value = Number(value);
     result = patchPath(result, key, value);
   }
@@ -57,7 +58,7 @@ export function patchForm(config, fields, previous, next) {
 
 export function formData(config, fields) {
   return Object.fromEntries(fields.map(field => [field.path, getPath(config, field.path) ??
-    (["energy_unit", "energy_precision"].includes(field.kind) ? "auto" : field.default)]));
+    (["energy_unit", "energy_precision", "period_commodity"].includes(field.kind) ? "auto" : field.default)]));
 }
 
 
@@ -580,6 +581,7 @@ export function validateConfig(config, configVersion = 1, entities, units = {}, 
     if (version === 2) groupIds.clear();
     flattenEntities(container.entities).filter(item => item.template === 'md_entity_group_card').forEach(group => checkGroup(group));
   }
+  const sourceMetadata = new Map((entities || []).map(entity => [entity.entity_id, entity]));
   const metadata = new Map((entities || []).map(entity => [entity.entity_id, entity.unit_of_measurement]));
   const eligible = new Set(["md_graph_card", "md_toggle_graph_card", "md_sensor_card", "md_base_card", "md_switch_card", "md_energy_period_card"]);
   const visit = item => {
@@ -603,21 +605,36 @@ export function validateConfig(config, configVersion = 1, entities, units = {}, 
         if(sources.some(source=>metadata.get(source)&&units[metadata.get(source)]?.[0]!=='power'))errors.push('Power devices require power sensors in W or kW.');
       }
     }
-    if ((direct || template === 'md_energy_period_card') && options) {
+    const period = direct || template === 'md_energy_period_card';
+    const meter = sourceMetadata.get(entity);
+    const commodity = period && periodCommodity(options || {}, meter);
+    if (period && options) {
       errors.push(...validateEnergyOptions(options));
       const members = Array.isArray(options.sub_entities) ? options.sub_entities : [];
-      const sources = [...(options.calculate_cost ? [entity] : []), ...members.map(member => member?.entity_id)];
-      if (Object.keys(units).length && sources.some(source => metadata.get(source) && units[metadata.get(source)]?.[0] !== 'energy')) errors.push('Cost calculations and breakdowns require energy sensors.');
+      if (options.commodity || meter?.unit_of_measurement || meter?.device_class === 'water') {
+        const misplaced = commodity === 'water' ? 'cost_per_kwh' : 'cost_per_m3';
+        if (Object.hasOwn(options, misplaced)) errors.push(`${misplaced} is incompatible with ${commodity}.`);
+      }
+      const mainError = periodMeterError(entity, meter, commodity, units, options.calculate_cost || options.commodity === 'energy');
+      if (mainError) errors.push(mainError);
       for (const member of members) {
-        const source = entities?.find(source => source.entity_id === member?.cost_entity);
-        if (source && (Object.hasOwn(units, source.unit_of_measurement) || source.device_class && source.device_class !== 'monetary')) errors.push('Cost breakdown requires monetary sensors.');
+        const quantity = sourceMetadata.get(member?.entity_id);
+        if (options.commodity || meter?.unit_of_measurement || meter?.device_class === 'water' || !isVolumeUnit(quantity?.unit_of_measurement)) {
+          const error = periodMeterError(member?.entity_id, quantity, commodity, units, true);
+          if (error) errors.push(error);
+        }
+        const source = sourceMetadata.get(member?.cost_entity);
+        if (source && (Object.hasOwn(units, source.unit_of_measurement) || isVolumeUnit(source.unit_of_measurement) || source.device_class && source.device_class !== 'monetary')) errors.push('Cost breakdown requires monetary sensors.');
       }
     }
     if ((direct || ((!item.type || item.type === "custom:marao-card") && (eligible.has(template) || load))) && options) {
       if (Object.hasOwn(options, "display_precision") && (!Number.isInteger(options.display_precision) || options.display_precision < 0 || options.display_precision > 6)) errors.push("Decimal places must be an integer from 0 to 6.");
       if (Object.hasOwn(options, "display_unit")) {
         const target = options.display_unit;
-        if (typeof target !== "string" || !Object.hasOwn(units, target)) errors.push("Choose a supported power or energy display unit.");
+        if (period && (commodity === 'water' || !meter?.unit_of_measurement && !options.commodity && isMetricVolume(target))) {
+          const error = waterDisplayError(meter?.unit_of_measurement, target);
+          if (error) errors.push(error);
+        } else if (typeof target !== "string" || !Object.hasOwn(units, target)) errors.push("Choose a supported power or energy display unit.");
         else if (entities) {
           const sources = template === "md_switch_card" ? [options.power_entity] : [entity || load];
           const graph = options.graph_entity || item.graph_entity;
@@ -638,6 +655,8 @@ export function validateEnergyOptions(options) {
   const errors = [];
   if (Object.hasOwn(options, 'calculate_cost') && typeof options.calculate_cost !== 'boolean') errors.push('Calculate cost must be a boolean.');
   if (Object.hasOwn(options, 'cost_per_kwh') && (typeof options.cost_per_kwh !== 'number' || !Number.isFinite(options.cost_per_kwh) || options.cost_per_kwh < 0)) errors.push('Price per kWh must be a finite nonnegative number.');
+  if (Object.hasOwn(options, 'commodity') && !['energy', 'water'].includes(options.commodity)) errors.push('Choose Energy, Water or Automatic.');
+  if (Object.hasOwn(options, 'cost_per_m3') && (!Number.isFinite(options.cost_per_m3) || options.cost_per_m3 < 0)) errors.push('Price per m³ must be a finite nonnegative number.');
   if (!Object.hasOwn(options, 'sub_entities')) return errors;
   if (!Array.isArray(options.sub_entities)) return [...errors, 'Energy breakdown must be a list.'];
   const sources = new Set();
@@ -824,12 +843,12 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
   };
   const entityIdValue = binding();
   const object = properties => ({ type: 'object', properties, additionalProperties: true });
-  const fieldSchema = field => {
+  const fieldSchema = (field, card) => {
     let schema;
     if (field.kind === 'entity') schema = binding(field.domains, field.device_classes);
     else if(field.kind==='app_logo')schema={type:'string',enum:['',...mediaApps.map(app=>app.id)]};
     else if (field.kind === 'boolean') schema = { type: 'boolean' };
-    else if (['number', 'energy_precision'].includes(field.kind)) schema = { type: 'number', ...(field.key === 'cost_per_kwh' ? { minimum: 0 } : {}) };
+    else if (['number', 'energy_precision'].includes(field.kind)) schema = { type: 'number', ...(['cost_per_kwh', 'cost_per_m3'].includes(field.key) ? { minimum: 0 } : {}) };
     else if (field.kind === 'sensor_thresholds') return { type: 'array', items: { ...object({ value: { type: 'number' }, color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } }), required: ['value', 'color'] }, description: field.label };
     else if (field.kind === 'number_list') return { type: 'array', items: { type: 'number' }, description: field.description || field.label };
     else if (field.kind === 'power_devices') return { type: 'array', items: { ...object({ entity_id: binding(['sensor']), name: { type: 'string' } }), required: ['entity_id'] }, description: field.label };
@@ -837,7 +856,8 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
     else if (field.kind === 'vacuum_action') return object({ icon: { type: 'string' }, name: { type: 'string' }, segment: { type: 'number' },
       on_action: { type: 'string' }, data: { description: 'Native command data is preserved verbatim; command and params depend on the vacuum integration.' } });
     else if (field.kind === 'object') schema = {};
-    else schema = suggested(field.options || (field.kind === 'energy_period' ? ['day', 'month'] : field.kind === 'energy_unit' ? Object.keys(catalog.energy_units || {}) : []));
+    else if (field.kind === 'period_commodity') schema = { enum: ['energy', 'water'] };
+    else schema = suggested(field.options || (field.kind === 'energy_period' ? ['day', 'month'] : field.kind === 'energy_unit' ? [...Object.keys(catalog.energy_units || {}), ...(card?.id === 'md_energy_period_card' ? ['m³', 'L'] : [])] : []));
     if (field.multiple) schema = { type: 'array', items: schema };
     return { ...schema, description: field.description || field.label };
   };
@@ -846,7 +866,7 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
     target: object({ entity_id: { anyOf: [entityIdValue, { type: 'array', items: entityIdValue }] } }), data: {} });
   const catalogRules = (catalog.cards || []).map(card => {
     const properties = { entity_id: binding(card.domains, card.device_classes), page: pagePath,
-      variables: object(Object.fromEntries((card.variables || []).map(field => [field.key, fieldSchema(field)]))),
+      variables: object(Object.fromEntries((card.variables || []).map(field => [field.key, fieldSchema(field, card)]))),
       tap_action: action, hold_action: action, double_tap_action: action };
     if (card.id === 'md_camera_card') properties.variables.properties.event_provider = suggested(['auto', 'frigate', 'unifi_protect', 'netatmo']);
     if (['md_media_card','md_plex_library_card'].includes(card.id)) properties.apple_tv = { anyOf: [{ type: ['boolean', 'null'] }, object({

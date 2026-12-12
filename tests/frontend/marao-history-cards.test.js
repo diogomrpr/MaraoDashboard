@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import { historyChartFixture } from "./history-chart.fixture.js";
 
 class Shadow {
   constructor() { this.buttons = []; this.html = ''; }
@@ -47,7 +48,7 @@ const historyData = new URL('../../frontend_src/history-data.js', import.meta.ur
 const classes = source.slice(source.indexOf("function historyEntityState("), source.indexOf("registerSpecialtyRenderer('marao-energy-period-card'"))
   .replace(/^registerSpecialtyRenderer\(.*\);$/gm, '');
 const historyLayoutUrl = new URL('../../custom_components/marao_dashboard/frontend/MaraoHistoryLayout.js', import.meta.url).href;
-const { MaraoStateTimelineCard, MaraoEnergyPeriodCard } = await import(`data:text/javascript;base64,${Buffer.from(`import { bindHistoryScrub } from "${historyLayoutUrl}";\nimport {escapeText as escapeHtml} from "${new URL('../../custom_components/marao_dashboard/frontend/MaraoCollections.js', import.meta.url).href}";\nimport { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport { nativeEditing, bindNativeEditing, historySamples, loadHistoryChart, energyFormatting, energyValue, energyHistoryValue, energyLabel, formatEnergyNumber, binaryState, cardProblem, problemStyle, problemLabel, showCardDetails, createHistoryPlaceholder, layoutState, focusRestorer, controlGridStyles, updateCardSurface, formatLocale } from "${cardsModule}";\nconst localize = (key) => key;\n${classes}\nexport { MaraoStateTimelineCard, MaraoEnergyPeriodCard };`).toString("base64")}`);
+const { MaraoStateTimelineCard, MaraoEnergyPeriodCard } = await import(`data:text/javascript;base64,${Buffer.from(`import {volumeFactors, isVolumeUnit, isMetricVolume, periodCommodity, periodMeterError, waterDisplayError, waterSources, translatePeriodError} from "${new URL('../../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js', import.meta.url).href}";\nimport { bindHistoryScrub } from "${historyLayoutUrl}";\nimport {escapeText as escapeHtml} from "${new URL('../../custom_components/marao_dashboard/frontend/MaraoCollections.js', import.meta.url).href}";\nimport { dashboardConnectionStatus, isDashboardOfflineError, observeDashboardConnection } from "${connectionModule}";\nimport {energyBuckets, statisticsBuckets, energyTotal, periodRange as historyPeriodRange} from "${historyData}";\nimport { nativeEditing, bindNativeEditing, historySamples, loadHistoryChart, energyFormatting, energyUnits, energyValue, energyHistoryValue, energyLabel, formatEnergyNumber, binaryState, cardProblem, problemStyle, problemLabel, showCardDetails, createHistoryPlaceholder, layoutState, focusRestorer, controlGridStyles, updateCardSurface, formatLocale } from "${cardsModule}";\nconst localize = (key) => key;\n${classes}\nexport { MaraoStateTimelineCard, MaraoEnergyPeriodCard };`).toString("base64")}`);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const waitFor = async condition => {
   const deadline = Date.now() + 3000;
@@ -243,12 +244,13 @@ for (const Card of [MaraoStateTimelineCard, MaraoEnergyPeriodCard]) {
   });
 
   test(`${Card.name} blocks neutral entities and stale in-flight history`, async () => {
-    for (const neutral of ["unknown", "unavailable", null]) {
+    const absent = Card === MaraoEnergyPeriodCard ? "missing" : "unknown";
+    for (const [neutral, expected] of [["unknown", "unknown"], ["unavailable", "unavailable"], [null, absent]]) {
       const card = create(Card);
       let calls = 0;
       card.hass = { states: neutral ? { "sensor.history": state(neutral) } : {}, callApi: async () => { calls += 1; return []; } };
       assert.equal(calls, 0);
-      assert.match(card.shadowRoot.innerHTML, new RegExp(`data-history-state="${neutral || "unknown"}"`));
+      assert.match(card.shadowRoot.innerHTML, new RegExp(`data-history-state="${expected}"`));
       for (const button of card.shadowRoot.buttons) {
         assert.equal(button.disabled, true);
         button.click();
@@ -357,6 +359,83 @@ for (const period of ['month', 'day']) test(`energy ${period} prefetches four pe
   card._selectedStart = card._range(-1).start; await card._load();
   card._selectedStart = null; await card._load(); await waitFor(() => !card._prefetching);
   assert.equal(urls.filter(url => url.includes(currentKey)).length, count + 1, 'returning to a stale current period refreshes it');
+});
+
+test('water month navigation focuses local days, restores the full month and leaves the tile current', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-04-01T23:00:00Z') });
+  const entity = 'sensor.water', contributor = 'sensor.kitchen_water';
+  const meter = {state:'100', attributes:{device_class:'water', state_class:'total_increasing', unit_of_measurement:'m³'}};
+  // Lisbon changes to summer time on March 29, so that day's bar spans 23 hours.
+  const marchMidnights = Array.from({length:29}, (_, day) => Date.UTC(2026, 2, day + 1)).concat([
+    Date.parse('2026-03-29T23:00:00Z'), Date.parse('2026-03-30T23:00:00Z'), Date.parse('2026-03-31T23:00:00Z'),
+  ]);
+  const calls = [];
+  const hass = {
+    states: {[entity]:meter, [contributor]:meter}, config: {time_zone:'Europe/Lisbon'}, locale: {language:'en'},
+    async callWS(request) {
+      if (request.type === 'recorder/get_statistics_metadata') return request.statistic_ids.map(statistic_id => ({
+        statistic_id, has_sum:true, statistics_unit_of_measurement:'m³', unit_class:'volume',
+      }));
+      calls.push(request);
+      const start = Date.parse(request.start_time);
+      return Object.fromEntries(request.statistic_ids.map(id => [id, start === marchMidnights[0]
+        ? marchMidnights.slice(0, -1).map((time, index) => ({
+          start:time, end:marchMidnights[index + 1], change:index === 28 ? (id === entity ? 5 : 2) : 1,
+        }))
+        : [{start, end:start === marchMidnights.at(-1) ? Date.now() : start + 86400000, change:9}]]));
+    },
+  };
+  const sheet = create(MaraoEnergyPeriodCard), tile = create(MaraoEnergyPeriodCard, false);
+  const chart = historyChartFixture({loading:true});
+  t.after(() => {
+    sheet.isConnected = false;
+    sheet.disconnectedCallback();
+    chart.renderer.destroy();
+  });
+  sheet._syncDetail = (_host, options) => chart.renderer.update(options);
+  for (const card of [sheet, tile]) {
+    card.setConfig({...card._config, entity, period:'month', sub_entities:[{entity_id:contributor, name:'Kitchen'}]});
+    card.hass = hass;
+  }
+  const periodButton = direction => sheet.shadowRoot.buttons.find(button => button.dataset.period === direction);
+  const readout = chart.findClass('history-total');
+  const contributorLabel = value => chart.elements('span', chart.findClass('history-breakdown')).some(span => span.textContent === value);
+  await waitFor(() => !sheet._loading && !tile._loading);
+  assert.equal(readout.children[1].textContent, '9 m³');
+  const currentTile = tile.shadowRoot.innerHTML;
+  assert.match(currentTile, /class="value">9 m³<.*class="period">April 2026</s);
+
+  periodButton('previous').click();
+  await waitFor(() => !sheet._loading);
+  assert.match(sheet.shadowRoot.innerHTML, /<strong>March 2026<\/strong>/);
+  const plot = chart.instances.at(-1);
+  const bars = plot.data.datasets[0].data;
+  assert.equal(bars.length, 31);
+  assert.deepEqual(Array.from(bars, bar => bar.x), marchMidnights.slice(0, -1).map((start, index) => (start + marchMidnights[index + 1]) / 2));
+  assert.equal(readout.children[1].textContent, '35 m³');
+  assert.ok(contributorLabel('32 m³'));
+
+  plot.options.onClick({x:bars[28].x});
+  assert.equal(readout.children[0].textContent, 'Mar 29');
+  assert.equal(readout.children[1].textContent, '5 m³');
+  assert.ok(contributorLabel('2 m³'));
+  const reset = chart.findClass('history-reset');
+  assert.equal(reset.disabled, false);
+  chart.click(reset);
+  assert.equal(readout.children[0].textContent, 'Total');
+  assert.equal(readout.children[1].textContent, '35 m³');
+  assert.ok(contributorLabel('32 m³'));
+  assert.equal(reset.disabled, true);
+  assert.equal(tile.shadowRoot.innerHTML, currentTile);
+
+  periodButton('next').click();
+  await waitFor(() => !sheet._loading);
+  assert.match(sheet.shadowRoot.innerHTML, /<strong>April 2026<\/strong>/);
+  assert.equal(readout.children[1].textContent, '9 m³');
+  assert.equal(periodButton('next').disabled, true);
+  periodButton('next').click();
+  assert.equal(readout.children[1].textContent, '9 m³');
+  assert.ok(calls.every(request => Date.parse(request.start_time) <= Date.now()));
 });
 
 for (const period of ['day', 'month']) test(`energy fetches the final ${period} once after the calendar boundary`, async t => {

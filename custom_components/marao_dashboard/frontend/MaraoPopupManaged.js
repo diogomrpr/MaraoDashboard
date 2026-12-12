@@ -10,7 +10,7 @@ export const POPUP_TEMPLATES=['md_entity_group_card','md_scene_collection_card',
 export const popupHashFor=config=>config.variables?.[popupTemplate(config)==='md_floor_plan_card'?'lights_popup':popupTemplate(config)==='md_climate_card'?'mode_selector_hash':'popup_hash'];
 const presentation=key=>key==='app_logo'||/color|background|(^|_)icon|(^|_)name|label|prefix|suffix/.test(key);
 export const popupPresentationVariable=key=>presentation(key)||routeKeys.has(key);
-const functionalKeys=new Set(['type','template','entity','entity_id','entity_type','scope','popup_view','cameras','event_provider','provider','frigate_instance_id','frigate_camera','unifi_protect_media_source','limit','columns','period','sub_entities','calculate_cost','cost_per_kwh','display_unit','display_precision','remote_entity','volume_remote_entity','source','service','target','data','command','seekOffset','hold','holdData','repeat','tap_action','hold_action','double_tap_action','lights','image_id','full_page']);
+const functionalKeys=new Set(['type','template','entity','entity_id','entity_type','scope','popup_view','cameras','event_provider','provider','frigate_instance_id','frigate_camera','unifi_protect_media_source','limit','columns','period','sub_entities','calculate_cost','cost_per_kwh','commodity','cost_per_m3','display_unit','display_precision','remote_entity','volume_remote_entity','source','service','target','data','command','seekOffset','hold','holdData','repeat','tap_action','hold_action','double_tap_action','lights','image_id','full_page']);
 
 export function popupTemplate(config) {
   if(config.template)return config.template;

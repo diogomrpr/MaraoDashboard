@@ -1,3 +1,4 @@
+import {isMetricVolume} from '../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js';
 import {clone, entityMeta, moveItem, sensorThresholdError, weatherStationFields} from './editor-model.js';
 import {mediaAppLogoChoices,mediaAppLogoError} from '../custom_components/marao_dashboard/frontend/MaraoMediaApps.js';
 import {mountPlexOptions} from './plex-editor.js';
@@ -41,7 +42,7 @@ export const cardFormMethods = {
         else {
           const data = threshold ? {value:member.value, color:member.color} : { entity_id: member.entity_id || '', name: member.name || '', cost_entity: member.cost_entity || '' };
           this._mountForm(formHost, data, threshold ? [this._schema('value','Threshold',{number:{mode:'box',step:0.1}},true), this._schema('color','Background color',{text:{type:'color'}},true)] : [
-            this._schema('entity_id', power ? 'Power sensor (W/kW)' : 'Energy sensor', { entity: { domain: ['sensor'] } }, true),
+            this._schema('entity_id', power ? 'Power sensor (W/kW)' : 'Consumption sensor', { entity: { domain: ['sensor'] } }, true),
             this._schema('name', 'Display name', { text: {} }),
             ...(power ? [] : [this._schema('cost_entity', 'Cost sensor (optional)', { entity: { domain: ['sensor'] } })]),
           ], value => {
@@ -229,12 +230,15 @@ export const cardFormMethods = {
     await Promise.all([...element.children, ...(shadow?.children || [])].map((child) => this._containForm(child)));
   },
 
-  _variableSchema(field, sourceId) {
+  _variableSchema(field, sourceId, commodity) {
     let selector = { text: {} };
     if(field.kind==='app_logo')selector={select:{mode:'dropdown',options:mediaAppLogoChoices(value=>this._l(value))}};
     if (field.kind === "select") selector = { select: { mode: 'dropdown', options: field.options.map(value => ({ value, label: this._l(({ auto: 'Automatic', low: 'Low', high: 'High', popup: 'Popup', inline: 'On dashboard', slide: 'Slide to open', close: 'Close or lock', hold: 'Security hold', dropdown: 'Dropdown', grid: 'Grid' })[value] || value) })) } };
     if (field.kind === "boolean") selector = { boolean: {} };
     if (field.kind === "entity") selector = { entity: { domain: field.domains || [], multiple: Boolean(field.multiple) } };
+    if (field.kind === "period_commodity") selector = { select: { mode: 'dropdown', options: [
+      { value: 'auto', label: this._l('Automatic') }, { value: 'energy', label: this._l('Energy') }, { value: 'water', label: this._l('Water') },
+    ] } };
     if (field.kind === "energy_period") selector = { select: { mode: 'dropdown', options: [{ value: 'day', label: this._l('Day') }, { value: 'month', label: this._l('Month') }] } };
     if (field.kind === "icon") selector = { icon: {} };
     if (field.kind === "number") selector = { number: {} };
@@ -247,21 +251,24 @@ export const cardFormMethods = {
     if (field.kind === "energy_unit") {
       const units = this._catalog.energy_units || {};
       const source = entityMeta(this._entities, sourceId)?.unit_of_measurement;
+      const choices = commodity === 'water' ? !source || isMetricVolume(source) ? ['m³', 'L'] : []
+        : Object.keys(units).filter(unit => units[unit][0] === units[source]?.[0]);
       selector = { select: { mode: "dropdown", options: [
         { value: "auto", label: this._l("Automatic") },
-        ...Object.keys(units).filter(unit => units[unit][0] === units[source]?.[0]).map(unit => ({value: unit, label: unit})),
+        ...choices.map(unit => ({value: unit, label: unit})),
       ] } };
     }
     return { ...this._schema(`var__${field.key}`, this._l(field.label), selector), helper: this._l(field.description || "") };
   },
 
-  _refreshEnergyFields(content, sourceId) {
+  _refreshEnergyFields(content, sourceId, commodity) {
     const field = this._catalog.energy_fields?.find(item => item.kind === "energy_unit");
     if (!field) return;
     for (const form of content.querySelectorAll("ha-form")) {
-      if (form._energySource === sourceId) continue;
-      form._energySource = sourceId;
-      form.schema = form.schema.map(item => item.name === `var__${field.key}` ? this._variableSchema(field, sourceId) : item);
+      const key = JSON.stringify([sourceId, commodity, entityMeta(this._entities, sourceId)?.unit_of_measurement]);
+      if (form._energySource === key) continue;
+      form._energySource = key;
+      form.schema = form.schema.map(item => item.name === `var__${field.key}` ? this._variableSchema(field, sourceId, commodity) : item);
     }
   },
 
@@ -276,7 +283,7 @@ export const cardFormMethods = {
 
   _readVariable(variables, field) {
     if (field.kind === 'number_list') return (variables?.[field.key] ?? field.default ?? []).join(', ');
-    if (["energy_unit", "energy_precision"].includes(field.kind)) return variables?.[field.key] == null ? "auto" : String(variables[field.key]);
+    if (["energy_unit", "energy_precision", "period_commodity"].includes(field.kind)) return variables?.[field.key] == null ? "auto" : String(variables[field.key]);
     const [parent, child] = field.key.split("."); return child ? variables?.[parent]?.[child] ?? "" : variables?.[parent] ?? field.default ?? "";
   },
 
@@ -286,7 +293,7 @@ export const cardFormMethods = {
       if (numbers.length > 3 || numbers.some(number => typeof number !== 'number' || !Number.isFinite(number))) throw new Error('Charging shortcuts require at most three finite numbers.');
       value = numbers;
     }
-    if (["energy_unit", "energy_precision"].includes(field.kind) && value === "auto") value = "";
+    if (["energy_unit", "energy_precision", "period_commodity"].includes(field.kind) && value === "auto") value = "";
     if (field.kind === "energy_precision" && /^[0-6]$/.test(value)) value = Number(value);
     const empty = value === "" || value == null; const [parent, child] = field.key.split(".");
     if (child) { variables[parent] ||= {}; if (empty) delete variables[parent][child]; else variables[parent][child] = value; if (!Object.keys(variables[parent]).length && parent !== "station_entities") delete variables[parent]; }

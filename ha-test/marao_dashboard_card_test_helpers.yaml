@@ -57,6 +57,11 @@ input_boolean:
     name: Marao Dashboard Test Wallbox Pause
 
 input_number:
+  marao_dashboard_test_water_counter:
+    name: Marao Dashboard Test Water Counter
+    min: 0
+    max: 10000000
+    step: 0.05
   marao_dashboard_test_opener_count:
     name: Safe opener dispatch count
     min: 0
@@ -361,6 +366,34 @@ homeassistant:
         - "heat"
 
 template:
+  - sensor:
+      - name: Marao Dashboard Test Water Meter
+        default_entity_id: sensor.marao_dashboard_test_water_meter
+        unique_id: marao_dashboard_test_water_meter
+        state: "{{ states('input_number.marao_dashboard_test_water_counter') | float(0) }}"
+        device_class: water
+        state_class: total_increasing
+        unit_of_measurement: m³
+        attributes:
+          marao_fixture: water_period
+      - name: Marao Dashboard Test Water Kitchen
+        default_entity_id: sensor.marao_dashboard_test_water_kitchen
+        unique_id: marao_dashboard_test_water_kitchen
+        state: "{{ (states('input_number.marao_dashboard_test_water_counter') | float(0) * 250) | round(4) }}"
+        device_class: water
+        state_class: total_increasing
+        unit_of_measurement: L
+        attributes:
+          marao_fixture: water_period
+      - name: Marao Dashboard Test Water Garden
+        default_entity_id: sensor.marao_dashboard_test_water_garden
+        unique_id: marao_dashboard_test_water_garden
+        state: "{{ (states('input_number.marao_dashboard_test_water_counter') | float(0) * 0.75) | round(6) }}"
+        device_class: water
+        state_class: total_increasing
+        unit_of_measurement: m³
+        attributes:
+          marao_fixture: water_period
   - sensor:
       - name: Marao Dashboard Test Refill Confirmation
         default_entity_id: sensor.marao_dashboard_test_refill_confirmation
