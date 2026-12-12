@@ -568,6 +568,32 @@
       ]
     }
   ],
+  "valveCases": [
+    {
+      "id": "valve-status-only",
+      "template": "md_valve_card",
+      "entity_id": "valve.marao_dashboard_test_valve_0",
+      "name": "Valve · state only"
+    },
+    {
+      "id": "valve-directions",
+      "template": "md_valve_card",
+      "entity_id": "valve.marao_dashboard_test_valve_3",
+      "name": "Valve · open and close"
+    },
+    {
+      "id": "valve-stop",
+      "template": "md_valve_card",
+      "entity_id": "valve.marao_dashboard_test_valve_11",
+      "name": "Valve · with Stop"
+    },
+    {
+      "id": "switch-valve",
+      "template": "md_valve_card",
+      "entity_id": "switch.marao_dashboard_test_switch_valve",
+      "name": "Valve · explicit switch"
+    }
+  ],
   "requiredTemplates": [
     "md_base_card",
     "md_header_card",
@@ -584,6 +610,7 @@
     "md_access_slide_action_card",
     "md_switch_card",
     "md_fan_card",
+    "md_valve_card",
     "md_climate_card",
     "md_media_card",
     "md_media_app_card",

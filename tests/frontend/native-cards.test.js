@@ -68,8 +68,8 @@ test('the native wrapper refreshes following cards on view-only changes and forw
 });
 
 test('all catalog identities expose independent native types, defaults and shared sizing without replacing runtime types', () => {
-  assert.equal(Object.keys(NATIVE_CARD_TYPES).length, 39);
-  assert.equal(new Set(Object.values(NATIVE_CARD_TYPES)).size, 39);
+  assert.equal(Object.keys(NATIVE_CARD_TYPES).length, 40);
+  assert.equal(new Set(Object.values(NATIVE_CARD_TYPES)).size, 40);
   for (const entry of catalog.cards) {
     const stub = nativeCardStub(entry.id, hass, Object.keys(hass.states));
     if (entry.id === 'md_floor_plan_card') stub.variables.image_id = 'a'.repeat(32);
@@ -96,7 +96,7 @@ test('native registration retains existing generic renderers and hides only cata
   globalThis.window = { customCards: [thirdParty] };
   installFeatureRuntime(() => assert.fail('registering a card cannot fetch its renderer'));
   registerNativeCards(); registerNativeCards();
-  assert.equal(registry.size, 46);
+  assert.equal(registry.size, 47);
   const Events = registry.get('marao-camera-events-card');
   assert.deepEqual(Events.getStubConfig({states:{}}, [], []), {type:'custom:marao-camera-events-card', cameras:[]});
   assert.equal(typeof Events.getConfigElement, 'function');
@@ -487,4 +487,69 @@ test('climate countdown helpers survive validation and compilation with saved op
   assert.equal(compose(card).popups[0].cards[0].variables.off_timer_entity, 'timer.safe_off');
   assert.deepEqual(card.variables, variables);
   assert.throws(() => validateNativeCardConfig({...card, variables:{...variables, off_timer_entity:variables.on_timer_entity}}), /separate on and off timer helpers/);
+});
+
+test('Valve picker accepts featureless valves and explicit switches and composes isolated popups', () => {
+  const fixture = { language: 'pt-PT', states: {
+    'cover.safe': { state: 'closed', attributes: {} },
+    'valve.safe': { state: 'closed', attributes: { supported_features: 0 } },
+    'switch.safe': { state: 'off', attributes: {} },
+  } };
+  assert.equal(editorLabel('Valve', fixture), 'Válvula');
+  const native = nativeCardStub('md_valve_card', fixture, ['cover.safe', 'valve.safe']);
+  assert.equal(native.entity_id, 'valve.safe');
+  const switchValve = nativeCardStub('md_valve_card', fixture, ['cover.safe', 'switch.safe']);
+  assert.equal(switchValve.entity_id, 'switch.safe');
+  for (const card of [native, switchValve, { ...switchValve, entity: 'switch.safe', entity_id: undefined }]) {
+    assert.doesNotThrow(() => validateNativeCardConfig(card));
+  }
+  assert.throws(() => validateNativeCardConfig({ ...native, entity_id: 'cover.safe' }), /Choose one valve or switch/);
+  assert.throws(() => validateNativeCardConfig({ ...switchValve, tap_action: { action: 'toggle' } }), /fixed controls/);
+  const a = compose(native, 'a'), b = compose(switchValve, 'b');
+  assert.notEqual(a.card.valve_popup_hash, b.card.valve_popup_hash);
+  for (const [result, id] of [[a, 'valve.safe'], [b, 'switch.safe']]) {
+    assert.equal(result.card.type, 'custom:marao-card');
+    assert.equal(result.card.template, 'md_valve_card');
+    assert.equal(result.card.entity, id);
+    assert.deepEqual(result.popups.map(popup => [popup.hash, popup.owner_template, popup.entity]), [[result.card.valve_popup_hash, 'md_valve_card', id]]);
+  }
+});
+
+test('Valve source defaults preserve ordinary, Access and damper choices and raw switch data', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const historical = JSON.parse(await readFile(new URL('../../ha-test/upgrade/fixtures/namespace-v1-expected.json', import.meta.url), 'utf8'));
+  const rawGrid = historical.pages[0].sections[1].cards[0];
+  const savedOptions = { future: { keep: [] } };
+  const source = { name: 'Safe', pages: [{ name: 'Home', path: 'home', entities: [
+    { entity_id: 'valve.safe', name: 'Supply' },
+    { entity_id: 'switch.valve_power', name: 'Valve power' },
+    { entity_id: 'switch.valve', template: 'md_valve_card', variables: savedOptions },
+    { entity_id: 'switch.access', template: 'md_access_card', variables: { access_mode: 'slide', future: 'keep' } },
+    { entity_id: 'cover.damper', device_class: 'damper' },
+  ], cards: [rawGrid] }] };
+  const [section] = resolveSource(source).pages[0]._sections;
+  const composition = createCardComposition({ root: 'marao-dashboard' });
+  const result = section.ordered_cards.map(composition.pageCard);
+  assert.deepEqual(result.map(card => [card.entity, card.template]), [
+    ['valve.safe', 'md_valve_card'], ['switch.valve_power', 'md_switch_card'], ['switch.valve', 'md_valve_card'],
+    ['switch.access', 'md_access_slide_action_card'], ['cover.damper', 'md_fan_card'],
+  ]);
+  assert.equal(result[0].name, 'Supply');
+  assert.deepEqual(result[2].variables, savedOptions);
+  assert.equal(result[3].variables.future, 'keep');
+  assert.deepEqual(section.cards, [rawGrid]);
+  assert.throws(() => resolveSource({ name: 'Safe', pages: [{ name: 'Home', path: 'home',
+    entities: [{ template: 'md_valve_card', entity: 'valve.safe' }],
+  }] }), /Choose one valve or switch/);
+  assert.deepEqual(section.cards[0].cards[0], { type: 'custom:marao-card', template: 'md_switch_card', entity: 'switch.hc_safe', variables: { md_icon_color: '#abcdef' } });
+});
+
+test('open-only Access cover retains a strict inline opener without an orphan popup', () => {
+  const openingOnly = { entity_id: 'cover.garage', supported_features: 1, device_class: 'garage' };
+  const entry = config('md_access_card', { entity_id: openingOnly.entity_id });
+  const result = composeNativeCard(entry, { entities: [openingOnly], instanceId: 'garage' });
+  assert.equal(result.card.template, 'md_access_slide_action_card');
+  assert.equal(result.card.variables.action_service, 'cover.open_cover');
+  assert.equal(result.card.entity, openingOnly.entity_id);
+  assert.deepEqual(result.popups, []);
 });

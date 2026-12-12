@@ -507,3 +507,54 @@ def test_optional_event_columns_forward_without_rewriting_omitted_defaults():
     for value in (None, True, "2", 0, -1, 1.5):
         with pytest.raises(ValueError, match="positive integer"):
             camera_popup_stream("camera.front", {"event_columns": value})
+
+
+def test_valve_generation_matches_bindings_and_preserves_released_cards():
+    fixture = Path(__file__).parents[3] / "ha-test/upgrade/fixtures/namespace-v1-expected.json"
+    grid = json.loads(fixture.read_text())["pages"][0]["sections"][1]["cards"][0]
+    options = {"future": {"keep": []}}
+    descriptors = [
+        {"entity_id": "valve.supply", "name": "Water supply"},
+        {"entity_id": "switch.valve_power", "name": "Valve power"},
+        {"entity_id": "switch.explicit", "template": "md_valve_card", "variables": options},
+        {"entity_id": "switch.access", "template": "md_access_card", "variables": {"access_mode": "slide", "future": True}},
+        {"entity_id": "cover.damper", "device_class": "damper"},
+    ]
+    source = {"config_version": 2, "name": "Safe", "landing_page": "home", "pages": [
+        {"path": "home", "name": "Home", "entities": descriptors, "cards": [grid]},
+    ]}
+    original = deepcopy(source)
+    page = g._resolve_pages(source, [{"entity_id": "valve.supply", "supported_features": 0}])["pages"][0]
+    section = page["_sections"][0]
+    cards = [g._page_card(item, "marao-dashboard") for item in section["ordered_cards"]]
+    assert [(card["entity"], card["template"]) for card in cards] == [
+        ("valve.supply", "md_valve_card"), ("switch.valve_power", "md_switch_card"),
+        ("switch.explicit", "md_valve_card"), ("switch.access", "md_access_slide_action_card"), ("cover.damper", "md_fan_card"),
+    ]
+    for index in (0, 2):
+        popup, = g._page_card_popups(section["ordered_cards"][index])
+        assert (popup["entity"], popup["owner_template"], popup["hash"]) == (
+            cards[index]["entity"], "md_valve_card", cards[index]["valve_popup_hash"])
+    assert cards[0]["valve_popup_hash"] != cards[2]["valve_popup_hash"]
+    assert cards[0]["name"] == "Water supply"
+    assert cards[2]["variables"] == options
+    assert cards[3]["variables"]["future"] is True
+    assert section["cards"] == [grid]
+    assert grid["cards"][0] == {"type": "custom:marao-card", "template": "md_switch_card",
+                                "entity": "switch.hc_safe", "variables": {"md_icon_color": "#abcdef"}}
+    assert source == original
+
+
+@pytest.mark.parametrize(("patch", "message"), [
+    ({"entity_id": "cover.safe"}, "Escolha uma válvula"),
+    ({"entity_id": None, "entity": "valve.safe"}, "Escolha uma válvula"),
+    ({"variables": {"action_service": "valve.open_valve"}}, "controlos fixos"),
+    ({"tap_action": {"action": "toggle"}}, "controlos fixos"),
+])
+def test_valve_generation_rejects_bad_bindings_and_action_overrides(patch, message):
+    card = {"template": "md_valve_card", "entity_id": "valve.safe", **patch}
+    source = {"config_version": 2, "name": "Safe", "language": "pt-PT", "landing_page": "home", "pages": [
+        {"path": "home", "name": "Home", "entities": [card]},
+    ]}
+    with pytest.raises(ValueError, match=message):
+        g._resolve_pages(source)

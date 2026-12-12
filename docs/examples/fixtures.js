@@ -18,6 +18,8 @@ const entries = [
   state('light.living_room','on','Living room',{brightness:180,color_mode:'rgb',supported_color_modes:['rgb','color_temp'],rgb_color:[255,190,100],hs_color:[34.8,60.8],color_temp_kelvin:3000,min_color_temp_kelvin:2000,max_color_temp_kelvin:6500,supported_features:40}),
   state('light.kitchen','off','Kitchen',{brightness:120,color_mode:'brightness',supported_color_modes:['brightness'],supported_features:0}),
   state('light.desk','on','Desk',{brightness:220,color_mode:'onoff',supported_color_modes:['onoff'],supported_features:0}),
+  state('valve.garden_supply','closed','Garden supply',{supported_features:11}),
+  state('switch.garden_supply_power','off','Garden supply power'),
   state('switch.desk','on','Desk plug'),state('switch.garden','off','Garden irrigation'),
   state('input_boolean.guest_mode','off','Guest mode'),state('input_boolean.holiday_lights','on','Holiday lights'),
   state('button.entry','unknown','Entry release'),state('script.entry','off','Entry release'),

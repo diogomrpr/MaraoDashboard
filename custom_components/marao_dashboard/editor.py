@@ -216,6 +216,14 @@ EDITOR_CATALOG: dict[str, Any] = {
             ],
         },
         {
+            "id": "md_valve_card",
+            "label": "Valve",
+            "icon": "mdi:valve",
+            "domains": ["valve", "switch"],
+            "description": "Open and close a valve with deliberate slides.",
+            "variables": [],
+        },
+        {
             "id": "md_media_card",
             "label": "Media player",
             "icon": "mdi:television-play",

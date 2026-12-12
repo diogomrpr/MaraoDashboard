@@ -51,6 +51,23 @@ def access_template(card: dict[str, Any]) -> str | None:
     return ACCESS_ROLES[mode]
 
 
+def validate_valve(card: dict[str, Any], language: str | None = None) -> None:
+    entity = card.get("entity_id")
+    portuguese = str(language).lower().replace("_", "-").split("-")[0] == "pt"
+    if (not isinstance(entity, str) or not re.fullmatch(r"(valve|switch)\.[a-z0-9_]+", entity)
+            or card.get("entity") not in (None, entity) or card.get("entities") is not None):
+        raise ValueError("Escolha uma válvula ou um interruptor para o cartão Válvula."
+                         if portuguese else "Choose one valve or switch for the Valve card.")
+    options = card.get("variables") or {}
+    content = card.get("popup_content")
+    actions = (card.get(key) for key in ("tap_action", "hold_action", "double_tap_action"))
+    if (any(action is not None and (not isinstance(action, dict) or action.get("action") != "none") for action in actions)
+            or any(key in options for key in ("action_service", "access_mode", "summary_entities"))
+            or card.get("page") or card.get("popup_view") or (isinstance(content, dict) and content.get("mode") == "custom")):
+        raise ValueError("A válvula usa controlos fixos. Remova as ações personalizadas."
+                         if portuguese else "Valve uses fixed controls. Remove action overrides.")
+
+
 def validate_sensor_thresholds(options: dict[str, Any], entity: str = "") -> None:
     if "background_thresholds" not in options:
         return
@@ -253,15 +270,17 @@ def validate_pages(config: dict[str, Any], templates: dict[str, list[str]]) -> s
                     raise ValueError("Choose a supported page card template")
                 if entity is not None and (not isinstance(entity, str) or not ENTITY_ID.fullmatch(entity)):
                     raise ValueError("Page card entity_id must be a valid entity")
-                if role not in FREE_CARD_ROLES and not entity and "page" not in card:
+                if role != "md_valve_card" and role not in FREE_CARD_ROLES and not entity and "page" not in card:
                     raise ValueError(f"Page {page['name']}, card {identity or role or entity or 'draft'}: bind or remove the draft card before generation")
-                if entity and role not in FREE_CARD_ROLES and role in templates and entity.split(".", 1)[0] not in templates[role]:
+                if entity and role != "md_valve_card" and role not in FREE_CARD_ROLES and role in templates and entity.split(".", 1)[0] not in templates[role]:
                     raise ValueError(f"Page {page['name']}, card {identity or role}: binding is incompatible with its template")
                 if any(card.get(key) is not None and not isinstance(card[key], str) for key in ("name", "icon")):
                     raise ValueError("Card name and icon must be strings")
                 if card.get("variables") is not None and not isinstance(card["variables"], dict):
                     raise ValueError("Card options must be an object")
                 options = card.get("variables") or {}
+                if role == "md_valve_card":
+                    validate_valve(card, config.get("language"))
                 if role in ("md_security_card", "md_alarm_controls_card") and "alarm_layout" in options and options["alarm_layout"] not in ("dropdown", "grid"):
                     raise ValueError("Alarm layout must be dropdown or grid.")
                 if role == "md_graph_card":

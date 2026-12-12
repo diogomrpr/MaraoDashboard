@@ -1,0 +1,24 @@
+---
+title: Valve
+description: View a valve's reported state and confirm Open and Close with deliberate slides.
+---
+
+Tap the tile to see the valve’s reported state and available controls. Slide **Open** or **Close** all the way to request that direction. **Request sent** confirms that Home Assistant accepted the command. The displayed state follows subsequent reports from the entity. If a command fails, the popup shows the error and you can retry.
+
+A native valve shows only the directions it advertises. At either endpoint, the direction that would keep it there is disabled. During opening or closing, both direction slides are disabled and **Stop** is available if supported. A valve with no Open, Close or Stop capability shows its state. Valve ignores position information.
+
+A switch selected explicitly as Valve shows **Open** when on and **Closed** when off. Its slides turn the switch on and off. A cover-backed ventilation damper uses the [Fan / exhaust valve](../fan/) card.
+
+In the Home Assistant card picker, choose **Valve** and select a native valve or a switch. These examples use fictional entity IDs.
+
+```yaml
+type: custom:marao-valve-card
+entity_id: valve.garden_supply
+name: Garden supply
+```
+
+```yaml
+type: custom:marao-valve-card
+entity_id: switch.greenhouse_valve_power
+name: Greenhouse supply
+```

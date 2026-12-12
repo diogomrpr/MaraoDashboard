@@ -35,6 +35,17 @@ function cardShape(entry,docs) {
   if(entry.people)properties.columns={type:'integer',minimum:1,maximum:6};
   if(entry.schedules)Object.assign(properties,{group_id:{type:'string'},targets:{type:'array',items:entity}});
   properties.variables={...object,properties:variables};
+  if (entry.id === 'md_valve_card') {
+    properties.entity_id = properties.entity = { ...entity, pattern: '^(valve|switch)\\.[a-z0-9_]+$' };
+    const disabledAction = { ...object, properties: { action: { const: 'none' } }, required: ['action'] };
+    Object.assign(properties, {
+      tap_action: disabledAction, hold_action: disabledAction, double_tap_action: disabledAction,
+      entities: { type: 'null' }, popup_view: false, page: false,
+      popup_content: { ...object, properties: { mode: { const: 'automatic' } } },
+    });
+    Object.assign(variables, { action_service: false, access_mode: false, summary_entities: false });
+  }
+
   const defaults=nativeCardDefaults(entry.id);
   for(const [key,value]of Object.entries(defaults.variables||{}))if(variables[key])variables[key].default=value;
   return {type:'object',required:['type'],...(entry.domains.length&&!entry.entity_optional?{anyOf:[{required:['entity_id']},{required:['entity']}]}:{}),properties,additionalProperties:true};

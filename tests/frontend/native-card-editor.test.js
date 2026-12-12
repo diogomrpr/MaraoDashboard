@@ -956,3 +956,19 @@ test('standalone Plex setup edits library options without media controls or chan
   assert.deepEqual(patchNativeCard(source,entry,data,{...data,name:'Renamed'}),{...source,name:'Renamed'});
   assert.deepEqual(source.apple_tv,options);
 });
+
+test('Valve Visual/YAML name edits retain explicit switch bindings, layout and opaque options', t => {
+  const saved = { type: 'custom:marao-valve-card', template: 'md_valve_card', entity: 'switch.safe', name: 'Supply',
+    grid_options: { columns: 6, rows: 2 }, variables: { future: { keep: [] } }, future: [] };
+  const f = nativeFormHarness(t, saved, { language: 'pt-PT', states: {} });
+  const form = f.forms.find(item => item.schema.some(field => field.name === 'entity_id'));
+  assert.deepEqual(form.schema.find(field => field.name === 'entity_id').selector.entity.domain, ['valve', 'switch']);
+  assert.ok(f.forms.flatMap(item => item.schema).every(field => !/action|access_mode|position/.test(field.name)));
+  form.change({ ...form.data, name: 'Jardim' });
+  assert.deepEqual(f.events.at(-1), { ...saved, name: 'Jardim' });
+  assert.equal(f.editor._l(f.editor._validateDescriptor({ ...nativeConfigToDescriptor(saved), entity_id: 'cover.safe', entity: 'cover.safe' })[0]),
+    'Escolha uma válvula ou um interruptor para o cartão Válvula.');
+  const reopened = JSON.parse(JSON.stringify(f.events.at(-1)));
+  assert.deepEqual(f.editor._validateDescriptor(nativeConfigToDescriptor(reopened)), []);
+  assert.equal(nativeCardFormData(reopened, card('md_valve_card')).name, 'Jardim');
+});

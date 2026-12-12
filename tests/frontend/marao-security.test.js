@@ -440,3 +440,21 @@ test('downloaded dashboard gates device actions on backend status and restores c
   assert.equal(hass.states[entity].state, 'disarmed');
   assert.equal(runtime.serviceConnectionReady({...hass, connected: false}), false);
 });
+
+test('Access close taps keep their fixed safe services and a Valve direction cannot open Access', async () => {
+  for (const [domain, state, service, opener] of [
+    ['lock', 'unlocked', 'lock', 'unlock'],
+    ['cover', 'open', 'close_cover', 'open_cover'],
+  ]) {
+    const entity = `${domain}.front_door`;
+    const calls = [];
+    const card = new MaraoCard();
+    card.setConfig({ template: 'md_access_card', entity, variables: { access_mode: 'close' } });
+    card.hass = { states: { [entity]: { state, attributes: { device_class: 'door' } } }, callService: (...args) => calls.push(args.slice(0, 3)) };
+    await card._performAction({ action: 'call-service', service: card._config.variables.action_service }, entity);
+    assert.deepEqual(calls, [[domain, service, { entity_id: entity }]]);
+    assert.equal(runtime.valveService(entity, 'open', card.hass), '');
+    await runtime.callServiceWithNotification(card.hass, domain, opener, { entity_id: entity }, undefined, undefined, { valveDirection: 'open' });
+    assert.equal(calls.length, 1);
+  }
+});

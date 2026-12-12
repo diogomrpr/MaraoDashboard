@@ -1,0 +1,10 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./3ff4e5e12512d6d2a59caebf2002e6bf47a0bbfb30a63b979d9e9132cd674cd3--MaraoCore.js')).core;
+if (core.identity !== '3ff4e5e12512d6d2a59caebf2002e6bf47a0bbfb30a63b979d9e9132cd674cd3') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoValve.js");
+const binding0 = module["VALVE_ACTION_ERROR"];
+const binding1 = module["VALVE_BINDING_ERROR"];
+const binding2 = module["VALVE_TEMPLATE"];
+const binding3 = module["valveConfigError"];
+const binding4 = module["valvePresentation"];
+const binding5 = module["valveService"];
+export {binding0 as VALVE_ACTION_ERROR, binding1 as VALVE_BINDING_ERROR, binding2 as VALVE_TEMPLATE, binding3 as valveConfigError, binding4 as valvePresentation, binding5 as valveService};

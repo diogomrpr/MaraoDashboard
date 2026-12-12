@@ -794,3 +794,27 @@ async def test_plex_fixture_browses_and_resumes_only_its_fictional_library():
         with pytest.raises(ValueError):
             await tv.async_play_media("url", url)
     tv.async_write_ha_state.assert_called_once()
+
+
+async def test_valve_fixtures_report_their_independent_helpers_and_exact_capabilities():
+    from unittest.mock import AsyncMock
+
+    config = yaml.safe_load((ROOT / "ha-test/marao_dashboard_card_test_helpers.yaml").read_text())
+    fixture = load_fixture("marao_test_valve/valve.py")
+    assert [entry["supported_features"] for entry in config["valve"]] == [0, 3, 11]
+    for entry in config["valve"]:
+        valve = fixture.FixtureValve(fixture.PLATFORM_SCHEMA(entry))
+        mask = entry["supported_features"]
+        assert valve.unique_id == f"marao_dashboard_test_valve_{mask}"
+        assert entry["state_helper"] == f"input_select.{valve.unique_id}"
+        states = {}
+        valve.hass = SimpleNamespace(states=states, services=SimpleNamespace(async_call=AsyncMock()))
+        assert valve.supported_features == mask
+        for state in ("closed", "open", "opening", "closing"):
+            states[entry["state_helper"]] = SimpleNamespace(state=state)
+            assert valve.state == state
+        if mask == 11:
+            await valve.async_stop_valve()
+            valve.hass.services.async_call.assert_awaited_once_with(
+                "input_select", "select_option", {"entity_id": entry["state_helper"], "option": "open"}, blocking=True
+            )

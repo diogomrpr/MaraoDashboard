@@ -281,7 +281,7 @@ export class MaraoCardEditor extends Base {
     const cameraFields=card.id==='md_camera_card'?cameraTitleFields().map(field=>field.path):[];
     const appearance=(simpleAppearance(card)&&this._config.type!=='custom:marao-power-history-card'?commonAppearance:[]).filter(([key])=>!cameraFields.includes(key)).map(([key,label])=>this._schema(key,label,{boolean:{}}));
     const strict=card.id==='md_access_slide_action_card'||card.id==='md_access_action_card'||card.id==='md_access_hold_action_card'||['slide','close'].includes(data.var__access_mode);
-    if(simpleAppearance(card)&&this._config.type!=='custom:marao-power-history-card'&&!strict&&!['md_entity_group_card','md_scene_collection_card'].includes(card.id))appearance.push(...commonActions.map(key=>this._schema(key,({'tap_action':'Tap action','hold_action':'Hold action','double_tap_action':'Double-tap action'})[key],{ui_action:{}})));
+    if(simpleAppearance(card)&&this._config.type!=='custom:marao-power-history-card'&&!strict&&!['md_entity_group_card','md_scene_collection_card','md_valve_card'].includes(card.id))appearance.push(...commonActions.map(key=>this._schema(key,({'tap_action':'Tap action','hold_action':'Hold action','double_tap_action':'Double-tap action'})[key],{ui_action:{}})));
     if(card.id==='md_energy_period_card')appearance.push(this._schema('popup','Show energy details on dashboard',{boolean:{}}));
     advancedForm=this._mountForm(host.querySelector('[data-advanced-form]'),data,[...appearance,...advanced.map(field=>this._variableSchema(field,data.entity_id))],changed);
     const renderLists=()=>{

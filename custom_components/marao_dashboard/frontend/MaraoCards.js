@@ -1,14 +1,14 @@
 const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
   ?? (file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url)));
-const [rendering, navigationModule, pressModule, cameraOptions, connection] = await Promise.all([
-  'MaraoCardRendering.js', 'MaraoNavigation.js', 'MaraoPressFeedback.js', 'MaraoCameraOptions.js', 'MaraoConnection.js',
+const [rendering, navigationModule, pressModule, cameraOptions, connection, valveModel] = await Promise.all([
+  'MaraoCardRendering.js', 'MaraoNavigation.js', 'MaraoPressFeedback.js', 'MaraoCameraOptions.js', 'MaraoConnection.js', 'MaraoValve.js',
 ].map(loadCore));
 const {
   popupContentError,
   weatherMarkup, styleWeatherPopup,
   climateConfigError, climateHumidity, climateManualState, pausedClimateCountdown, openClimateDurationPicker, openClimateModeView, climatePickerStyles,
   activityTimestamp, activitySources, hasActivity,
-  accessPopupTarget, registerPopupActions,
+  accessPopupTarget, valvePopupTarget, registerPopupActions,
   popupViewError, popupGroupFromView, popupLabel,
   peopleError, peopleRows, collectionLabel, escapeText, sectionsError,
   mediaAppBrand, mediaAppLogoError,
@@ -61,6 +61,9 @@ function loadPopupRenderer(file) {
     throw error;
   });
 }
+const { VALVE_TEMPLATE, valveConfigError, valvePresentation, valveService: resolveValveService } = valveModel;
+export const valveCardPresentation = (entity, hass) => valvePresentation(entity, hass, serviceConnectionReady(hass));
+export const valveService = (entity, direction, hass) => resolveValveService(entity, direction, hass, serviceConnectionReady(hass));
 const BaseElement = globalThis.HTMLElement || class {};
 
 const text = (value, fallback = "") => String(value ?? fallback);
@@ -386,7 +389,7 @@ function presentationState(state, entity, kind) {
 
 export function binaryState(entity, state, kind = "md_base_card") {
   if (["md_access_action_card", "md_access_hold_action_card", "md_access_slide_action_card"].includes(kind)) return null;
-  if (["md_title_card", "md_cover_card", "md_climate_card", "md_media_card", "md_media_app_card", "md_camera_card", "md_security_card", "md_weather_card", "md_vacuum_card", "md_dishwasher_card", "md_scene_card", "md_number_card", "md_wallbox_current_card", "md_battery_card"].includes(kind)) return null;
+  if ([VALVE_TEMPLATE, "md_title_card", "md_cover_card", "md_climate_card", "md_media_card", "md_media_app_card", "md_camera_card", "md_security_card", "md_weather_card", "md_vacuum_card", "md_dishwasher_card", "md_scene_card", "md_number_card", "md_wallbox_current_card", "md_battery_card"].includes(kind)) return null;
   const value = text(state?.state);
   const domain = domainOf(entity);
   if (domain === "lock" && ["locked", "unlocked"].includes(value)) return value === "unlocked";
@@ -395,6 +398,7 @@ export function binaryState(entity, state, kind = "md_base_card") {
 }
 
 export function entityStateLabel(state, entity, kind, hass) {
+  if (kind === VALVE_TEMPLATE) return localize(`common.${valveCardPresentation(entity, hass).state}`, hass);
   if (activityTimestamp(entity, state)) return '';
   const value = text(state?.state, hass?.states ? "unknown" : "loading");
   if (["loading", "unknown", "unavailable"].includes(value)) return localize(`common.${value}`, hass, {}, value === "loading" ? "Loading…" : value);
@@ -539,6 +543,8 @@ export function stateAppearance(kind, state, config, hass) {
       background = variables.action_color;
       accent = variables.action_color || active;
     }
+  } else if (kind === VALVE_TEMPLATE) {
+    background = valveCardPresentation(config.entity, hass).color;
   } else if (kind === "md_access_card") {
     if (["closed", "locked"].includes(value)) background = green;
     else if (["open", "unlocked"].includes(value)) background = red;
@@ -605,7 +611,7 @@ export function stateAppearance(kind, state, config, hass) {
     if (stateOf(hass, text(variables.toggle_entity)).state === "on") background = active || "var(--primary-color)";
   }
 
-  const unavailable = ["unavailable", "unknown"].includes(value) || kind === 'md_battery_card' && value !== 'loading' && batteryReading(value) === null;
+  const unavailable = ["unavailable", "unknown"].includes(value) || kind === VALVE_TEMPLATE && !valveCardPresentation(config.entity, hass).available || kind === 'md_battery_card' && value !== 'loading' && batteryReading(value) === null;
   if (unavailable) return { unavailable: true };
   const binary = binaryState(Array.isArray(variables.summary_entities) && variables.summary_entities.length ? "binary_sensor.marao_summary" : config?.entity, { state: value }, kind);
   if (binary === false && ["md_access_action_card", "md_access_hold_action_card", "md_access_slide_action_card"].includes(kind)) background = undefined;
@@ -862,7 +868,7 @@ export function cardProblem(config, hass, { error = "", errorSources = [], conte
   };
   const unavailableReason = id => {
     const state = hass.states[id];
-    const key = !state ? 'missing' : state.state === 'unknown' ? 'unknown' : 'unavailable';
+    const key = !state ? kind === VALVE_TEMPLATE ? 'unavailable' : 'missing' : state.state === 'unknown' ? 'unknown' : 'unavailable';
     return localize(`common.${key}`, hass, {}, {missing:'Entity missing', unknown:'Unknown', unavailable:'Unavailable'}[key] || key);
   };
   let severity;
@@ -1686,6 +1692,16 @@ export class MaraoCard extends BaseElement {
     if (this._authoritativeHass) this.hass = this._authoritativeHass;
   }
   setConfig(config) {
+    if (config.template === VALVE_TEMPLATE) {
+      const error = valveConfigError(config);
+      if (error) throw new Error(localize(error, this._hass));
+      config = { ...config, entity: config.entity_id ?? config.entity };
+    }
+    if (this._config.template === VALVE_TEMPLATE) {
+      this._detailsPopup?._close(false);
+      this._detailsPopup?.remove?.();
+      this._detailsPopup = null;
+    }
     const contentError = popupContentError(config);
     if (contentError) throw new Error(popupLabel(contentError, this._hass));
     if (this._config.template === 'md_light_card') {
@@ -1777,7 +1793,7 @@ export class MaraoCard extends BaseElement {
       if (value?.states?.[this._config.variables?.selected_program_entity]?.state === this._dishwasherRequest.program) this._dishwasherRequest.program = null;
       this._dishwasherRequest.wake?.update(value);
     }
-    if (this._detailsPopup?._open && this._config.template === 'md_dishwasher_card') this._detailsPopup.hass = value;
+    if (this._detailsPopup?._open && [VALVE_TEMPLATE, 'md_dishwasher_card'].includes(this._config.template)) this._detailsPopup.hass = value;
     const previewChanged = this._renderedPreview !== this.preview;
     this._renderedPreview = this.preview;
     const entity = text(this._config.entity);
@@ -2410,6 +2426,21 @@ export class MaraoCard extends BaseElement {
     };
   }
 
+  _openValve(button) {
+    const { entity, template } = this._config;
+    if (template !== VALVE_TEMPLATE || this.preview || !valveCardPresentation(entity, this._hass).available) return;
+    haptic('heavy');
+    if (!this._detailsPopup) {
+      const popup = document.createElement('marao-popup-card');
+      popup.nativeOwner = this;
+      popup.setConfig({ owner_template: VALVE_TEMPLATE, entity, name: this._label(entity, this._config, stateOf(this._hass, entity)), cards: [] });
+      this.append(popup);
+      this._detailsPopup = popup;
+    }
+    this._detailsPopup.hass = this._hass;
+    this._detailsPopup._openSheet(focusRestorer(button));
+  }
+
   _detailPopup(title) {
     const overlays = new Set();
     for (let node = this; node; node = node.parentElement || node.getRootNode()?.host) if (node.classList?.contains('marao-popup-overlay')) overlays.add(node);
@@ -2520,7 +2551,7 @@ export class MaraoCard extends BaseElement {
     const controlsDisabled = !serviceReady || interactionUnavailable || unsafeExhaust;
     const stateIcon = kind === "md_sensor_card" && value === "off" ? variables.off_icon
       : ["md_sensor_card", "md_battery_card"].includes(kind) ? variables.on_icon : kind === "md_vacuum_card" ? variables.icon : "";
-    const icon = text(config.icon || stateIcon || state.attributes?.icon || (exhaust ? 'mdi:air-filter' : kind === 'md_dishwasher_card' ? 'mdi:dishwasher' : ''));
+    const icon = kind === VALVE_TEMPLATE ? valveCardPresentation(entity, this._hass).icon : text(config.icon || stateIcon || state.attributes?.icon || (exhaust ? 'mdi:air-filter' : kind === 'md_dishwasher_card' ? 'mdi:dishwasher' : ''));
     const climate = kind === "md_climate_card" ? state.attributes || {} : null;
     const customLabel = text(variables.custom_label).trim();
     const displayValue = kind === "md_room_card" ? /[:：]$/.test(customLabel) ? "" : customLabel : redundantState
@@ -2645,6 +2676,9 @@ export class MaraoCard extends BaseElement {
     const isAction = ["md_switch_card", "md_light_card", "md_cover_card", "md_fan_card", "md_access_card"].includes(kind);
     const popupHash = config.variables?.popup_hash;
     let action = config.tap_action || (popupHash ? { action: "navigate", navigation_path: popupHash, haptic: "heavy" } : isAction ? { action: "toggle", haptic: "heavy" } : null);
+    if (kind === VALVE_TEMPLATE) action = config.valve_popup_hash
+      ? { action: "navigate", navigation_path: config.valve_popup_hash, haptic: "heavy" }
+      : { action: "valve-details" };
     if(kind==='md_media_app_card' && !config.tap_action && typeof variables.app_source==='string' && variables.app_source.trim())action={action:'call-service',service:'media_player.select_source',data:{source:variables.app_source},haptic:'heavy'};
     if (kind === "md_climate_card" && !config.tap_action) {
       action = manual?.fallback ? variables.mode_selector_hash?{action:'navigate',navigation_path:variables.mode_selector_hash,haptic:'heavy'}:null : climateDefaultAction(climateModes, config.variables);
@@ -2678,7 +2712,7 @@ export class MaraoCard extends BaseElement {
     const controlClass = kind === "md_climate_card" ? "control number-control climate-number-control" : kind === "md_wallbox_current_card" ? "control number-control wallbox-current-control" : usesNumberStepper ? "control number-control" : "control";
     const serviceTarget = action?.target?.entity_id || action?.data?.entity_id || action?.entity_id || entity;
     const roomNavigation = kind === "md_room_card" && action?.action === "navigate";
-    const actionDisabled = roomNavigation ? !text(action.navigation_path).trim() : isServiceAction(action) ? !serviceReady || !serviceTargetReady(this._hass, serviceTarget) : stateDisabled && problem?.complete !== false;
+    const actionDisabled = kind === VALVE_TEMPLATE ? !valveCardPresentation(entity, this._hass).available : roomNavigation ? !text(action.navigation_path).trim() : isServiceAction(action) ? !serviceReady || !serviceTargetReady(this._hass, serviceTarget) : stateDisabled && problem?.complete !== false;
     const baseActionLabel = actionControlLabel(config, state, entity, action, this._hass);
     const targetEntity = text(action?.target?.entity_id || action?.entity_id || entity);
     const targetName = stateOf(this._hass, targetEntity).attributes?.friendly_name || targetEntity;
@@ -2808,7 +2842,7 @@ export class MaraoCard extends BaseElement {
     this.shadowRoot.querySelector('[data-light-color]')?.addEventListener('click', event => { event.stopPropagation(); this._openLightColor(event.currentTarget); });
     const actionButton = this.shadowRoot.querySelector("[data-card-action]");
     if (actionButton) {
-      const primary = () => { actionButton.focus?.({ preventScroll:true }); return graphPrimaryHistory ? this._openHistory(actionButton) : this._performAction(action, entity); };
+      const primary = () => { actionButton.focus?.({ preventScroll:true }); if (action?.action === "valve-details") return this._openValve(actionButton); return graphPrimaryHistory ? this._openHistory(actionButton) : this._performAction(action, entity); };
       if (holdAction) this._bindHoldAction(actionButton, card, () => this._performAction(action, entity));
       else if (alternateHold) this._bindHoldAction(actionButton, card, () => this._performAction(config.hold_action, entity), primary);
       else if (secondaryHold) this._bindHoldAction(actionButton, card, () => historyHold ? this._openHistory(actionButton) : this._openLightColor(actionButton), primary, LIGHT_COLOR_HOLD_MS);
@@ -3620,7 +3654,26 @@ export class MaraoControlGrid extends BaseElement {
 export class MaraoPopupCard extends BaseElement {
   static getConfigElement(){return MaraoCard.getConfigElement();}
   constructor() { super(); this.attachShadow?.({ mode: "open" }); this._config = {}; this._hass = null; this._open = false; this._focus = null; this._childrenRenderId = 0; this._backgroundState = []; }
-  setConfig(config) { const layoutError=popupViewError(config);if(layoutError)throw new Error(layoutError);this._sourceConfig=structuredClone(config);if(config.entity_group){const error=sectionsError(config.entity_group);if(error)throw new Error(collectionLabel(error,this._hass));} this._config = { height: "auto", max_height: "100%", ...config, ...(config.cards ? { cards: config.cards.map(canonicalCard) } : {}) }; this._renderHost(); this._sync(); if (this._open) this._renderChildren(); }
+  setConfig(config) {
+    const layoutError = popupViewError(config);
+    if (layoutError) throw new Error(layoutError);
+    if (config.entity_group) {
+      const error = sectionsError(config.entity_group);
+      if (error) throw new Error(collectionLabel(error, this._hass));
+    }
+    const previousValve = valvePopupTarget(this);
+    const nextValve = valvePopupTarget({ _config: config });
+    if (previousValve !== nextValve) this._close(false);
+    this._sourceConfig = structuredClone(config);
+    this._config = { height: "auto", max_height: "100%", ...config, ...(config.cards ? { cards: config.cards.map(canonicalCard) } : {}) };
+    const wasOpen = this._open;
+    this._renderHost();
+    this._sync();
+    if (wasOpen && this._open) {
+      if (nextValve) this._updateAccessHeader();
+      this._renderChildren();
+    }
+  }
   get preview() { return Boolean(this._preview || this.nativeOwner?.preview || nativeEditing(this)); }
   set preview(value) { this._preview = Boolean(value); if (this.preview) this._close(false); }
   set hass(value) { this._hass = value; this._syncTheme(); this._updateAccessHeader(); this._updateChildrenHass(); this._refreshHistory(); }
@@ -3787,13 +3840,25 @@ export class MaraoPopupCard extends BaseElement {
     }
   }
   _accessEntity() {
-    return this._historyContext || this._message ? '' : accessPopupTarget(this);
+    return this._historyContext || this._message ? '' : valvePopupTarget(this) || accessPopupTarget(this);
   }
   _updateAccessHeader() {
     const entity = this._overlay?.querySelector('.marao-popup-sheet')?.dataset?.accessEntity;
     if (!entity) return;
     const status = this._overlay?.querySelector('[data-access-state]');
     if (!status) return;
+    if (valvePopupTarget(this)) {
+      const valve = valveCardPresentation(entity, this._hass);
+      status.querySelector('span').textContent = localize(`common.${valve.state}`, this._hass);
+      const icon = this._overlay.querySelector('[data-access-icon]');
+      icon.setAttribute('icon', valve.icon);
+      icon.parentElement.style.background = valve.color;
+      icon.parentElement.style.color = valve.color ? 'var(--color-black)' : '';
+      const name = this._config.name || stateOf(this._hass, entity).attributes?.friendly_name || entity;
+      const title = status.parentElement.querySelector('h2');
+      if (title.textContent !== name) title.textContent = name;
+      return;
+    }
     const state = stateOf(this._hass, entity);
     const problem = cardProblem({entity, template:'md_access_card'}, this._hass);
     const label = problem ? problemLabel(problem, this._hass) : entityStateLabel(state, entity, 'md_access_card', this._hass);
@@ -3845,7 +3910,7 @@ export class MaraoPopupCard extends BaseElement {
     const closeLabel = localize("popup.close", this._hass, {}, "Close popup");
     const accessEntity = this._accessEntity();
     const overlay = document.createElement("div"); overlay.className = "marao-popup-overlay";
-    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 180ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};max-height:min(${esc(this._config.max_height)}, 100%);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 340ms cubic-bezier(.32,.72,0,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true"><ha-state-icon data-access-icon></ha-state-icon></span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
+    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 180ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};max-height:min(${esc(this._config.max_height)}, 100%);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 340ms cubic-bezier(.32,.72,0,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true">${valvePopupTarget(this) ? '<ha-icon data-access-icon></ha-icon>' : '<ha-state-icon data-access-icon></ha-state-icon>'}</span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
     overlay.addEventListener("click", (event) => { if (event.target === overlay) this._dismiss(true); });
     overlay.querySelector(".marao-popup-close").addEventListener("click", () => { haptic("heavy"); this._dismiss(true); });
     overlay.addEventListener("keydown", (event) => {
@@ -3901,6 +3966,14 @@ export class MaraoPopupCard extends BaseElement {
         host.append(button);
       }
       return; }
+    if (valvePopupTarget(this)) {
+      this._mountValveControls(host);
+      return;
+    }
+    if (this._valveControls) {
+      this._valveControls._actionLive = false;
+      this._valveControls = null;
+    }
     const renderId = ++this._childrenRenderId;
     this._nativePopupView?.destroy();this._nativePopupView=null;
     this._groupHelpers = null; this._groupChildren = new Map(); this._groupEmpty = null; this._groupLayout = null;
@@ -3952,8 +4025,93 @@ export class MaraoPopupCard extends BaseElement {
       }
     }
   }
+  _valveActionsReady(entity) {
+    return this._open && !this._exitMotion && !this.preview && valvePopupTarget(this) === entity;
+  }
+
+  _mountValveControls(host) {
+    if (this._valveControls) this._valveControls._actionLive = false;
+    const entity = valvePopupTarget(this);
+    const name = this._config.name || stateOf(this._hass, entity).attributes?.friendly_name || entity;
+    const style = document.createElement('style');
+    style.textContent = `.valve-row{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:8px;min-width:0}
+      .valve-row[hidden],.valve-row>[hidden]{display:none}
+      .valve-row>ha-icon{display:grid;place-items:center;width:48px;height:48px}
+      .valve-stop{min-width:48px;min-height:48px;padding:8px;border:0;border-radius:24px;
+        background:var(--secondary-background-color);color:inherit;font:inherit;overflow-wrap:anywhere;outline:none}
+      .valve-stop-error{grid-column:2;margin:0;overflow-wrap:anywhere}`;
+    host.replaceChildren(style);
+    const addRow = (iconName, control) => {
+      const row = document.createElement('div');
+      row.className = 'valve-row';
+      const icon = document.createElement('ha-icon');
+      icon.setAttribute('icon', iconName);
+      icon.setAttribute('aria-hidden', 'true');
+      row.append(icon, control);
+      host.append(row);
+      return row;
+    };
+    const directions = Object.fromEntries(['open', 'close'].map(direction => {
+      const slide = document.createElement('marao-slide-to-open');
+      slide.valveOwner = slide.nativeOwner = this;
+      slide.valveDirection = direction;
+      slide.setConfig({ entity, name });
+      return [direction, { slide, row: addRow(`mdi:valve-${direction === 'open' ? 'open' : 'closed'}`, slide) }];
+    }));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'valve-stop';
+    const row = addRow('mdi:stop', button);
+    const error = document.createElement('p');
+    error.className = 'valve-stop-error';
+    error.setAttribute('role', 'alert');
+    row.append(error);
+    const controls = this._valveControls = { _actionLive: true, directions, row, button, error, _render: () => this._updateValveControls() };
+    button.addEventListener('click', () => this._stopValve(entity, controls));
+    this._updateValveControls();
+  }
+
+  _updateValveControls() {
+    const controls = this._valveControls;
+    if (!controls?._actionLive) return;
+    const entity = valvePopupTarget(this);
+    const valve = valveCardPresentation(entity, this._hass);
+    const name = this._config.name || stateOf(this._hass, entity).attributes?.friendly_name || entity;
+    for (const [direction, { slide, row }] of Object.entries(controls.directions)) {
+      row.hidden = !valve[direction];
+      slide.hass = this._hass;
+    }
+    const label = localize('valve.stop', this._hass, {}, 'Stop');
+    controls.button.textContent = label;
+    controls.button.setAttribute('aria-label', localize('actions.for_target', this._hass, { action: label, name }, `${label} ${name}`));
+    controls.button.hidden = !valve.canStop;
+    controls.button.disabled = controls.busy || !valve.canStop || !this._valveActionsReady(entity);
+    const error = valve.available && controls._actionError
+      ? localize('actions.failed', this._hass, { error: controls._actionError }) : '';
+    controls.row.hidden = !valve.canStop && !error;
+    controls.row.querySelector('ha-icon').hidden = !valve.canStop;
+    if (controls.error.textContent !== error) controls.error.textContent = error;
+    controls.error.hidden = !error;
+  }
+
+  async _stopValve(entity, controls) {
+    if (!controls._actionLive || controls.busy || !this._valveActionsReady(entity)
+      || !valveService(entity, 'stop', this._hass)) return;
+    controls.busy = true;
+    controls._hass = this._hass;
+    haptic('heavy');
+    this._updateValveControls();
+    try {
+      await callServiceWithNotification(this._hass, 'valve', 'stop_valve', { entity_id: entity }, serviceOutcome(controls));
+    } finally {
+      controls.busy = false;
+      if (controls._actionLive) this._updateValveControls();
+    }
+  }
+
   _updateChildrenHass() {
     styleWeatherPopup(this);
+    if (this._valveControls) { this._updateValveControls(); return; }
     if(this._nativePopupView){this._nativePopupView.update();return;}
     if (this._config.entity_group) { this._reconcileGroupChildren(); return; }
     const host = this._overlay?.querySelector(".marao-popup-content");
@@ -4041,6 +4199,9 @@ export class MaraoPopupCard extends BaseElement {
     const transform = getComputedStyle(sheet).transform;
     const startTransform = dragOffset ? `translateY(${dragOffset}px) ${transform === 'none' ? '' : transform}` : transform;
     const opacity = getComputedStyle(overlay).opacity;
+    if (this._valveControls) {
+      for (const { slide } of Object.values(this._valveControls.directions)) slide._resetGesture(slide.shadowRoot.querySelector('.track'));
+    }
     overlay.querySelector('.marao-popup-scroll').inert = true;
     overlay.querySelector('.marao-popup-close').focus({preventScroll:true});
     const timing = {duration:220, easing:'cubic-bezier(.32,.72,0,1)', fill:'forwards'};
@@ -4056,6 +4217,8 @@ export class MaraoPopupCard extends BaseElement {
   _close(updateHash, restoreFocus = true) {
     if (!this._open) return;
     this._cancelExit();
+    if (this._valveControls) this._valveControls._actionLive = false;
+    this._valveControls = null;
     this._hideHistory(false);
     if (this._historyContext?.owner) this._historyContext.owner._activeHistoryPopup = null;
     if (updateHash || this._historyContext?.path !== window.location.pathname || !this._historyContext?.owner.isConnected) this._historyContext = null;

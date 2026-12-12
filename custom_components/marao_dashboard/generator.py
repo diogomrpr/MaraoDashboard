@@ -25,7 +25,7 @@ from .const import (
     DASHBOARD_KEY_PREFIX,
 )
 
-SUPPORTED_DOMAINS = {
+LEGACY_SUPPORTED_DOMAINS = frozenset({
     "binary_sensor",
     "camera",
     "climate",
@@ -40,9 +40,10 @@ SUPPORTED_DOMAINS = {
     "sensor",
     "switch",
     "vacuum",
-}
+})
+SUPPORTED_DOMAINS = LEGACY_SUPPORTED_DOMAINS | {"valve"}
 
-DOMAIN_TEMPLATES = {
+LEGACY_DOMAIN_TEMPLATES = {
     "binary_sensor": "md_sensor_card",
     "camera": "md_camera_card",
     "climate": "md_climate_card",
@@ -58,6 +59,7 @@ DOMAIN_TEMPLATES = {
     "switch": "md_switch_card",
     "vacuum": "md_vacuum_card",
 }
+DOMAIN_TEMPLATES = {**LEGACY_DOMAIN_TEMPLATES, "valve": "md_valve_card"}
 
 ENERGY_UNITS = {
     "mW": ("power", .001), "W": ("power", 1), "kW": ("power", 1000),
@@ -280,7 +282,7 @@ def _explicit_room_membership(config, registry, areas):
                 entity["entity_id"] for entity in registry
                 if _matches_area(entity, room["area"])
                 and _is_enabled_visible(entity) and entity.get("has_state") is True
-                and str(entity.get("entity_id", "")).split(".")[0] in SUPPORTED_DOMAINS
+                and str(entity.get("entity_id", "")).split(".")[0] in LEGACY_SUPPORTED_DOMAINS
             ]
         room.setdefault("entities", [])
         if not any(key in room for key in ("include", "exclude", "overrides")):
@@ -2127,7 +2129,7 @@ def _configured_name(item, language="en"):
 def _resolve_pages(config, registry=None, *, validate_source_units=True):
     """Validate and resolve each occurrence without persisting live metadata."""
     from .editor import EDITOR_CATALOG
-    from .page_model import access_template, page_entries, page_sections, validate_pages
+    from .page_model import access_template, page_entries, page_sections, validate_pages, validate_valve
 
     templates = {card["id"]: card["domains"] for card in EDITOR_CATALOG["cards"]}
     validate_pages(config, templates)
@@ -2159,6 +2161,8 @@ def _resolve_pages(config, registry=None, *, validate_source_units=True):
                     raise ValueError(f"Page {page['name']}: choose a supported template for {entity_id}")
                 if role == "md_fan_card" and _is_access_entity(entity):
                     raise ValueError("Use an access card for doors, garages and gates.")
+                if role == "md_valve_card":
+                    validate_valve(entity, resolved.get("language"))
                 role = access_template({**entity, "template": role})
                 entity["template"] = role
                 entity["_page_instance"] = page["id"] if page.get("id") else page["path"]
@@ -2167,6 +2171,8 @@ def _resolve_pages(config, registry=None, *, validate_source_units=True):
                     entity["unit_of_measurement"] = metadata.get(entity_id, {}).get("unit_of_measurement")
                 variables = dict(source.get("variables") or {})
                 prefix = f"#page-{page['path']}-{entity['id']}"
+                if role == "md_valve_card":
+                    entity["_valve_popup_hash"] = prefix + "-valve"
                 popup_role = role in ("md_media_card", "md_camera_card", "md_entity_group_card", "md_scene_collection_card", "md_energy_period_card", "md_security_card")
                 if popup_role or entity_id and role not in ("md_access_slide_action_card", "md_access_action_card") and _is_access_entity(entity):
                     variables.setdefault("popup_hash", prefix + "-popup")
@@ -2206,7 +2212,7 @@ def _resolve_pages(config, registry=None, *, validate_source_units=True):
             check_raw(section.get("cards", []))
         def check_links(value):
             if isinstance(value, dict):
-                links = [value.get("navigation_path")]
+                links = [value.get("navigation_path"), value.get("valve_popup_hash")]
                 if not (value.get("template") == "md_climate_card" and value.get("variables", {}).get("enable_popup") is False) and value.get("template") in ("md_media_card", "md_camera_card", "md_access_card", "md_entity_group_card", "md_climate_card"):
                     links.extend(value.get("variables", {}).get(key) for key in ("popup_hash", "mode_selector_hash"))
                 for link in links:
@@ -2262,6 +2268,8 @@ def _page_card(entity, dashboard_key, language="en"):
             continue
         if key in item:
             card[key] = item[key]
+    if role == "md_valve_card":
+        card["valve_popup_hash"] = item["_valve_popup_hash"]
     if role == "md_graph_card" and variables.get("history_popup"):
         card["tap_action"] = {"action": "navigate", "navigation_path": variables["popup_hash"], "haptic": "heavy"}
     return card
@@ -2274,6 +2282,9 @@ def _page_card_popups(entity, language="en"):
     from .page_model import access_template
     role = item["template"] = access_template(item)
     variables = item.get("variables", {})
+    if role == "md_valve_card":
+        return [{**_popup_header(item["_valve_popup_hash"], item["entity_id"], item["name"], "mdi:valve"),
+                 "owner_template": role, "cards": []}]
     if role in ("md_access_slide_action_card", "md_access_action_card"):
         return []
     if role == "md_security_card" and "tap_action" not in item:
@@ -2547,6 +2558,9 @@ def _entity_card(entity: dict[str, Any]) -> dict[str, Any]:
     variables = dict(
         entity.get("variables") if isinstance(entity.get("variables"), dict) else {}
     )
+    if template == "md_valve_card":
+        from .page_model import validate_valve
+        validate_valve(entity)
     if template == "md_sensor_card":
         from .page_model import validate_sensor_thresholds
         validate_sensor_thresholds(variables, entity["entity_id"])
