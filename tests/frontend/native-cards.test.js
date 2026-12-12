@@ -87,6 +87,20 @@ test('all catalog identities expose independent native types, defaults and share
   assert.equal(nativeCardType('md_floor_plan_card'), 'custom:marao-floorplan-card');
 });
 
+test('period stubs retain ordered electricity defaults and skip incompatible water meters', () => {
+  const template = 'md_energy_period_card';
+  const states = {
+    'sensor.flow': {state: '5', attributes: {device_class: 'water', unit_of_measurement: 'L/min'}},
+    'sensor.unitless': {state: '12', attributes: {}},
+    'sensor.volume': {state: '12', attributes: {unit_of_measurement: 'L', state_class: 'total_increasing'}},
+  };
+  const stub = nativeCardStub(template, {states}, Object.keys(states));
+  assert.equal(stub.entity_id, 'sensor.unitless');
+  validateNativeCardConfig(stub);
+  assert.equal(nativeCardStub(template, {states}, ['sensor.flow', 'sensor.volume']).entity_id, 'sensor.volume');
+  assert.equal(nativeEntitySuggestion(template, {states}, 'sensor.unitless'), null);
+});
+
 test('native registration retains existing generic renderers and hides only catalog compatibility identities', t => {
   const previous = { customElements: globalThis.customElements, window: globalThis.window };
   t.after(() => Object.assign(globalThis, previous));

@@ -36,10 +36,12 @@ export function nativeCardStub(template, hass = {}, entities = [], entitiesFallb
       if (['md_fan_card','md_cover_card'].includes(template) && access) return false;
       if (template === 'md_access_card') return access;
     }
+    if (template === 'md_energy_period_card' && periodCommodity({}, attributes) === 'water') {
+      return roleApplies(template, hass.states[id]);
+    }
     return !entry.device_classes?.length || domain !== 'sensor' || entry.device_classes.includes(attributes.device_class);
   };
-  const entity = nativeCandidates(hass, entities, entitiesFallback).find(id =>
-    compatible(id) && (template !== 'md_energy_period_card' || roleApplies(template, hass.states[id])));
+  const entity = nativeCandidates(hass, entities, entitiesFallback).find(compatible);
   const config = { type: nativeCardType(template), template };
   if (entity && !entry.entity_optional) config.entity_id = entity;
   if (!entry.domains.length || entry.entity_optional) config.name = nativeCardLabel(entry.label, hass);
