@@ -49,6 +49,8 @@ Preserve the measured-handle start, horizontal intent before capture, cancellati
 
 In `MaraoRuntimeCore.js` the label centers text across the track with 16 px horizontal padding. The resting thumb occupies 54 px starting 4 px inside it. Reserve its inset, diameter and a visible gap on the label's leading side. Center the text within the remaining width, allow wrapping and grow the track vertically. Keep handle measurement, travel, the fading label and minimum 48 px targets intact. Fix the shared element once. The existing two-column Unlock/Open pair in `ha-test/cases.js` provides the Access comparison alongside Valve. Direct Access aliases, group/native hosts and the alarm disarm slide inherit only this geometry.
 
+QA proposed splitting the shared label repair into its own change. The brief includes the P1 fix with Valve, so the repair stays here. To detect regressions, task 1.3 pins the current Access-card and alarm disarm label/thumb layouts in passing unit tests before anyone edits `MaraoSlideToOpen`. Task 4.1 compares both layouts with those baselines and accepts only differences required by the repair.
+
 ## Overlap with open changes
 
 Recommended merge order for reconciling outstanding branches or syncing deltas is the following. Use the working behavior at `47876e5` when reconciling overlapping deltas. Earlier verification records describe their own revisions.
@@ -70,7 +72,9 @@ During implementation, compare representative old descriptors against their inde
 
 Use the existing English and Portuguese locale paths (`pt-PT` resolves through `pt`). Reuse shared Open/Close/Stop and sending/sent/error text where it fits. Localize the family name, summary and header states, picker description, validation messages and action-plus-target names. Direction labels are Open / Close / Stop and Abrir / Fechar / Parar. Document both entity bindings and actual controls in `docs/src/content/docs/cards/valve.mdx` and link it from the card catalog. Distinguish Valve from cover-backed exhaust dampers in the guide.
 
-Keep all HA test entities under `ha-test/`: a disposable template or demo valve with observable direction/motion and Stop, and a switch-as-valve helper with no physical output. Reuse both in the Cases gallery and place a representative Valve card on an existing realistic room page of the same dashboard. Use fake service records for gating, rejected calls and Access regressions. Use the existing half-width case for one visual inspection. Installation and interaction are restricted to disposable `192.168.0.28`.
+Define three template valves under `ha-test/` for disposable `192.168.0.28` only. Their reported `supported_features` masks are 0 (no actions), 3 (OPEN+CLOSE) and 11 (OPEN+CLOSE+STOP). Each valve has an independent helper that can set its reported state to `open`, `closed`, `opening` or `closing`. The two motion states allow live checks that the direction slides on masks 3 and 11 are disabled and that only mask 11 offers Stop. If the fixtures cannot expose the required capabilities or motion states, the live Stop checks go on Diogo’s manual watch list. Keep the switch-as-valve helper with no physical output. Include all four entities in the existing Cases gallery and a representative Valve card on a realistic room page of the same dashboard.
+
+Use unit tests with fake service records for gating, Stop, rejected calls and Access regressions. Accept the label repair through layout unit tests and one inspection of the half-width preview. Diogo’s manual-only checks cover cancellation determined by the final horizontal position and the half-width label on a real phone.
 
 ## Risks and trade-offs
 
