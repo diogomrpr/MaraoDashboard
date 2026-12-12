@@ -1,3 +1,4 @@
+import {periodCommodity, waterSources} from '../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js';
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 import {createSettingsRow,SETTINGS_ROW_CSS} from './settings-row.js';
 import {loadLovelaceEditor} from './lovelace-loader.js';
@@ -22,7 +23,7 @@ const commonAppearance=[['show_name','Show name',true],['show_icon','Show icon',
 const commonActions=['tap_action','hold_action','double_tap_action'];
 const runtimeAliases={'custom:marao-state-timeline-card':'md_timeline_card','custom:marao-energy-period-card':'md_energy_period_card','custom:marao-power-history-card':'md_graph_card'};
 const legacySummaries=new Set(['md_blinds_popup_card','md_climate_popup_card','md_lights_popup_card','md_maintenance_popup_card','md_bubble_popup_card','hc_bubble_popup_card','hc_slider_card']);
-const energyKeys=['period','display_unit','display_precision','sub_entities','calculate_cost','cost_per_kwh'];
+const energyKeys=['period','display_unit','display_precision','sub_entities','calculate_cost','cost_per_kwh','commodity','cost_per_m3'];
 const primitiveKeys=config=>config.type==='custom:marao-energy-period-card'?energyKeys:config.type==='custom:marao-power-history-card'?['power_devices','display_unit','display_precision','graph_color']:[];
 const simpleAppearance=card=>!['md_energy_period_card','md_timeline_card','md_people_card','md_schedules_card','md_floor_plan_card','md_plex_library_card'].includes(card.id);
 const editorCard=card=>card?{...card,variables:[...(simpleAppearance(card)?catalog.common_variables||[]:[]).filter(field=>!card.variables.some(item=>item.key===field.key)),...card.variables]}:card;
@@ -229,6 +230,31 @@ export class MaraoCardEditor extends Base {
     const original=clone(this._config),data=nativeCardFormData(original,card);let previousData=clone(data);
     const descriptor=nativeConfigToDescriptor(original),host=this.shadowRoot.querySelector('[data-fields]');
     host.innerHTML='<div data-basic></div><div data-light-pages></div><div data-lists></div><div data-scenes></div><div data-special></div><details data-advanced><summary></summary><div data-advanced-form></div></details>';
+    const isPeriod = card.id === 'md_energy_period_card';
+    const commodity = () => isPeriod ? periodCommodity({commodity: data.var__commodity === 'auto' ? undefined : data.var__commodity}, entityMeta(this._entities, data.entity_id)) : undefined;
+    const hint = isPeriod ? document.createElement('p') : null;
+    if (hint) {
+      hint.hidden = true;
+      hint.setAttribute('role', 'status');
+      host.append(hint);
+    }
+    let hintRevision = 0;
+    const updatePriceHint = async () => {
+      if (!isPeriod) return;
+      const revision = ++hintRevision;
+      hint.hidden = true;
+      if (commodity() !== 'water' || data.var__calculate_cost !== true || Number.isFinite(data.var__cost_per_m3) || !data.entity_id) return;
+      let preferences;
+      try {
+        this._waterPreferences ||= this._hass.callWS?.({type: 'energy/get_prefs'});
+        preferences = await this._waterPreferences;
+      } catch {
+        this._waterPreferences = null;
+      }
+      if (revision !== hintRevision || !hint.isConnected || waterSources(preferences, data.entity_id).length === 1) return;
+      hint.textContent = this._l('Set cost_per_m3 to estimate the selected meter’s cost.');
+      hint.hidden = false;
+    };
     let collection=clone(original.entities || []),collectionEdited=false;
     const commit=()=>{
       try {
@@ -256,11 +282,11 @@ export class MaraoCardEditor extends Base {
       const pages=this._availablePages();if(data.page&&!pages.some(page=>page.path===data.page))pages.push({path:data.page,name:data.page});
       schema.push(this._schema('page','Target page',{select:{mode:'dropdown',options:pages.map(page=>({value:page.path,label:page.name}))}},true));
     }
-    if(card.domains?.length)schema.push(this._schema('entity_id',card.id==='md_header_card'?'Weather':card.id==='md_camera_card'?'Dashboard stream':card.id==='md_plex_library_card'?'Apple TV':'Entity',{entity:{domain:card.domains}},!card.entity_optional));
+    if(card.domains?.length)schema.push(this._schema('entity_id',card.id==='md_header_card'?'Weather':card.id==='md_camera_card'?'Dashboard stream':card.id==='md_plex_library_card'?'Apple TV':isPeriod?'Meter':'Entity',{entity:{domain:card.domains}},!card.entity_optional));
     schema.push(...(card.id==='md_camera_card'?cameraTitleFields().map(field=>this._schema(field.path,field.label,{[field.kind]:{}})):[this._schema('name','Display name',{text:{}}),...(!['md_timeline_card','md_plex_library_card'].includes(card.id)&&this._config.type!=='custom:marao-power-history-card'?[this._schema('icon','Icon',{icon:{}})]:[])]));
     if(card.scene_collection || card.people)schema.push(this._schema('scene_entities',card.people?'People':'Scenes',{entity:{domain:card.people?['person']:['scene','switch','input_boolean'],multiple:true}}));
     if(card.people)schema.push(this._schema('columns','Columns',{number:{min:1,max:6,step:1,mode:'box'}}));
-    schema.push(...basic.map(field=>this._variableSchema(field,card.id==='md_switch_card'?data.var__power_entity:data.entity_id)));
+    schema.push(...basic.map(field=>this._variableSchema(field,card.id==='md_switch_card'?data.var__power_entity:data.entity_id,commodity())));
     const renderScenes=()=>{
       if(!card.scene_collection && !card.people)return;
       this._renderSceneOrder(host.querySelector('[data-scenes]'),collection,next=>{collectionEdited=true;collection=next;data.scene_entities=this._entityIds(next);host.querySelector('[data-basic] ha-form').data={...data};renderScenes();commit();},index=>{
@@ -274,7 +300,7 @@ export class MaraoCardEditor extends Base {
       for(const form of [basicForm,advancedForm])if(form)form.data=data;
       if(card.scene_collection || card.people){const next=mergeEntityValues(collection,data.scene_entities || []);collectionEdited ||= !sameFormValue(collection,next);collection=next;renderScenes();}
       if(source!==data.entity_id && card.id==='md_sensor_card')renderLists();
-      this._refreshEnergyFields(host,card.id==='md_switch_card'?data.var__power_entity:data.entity_id);commit();
+      this._refreshEnergyFields(host,card.id==='md_switch_card'?data.var__power_entity:data.entity_id,commodity());commit();updatePriceHint();
     };
     basicForm=this._mountForm(host.querySelector('[data-basic]'),data,schema,changed);
     const details=host.querySelector('[data-advanced]');details.querySelector('summary').textContent=this._t('advanced');
@@ -289,7 +315,7 @@ export class MaraoCardEditor extends Base {
       const kinds=card.id==='md_sensor_card'?[['background_thresholds',false,data.entity_id]]:card.id==='md_graph_card'?[['power_devices',true,null]]:card.id==='md_energy_period_card'?[['sub_entities',false,null]]:[];
       for(const [key,power,threshold]of kinds){const box=document.createElement('div');lists.append(box);this._renderEnergySubEntities(box,clone(data[`var__${key}`] || []),next=>{data[`var__${key}`]=next;commit();},power,threshold);}
     };
-    renderLists();renderScenes();
+    renderLists();renderScenes();updatePriceHint();
     const special=host.querySelector('[data-special]');
     if (original.type === 'custom:marao-room-card' || (original.type === 'custom:marao-entity-group-card' && descriptor.entity_type === 'light')) {
       this._renderLightPages(host.querySelector('[data-light-pages]'), descriptor);

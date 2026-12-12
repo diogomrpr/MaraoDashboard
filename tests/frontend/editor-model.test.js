@@ -559,3 +559,45 @@ test('standalone and nested app logo IDs validate without inserting defaults or 
     assert.ok(validateConfig(make({template:'md_media_card',entity_id:'media_player.safe',apple_tv:{apps:[{source:'Custom',logo:invalid}]}}),2,[],{},catalog).includes('Choose a supported app logo.'));
   }
 });
+
+
+test('water period validation follows the selected meter and preserves rejected drafts', async () => {
+  const {editorLabel} = await import('../../frontend_src/editor-labels.js');
+  const units = { kWh: ['energy', 1000] };
+  const branch = {entity_id:'sensor.branch', unit_of_measurement:'L'};
+  const cost = {entity_id:'sensor.cost', device_class:'monetary', unit_of_measurement:'EUR'};
+  const members = [{entity_id:branch.entity_id, cost_entity:cost.entity_id}];
+  const meter = {entity_id:'sensor.meter', unit_of_measurement:'m³'};
+  const validate = (options, metadata = meter, contributor = branch) => {
+    const source = {config_version:2, name:'Energy', landing_page:'energy', pages:[{name:'Energy', path:'energy', entities:[
+      {template:'md_energy_period_card',entity_id:meter.entity_id,variables:options},
+    ]}]};
+    const before = structuredClone(source);
+    const errors = validateConfig(source, 2, [metadata, contributor, cost], units);
+    assert.deepEqual(source, before);
+    return errors;
+  };
+  assert.deepEqual(validate({display_unit:'L',sub_entities:members,cost_per_m3:0}), []);
+  const conflicting = {...meter,device_class:'water',unit_of_measurement:'kWh'};
+  const electricity = {...meter,unit_of_measurement:'kWh'};
+  assert.deepEqual(validate({commodity:'energy'}, conflicting), []);
+  const cases = [
+    [{}, conflicting, branch, /sensor.meter \(kWh\).*water/],
+    [{commodity:'energy'}, meter, branch, /sensor.meter \(m³\).*energy/],
+    [{commodity:'water'}, electricity, branch, /sensor.meter \(kWh\).*water/],
+    [{}, {...meter,device_class:'water',unit_of_measurement:'L/min'}, branch, /sensor.meter \(L\/min\).*cumulative water/],
+    [{sub_entities:members}, meter, {...branch,unit_of_measurement:'kWh'}, /sensor.branch \(kWh\).*water/],
+    [{sub_entities:members}, electricity, branch, /sensor.branch \(L\).*energy/],
+    [{calculate_cost:false,cost_per_kwh:0}, meter, branch, /cost_per_kwh.*water/],
+    [{calculate_cost:false,cost_per_m3:0}, electricity, branch, /cost_per_m3.*energy/],
+    [{commodity:'gas'}, meter, branch, /Choose Energy, Water or Automatic/],
+    [{display_unit:'kWh'}, meter, branch, /Choose m³ or L/],
+    ...[-1, '1', Infinity].map(rate => [{cost_per_m3:rate}, meter, branch, /finite nonnegative/]),
+  ];
+  for (const [options, main, sub, expected] of cases) assert.match(validate(options, main, sub).join(' '), expected);
+  for (const display_unit of ['m³','L']) for (const unit of ['gal','ft³','CCF']) {
+    const [error] = validate({display_unit}, {...meter,unit_of_measurement:unit});
+    assert.equal(error, `${unit} meters require Auto for display unit.`);
+    assert.equal(editorLabel(error, {language:'pt-PT'}), `Os contadores em ${unit} requerem a unidade de apresentação Automática.`);
+  }
+});

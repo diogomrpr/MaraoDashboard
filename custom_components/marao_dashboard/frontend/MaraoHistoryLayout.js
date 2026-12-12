@@ -9,7 +9,7 @@ const PT = {
   'Selected day': 'Dia selecionado', 'Selected hour': 'Hora selecionada', 'Previous day': 'Dia anterior', 'Next day': 'Dia seguinte',
   'Previous hour': 'Hora anterior', 'Next hour': 'Hora seguinte', 'Day': 'Dia', 'Hour': 'Hora', 'No readings for this interval.': 'Sem leituras neste intervalo.',
   'Total': 'Total', 'Where it went': 'Consumo', 'Share of configured items': 'Proporção dos itens configurados',
-  'Energy': 'Energia', 'Cost': 'Custo', 'No data': 'Sem dados', 'Full month': 'Mês completo',
+  'Energy': 'Energia', 'Volume': 'Volume', 'Cost': 'Custo', 'No data': 'Sem dados', 'Full month': 'Mês completo',
   'Negative values are excluded from shares.': 'Os valores negativos são excluídos das proporções.',
 };
 
@@ -158,6 +158,9 @@ export const historyLayoutStyles = `
 .marao-history-chart .history-retry{position:absolute;right:8px;bottom:8px}
 .marao-history-chart .history-donut{background:var(--divider-color)}
 .marao-history-chart .history-item-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.marao-history-chart .history-item-values>*{height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.marao-history-chart[data-volume] .history-total{flex-wrap:wrap}
+.marao-history-chart[data-volume] :is(.history-total>*,.history-reading>*,.history-item-values>*,.history-breakdown-note){height:auto;white-space:normal;overflow-wrap:anywhere}
+.marao-history-chart[data-volume] .history-item-values:has(> :only-child){grid-template-columns:1fr}
 .marao-history-chart .history-breakdown-note{height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .marao-history-chart .history-comparison>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:1.4em}.marao-history-chart .history-comparison .history-item-heading{grid-template-columns:10px minmax(0,1fr)}.marao-history-chart .history-comparison>div>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
@@ -186,6 +189,7 @@ export function createHistoryLayout(container, initial = {}) {
   const coverage = make('p','',root), retry = make('button','history-retry',plot);retry.type='button';retry.hidden=true;
   const comparison = make('section','history-comparison',root);comparison.setAttribute('role','list');
   const breakdown = make('section','history-breakdown',root);
+  if (initial.quantityLabel) root.setAttribute('data-volume', '');
   container.append(root);
   return { make, root, total, totalTitle, totalValue, reading, value, timestamp, unit, plot, canvas, guide, cursor, mark, cue, hint, windows, windowButtons, actions, reset, previous, navigationLabel, next, stats, summaries, status, coverage, retry, comparison, breakdown };
 }
@@ -218,7 +222,7 @@ export function renderHistoryBreakdown(frame, detail, { text = value => value, c
     breakdown.hidden=!detail||(!items.length&&!detail.note);
     if(breakdown.hidden){breakdown.replaceChildren();return;}
     make('h3','',content).textContent=text('Where it went');
-    make('p','history-breakdown-note',content).textContent=detail.note || '\u00a0';
+    if (!detail.quantityLabel || detail.note) make('p','history-breakdown-note',content).textContent=detail.note || '\u00a0';
     if(!items.length){breakdown.replaceChildren(...content.children);return;}
     const sum=items.reduce((total,item)=>total+(Number.isFinite(item.value)&&item.value>=0?item.value:0),0);
     const negative=items.some(item=>Number.isFinite(item.value)&&item.value<0);
@@ -240,10 +244,14 @@ export function renderHistoryBreakdown(frame, detail, { text = value => value, c
       swatch.style.background=color(index);swatch.setAttribute('aria-hidden','true');make('strong','',heading).textContent=item.name;
       make('span','',heading).textContent=Number.isFinite(item.value)&&item.value>=0&&sum>0?percent.format(item.value/sum):'—';
       const values=make('div','history-item-values',row);
-      for(const [label,amount] of [['Energy',item.energyLabel],['Cost',item.costLabel]]){
+      const amounts = [[detail.quantityLabel || 'Energy',item.energyLabel]];
+      if (detail.showCost !== false) amounts.push(['Cost',item.costLabel]);
+      for(const [label,amount] of amounts){
         const value=make('span','',values);value.textContent=amount||'—';value.setAttribute('aria-label',`${text(label)}: ${value.textContent}`);
       }
-      if(item.problem||!Number.isFinite(item.value)) {
+      if (detail.quantityLabel && item.problem && Number.isFinite(item.value)) {
+        make('p','history-item-problem',row).textContent=item.problem;
+      } else if(item.problem||!Number.isFinite(item.value)) {
         values.firstChild.textContent=item.problem||text('No data');
         values.firstChild.className='history-item-problem';
       }

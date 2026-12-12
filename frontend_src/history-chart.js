@@ -66,7 +66,7 @@ export function createHistoryChart(container, initial) {
   const displayReading = selected => {
     reading.hidden=monthly();
     value.textContent=selected&&Number.isFinite(selected.value)?format(selected.value):'—';
-    value.setAttribute('aria-label',`${text(options.bars?(options.interval==='day'?'Selected day':'Selected hour'):'Selected reading')}: ${selected&&!Number.isFinite(selected.value)?options.offlineCoverage || text('No readings for this interval.'):value.textContent}`);
+    value.setAttribute('aria-label',`${text(options.bars?(options.interval==='day'?'Selected day':'Selected hour'):'Selected reading')}${options.quantityLabel ? ` · ${text(options.quantityLabel)}` : ''}: ${selected&&!Number.isFinite(selected.value)?options.offlineCoverage || text('No readings for this interval.'):value.textContent}`);
     if(options.bars)root.setAttribute('data-bars','');else root.removeAttribute('data-bars');
     timestamp.textContent=selected?formatter().format(new Date(selected.time)):'';
     if(selected)timestamp.dateTime=new Date(selected.time).toISOString();else timestamp.removeAttribute('datetime');
@@ -209,7 +209,7 @@ export function createHistoryChart(container, initial) {
         ticks:{color:tone,font:{family:computed.fontFamily,size:fontSize,weight:computed.fontWeight},maxTicksLimit:Math.max(2,Math.min(5,Math.floor(bounds.width/(fontSize*7)))),maxRotation:0,
           callback:stamp=>axisTime.format(new Date(options.bars?visible[data.findIndex(point=>point.x===stamp)]?.time??stamp:stamp))}},
         y:{type:'linear',beginAtZero:Boolean(options.bars),grid:{color:options.bars?chartColor(grid).alpha(.2).rgbString():grid},border:{display:false},ticks:{color:tone,font:{family:computed.fontFamily,size:fontSize,weight:computed.fontWeight},maxTicksLimit:4,
-          ...(options.bars?{precision:0,callback:number=>new Intl.NumberFormat(language(),{maximumFractionDigits:0}).format(number)}:{callback:number=>options.axisFormat?options.axisFormat(number):format(number)})}}}};
+          ...(options.bars && !options.quantityLabel?{precision:0,callback:number=>new Intl.NumberFormat(language(),{maximumFractionDigits:0}).format(number)}:{callback:number=>options.axisFormat?options.axisFormat(number):format(number)})}}}};
     try {
       if (chart) {chart.data.datasets=datasets;chart.options=chartOptions;chart.update('none');}
       else chart=new Chart(canvas,{type:options.bars?'bar':'line',data:{datasets},options:chartOptions,plugins:[selectionOverlay]});

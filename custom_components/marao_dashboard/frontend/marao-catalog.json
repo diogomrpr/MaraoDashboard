@@ -470,8 +470,16 @@
           "default": "day"
         },
         {
+          "key": "commodity",
+          "label": "Commodity",
+          "kind": "period_commodity",
+          "selector": "period_commodity",
+          "advanced": false,
+          "description": ""
+        },
+        {
           "key": "calculate_cost",
-          "label": "Calculate cost from energy",
+          "label": "Calculate cost",
           "kind": "boolean",
           "selector": "boolean",
           "advanced": false,
@@ -484,6 +492,14 @@
           "selector": "number",
           "advanced": false,
           "description": "Leave empty to use the Home Assistant Energy tariff. Calculated costs are estimates."
+        },
+        {
+          "key": "cost_per_m3",
+          "label": "Price per m³",
+          "kind": "number",
+          "selector": "number",
+          "advanced": false,
+          "description": "Leave empty to use the tariff for this meter in Home Assistant Energy."
         },
         {
           "key": "sub_entities",

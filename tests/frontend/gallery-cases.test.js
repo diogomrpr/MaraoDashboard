@@ -116,7 +116,10 @@ test('editable page roles are visible descriptors with safe real bindings and in
   assert.equal(new Set(manifest.editablePageCases.map(card => card.id)).size, manifest.editablePageCases.length);
   assert.ok(manifest.editablePageCases.every(card => view.entities.some(entry => entry.id === card.id)));
   assert.ok(manifest.editablePageCases.some(card => card.template === 'md_scene_collection_card' && card.entities.length === 0));
-  assert.deepEqual(manifest.editablePageCases.filter(card => card.template === 'md_energy_period_card').map(card => card.variables.period), ['day', 'month']);
+  const periodCards = manifest.editablePageCases.filter(card => card.template === 'md_energy_period_card');
+  const isWater = card => card.entity_id === 'sensor.marao_dashboard_test_water_meter';
+  assert.deepEqual(periodCards.filter(card => !isWater(card)).map(card => card.variables.period), ['day', 'month']);
+  assert.deepEqual(periodCards.filter(isWater).map(card => card.variables.period), ['day', 'month']);
   for (const card of manifest.editablePageCases) {
     if (card.entity_id) assert.ok(ids.has(card.entity_id));
     for (const entity of card.entities || []) assert.ok(ids.has(entity));
@@ -597,4 +600,24 @@ test('card index names every shortcut after its page and keeps every independent
     assert.ok(found,example.name);
   }
   assert.deepEqual(composeDashboard(config,view),config);
+});
+
+
+test('water period examples reuse the documented native configuration with fictional cumulative meters', () => {
+  const source = require('../../ha-test/marao_dashboard_test_dashboard.json');
+  const meter = 'sensor.marao_dashboard_test_water_meter';
+  const cases = view.entities.filter(card => card.entity_id === meter);
+  const energy = source.pages.find(page => page.path === 'energy').sections.flatMap(section => section.entities || []);
+  assert.deepEqual(cases.map(card => card.variables.period),['day','month']);
+  assert.deepEqual(energy.filter(card => card.entity_id === meter),cases);
+  const guide = fs.readFileSync(new URL('../../docs/src/content/docs/cards/energy-period.mdx',import.meta.url),'utf8');
+  const example = guide.split('```yaml').slice(1).map(block => YAML.parse(block.split('```')[0])).find(card => card.entity_id === meter);
+  const {template,id,...data} = cases[1];
+  assert.deepEqual(example,{type:'custom:marao-energy-card',...data});
+  const sensors = helpers.template.flatMap(block => block.sensor || []);
+  for (const entity of [meter,...example.variables.sub_entities.map(row => row.entity_id)]) {
+    const sensor = sensors.find(item => item.default_entity_id === entity);
+    assert.equal(sensor.device_class,'water');
+    assert.equal(sensor.state_class,'total_increasing');
+  }
 });

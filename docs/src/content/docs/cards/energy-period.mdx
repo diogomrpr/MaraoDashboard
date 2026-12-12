@@ -1,12 +1,12 @@
 ---
 title: "Energy period"
-description: "A day or month reading and its independently named history popup."
+description: "Recorded daily or monthly electricity or water use, with a history popup."
 ---
 
 import Playground from '../../../components/Playground.astro';
 import DesignGallery from '../../../design/DesignGallery.astro';
 
-A day or month reading and its independently named history popup.
+Recorded daily or monthly electricity or water use, with a history popup.
 
 <DesignGallery cardId="md_energy_period_card" />
 
@@ -27,11 +27,32 @@ variables:
   period: day
 ```
 
-Compatible entity domains: `sensor`.
+For water, select a cumulative volume sensor. This example leaves `commodity` unset so the card detects water from the main meter’s device class or unit.
 
-The day/month detail uses recorded energy/statistics, not a sum of display samples. Open the card to inspect period history.
+```yaml
+type: custom:marao-energy-card
+entity_id: sensor.marao_dashboard_test_water_meter
+name: Water this month
+variables:
+  period: month
+  display_unit: L
+  display_precision: 2
+  calculate_cost: true
+  cost_per_m3: 2
+  sub_entities:
+    - entity_id: sensor.marao_dashboard_test_water_kitchen
+      name: Kitchen
+    - entity_id: sensor.marao_dashboard_test_water_garden
+      name: Garden
+```
 
-Calculated costs are estimates. A configured price overrides the Home Assistant Energy tariff; missing prices remain unavailable.
+Open the card to inspect hourly changes for a day or daily changes for a month in Home Assistant’s time zone. The card uses Recorder statistics or changes in usable counter history. A missing interval appears as a gap.
+
+With **Auto**, the display uses the selected meter’s unit: m³, L, gal, ft³, or CCF. An m³ or L meter can display either metric unit. A gal, ft³, or CCF meter requires **Auto** and reports a validation error if you select m³ or L.
+
+Water costs are off by default. With `calculate_cost: true`, `cost_per_m3` supplies the price in Home Assistant’s currency per m³, including an explicit zero rate. When it is omitted, the card uses a fixed rate or price sensor from the single Home Assistant Energy water source that matches the selected meter exactly. If no usable price is available, the card shows recorded quantities and a price-unavailable message. Estimated costs use the unrounded volume, and the sheet shows the rate per m³.
+
+Breakdown entries keep their configured order and use the main meter’s display unit. In water cost mode, a contributor’s optional `cost_entity` supplies its recorded monetary amount. Contributors without one use the tariff estimate. Electricity costs continue to use `cost_per_kwh` or the Home Assistant Energy import tariff.
 
 ## Settings
 
@@ -39,16 +60,18 @@ The table lists the shared catalog fields and this card’s structured options. 
 
 | YAML path | Setting | Value type | Catalog default | Behavior |
 | --- | --- | --- | --- | --- |
-| `entity_id` | Entity | entity | Not set | A sensor entity from your Home Assistant. Searchable suggestions are available. |
+| `entity_id` | Entity | entity | Not set | The selected cumulative electricity or water meter. |
 | `name` | Name | text | Not set | Optional display name; otherwise use the entity’s friendly name. |
-| `icon` | Icon | icon | Not set | Optional icon name such as mdi:lightbulb-outline. Searchable suggestions are available. |
+| `icon` | Icon | icon | Not set | Optional icon. The default is `mdi:flash` for electricity and `mdi:water` for water. |
 | `popup` | Show energy details on dashboard | boolean | Not set | Display the complete period chart on the dashboard instead of the compact summary. |
 | `variables.period` | Period | energy_period | `day` | Period for this card. Choices: `day`, `month`. |
-| `variables.calculate_cost` | Calculate cost from energy | boolean | Not set | Calculate cost from energy for this card. |
+| `variables.commodity` | Commodity | `energy` or `water` | `Auto` | Omit for detection by device class or unit. |
+| `variables.calculate_cost` | Calculate cost | boolean | Not set | Enable estimated cost. Water quantities are shown by default. |
 | `variables.cost_per_kwh` | Price per kWh | number | Not set | Leave empty to use the Home Assistant Energy tariff. Calculated costs are estimates. |
-| `variables.sub_entities` | Energy breakdown | energy_sub_entities | Not set | Energy breakdown for this card. |
+| `variables.cost_per_m3` | Price per m³ | number ≥ 0 | Not set | Optional water price override in Home Assistant’s currency per m³. |
+| `variables.sub_entities` | Energy breakdown | list | Not set | Ordered meter bindings with `entity_id`, optional `name`, and optional monetary `cost_entity`. Each meter must match the main meter’s commodity. |
 | `variables.popup_hash` | Popup hash | text | Not set | Optional link to an existing external popup hash. Omit it to use this card’s automatic details. |
-| `variables.display_unit` | Display unit | energy_unit | `Auto` | Auto keeps the source unit. Selecting a compatible unit converts the reading. Choices: `Wh`, `kWh`, `MWh`, `GWh`, `J`, `Ws`, `kJ`, `MJ`, `GJ`. |
+| `variables.display_unit` | Display unit | energy_unit | `Auto` | Auto keeps the source unit. Electricity supports `Wh`, `kWh`, `MWh`, `GWh`, `J`, `Ws`, `kJ`, `MJ`, and `GJ`. Water supports `m³` and `L` when the meter uses either metric unit. |
 | `variables.display_precision` | Decimal places | energy_precision | `Auto` | Auto trims trailing zeros. Choose 0–6 fixed decimal places. Choices: `0`, `1`, `2`, `3`, `4`, `5`, `6`. |
 | `popup_view` | Custom popup view | text | Not set | Optional existing view path used for a Home Assistant managed popup layout. Omit for automatic details. Searchable suggestions are available. |
 

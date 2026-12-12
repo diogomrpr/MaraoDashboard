@@ -1,3 +1,4 @@
+import {periodCommodity, periodMeterError} from '../custom_components/marao_dashboard/frontend/MaraoPeriodUnits.js';
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 import {findNativeHost,nativeDashboardConfig,nativeEditing} from '../custom_components/marao_dashboard/frontend/MaraoNativeContext.js';
 import { energyUnits, nativeCardEntries } from './native-card-data.js';
@@ -34,6 +35,9 @@ export function nativeCardStub(template, hass = {}, entities = [], entitiesFallb
       if(feature&&attributes.supported_features!=null&&Number.isFinite(Number(attributes.supported_features))&&!(Number(attributes.supported_features)&feature))return false;
       if (['md_fan_card','md_cover_card'].includes(template) && access) return false;
       if (template === 'md_access_card') return access;
+    }
+    if (template === 'md_energy_period_card' && periodCommodity({}, attributes) === 'water') {
+      return roleApplies(template, hass.states[id]);
     }
     return !entry.device_classes?.length || domain !== 'sensor' || entry.device_classes.includes(attributes.device_class);
   };
@@ -88,7 +92,11 @@ export function nativeCardDefaults(template) {
 function roleApplies(template, state) {
   const a = state.attributes || {}, numeric = String(state.state ?? '').trim() !== '' && Number.isFinite(Number(state.state));
   const unit = a.unit_of_measurement, deviceClass = a.device_class;
-  if (template === 'md_energy_period_card') return numeric && energyUnits[unit]?.[0] === 'energy' && (!deviceClass || deviceClass === 'energy');
+  if (template === 'md_energy_period_card') {
+    const commodity = periodCommodity({}, a);
+    return numeric && !!unit && (commodity === 'water' || !deviceClass || deviceClass === 'energy')
+      && !periodMeterError(state.entity_id, a, commodity, energyUnits, true);
+  }
   if (template === 'md_battery_card') return numeric && deviceClass === 'battery' && unit === '%' && Number(state.state) >= 0 && Number(state.state) <= 100;
   if (template === 'md_graph_card') return numeric;
   // No standard HA metadata proves an appliance status or a weather sensor role.
@@ -145,7 +153,7 @@ function metadata(hass) {
 function entityMetadata(state) {
   return { entity_id: state.entity_id,
     name: state.attributes?.friendly_name, unit_of_measurement: state.attributes?.unit_of_measurement,
-    device_class: state.attributes?.device_class, supported_features: state.attributes?.supported_features };
+    device_class: state.attributes?.device_class, state_class: state.attributes?.state_class, supported_features: state.attributes?.supported_features };
 }
 
 /** One ordinary HA card. Runtime controls and detail sheets keep their shared owners. */

@@ -87,6 +87,20 @@ test('all catalog identities expose independent native types, defaults and share
   assert.equal(nativeCardType('md_floor_plan_card'), 'custom:marao-floorplan-card');
 });
 
+test('period stubs retain ordered electricity defaults and skip incompatible water meters', () => {
+  const template = 'md_energy_period_card';
+  const states = {
+    'sensor.flow': {state: '5', attributes: {device_class: 'water', unit_of_measurement: 'L/min'}},
+    'sensor.unitless': {state: '12', attributes: {}},
+    'sensor.volume': {state: '12', attributes: {unit_of_measurement: 'L', state_class: 'total_increasing'}},
+  };
+  const stub = nativeCardStub(template, {states}, Object.keys(states));
+  assert.equal(stub.entity_id, 'sensor.unitless');
+  validateNativeCardConfig(stub);
+  assert.equal(nativeCardStub(template, {states}, ['sensor.flow', 'sensor.volume']).entity_id, 'sensor.volume');
+  assert.equal(nativeEntitySuggestion(template, {states}, 'sensor.unitless'), null);
+});
+
 test('native registration retains existing generic renderers and hides only catalog compatibility identities', t => {
   const previous = { customElements: globalThis.customElements, window: globalThis.window };
   t.after(() => Object.assign(globalThis, previous));
@@ -487,4 +501,38 @@ test('climate countdown helpers survive validation and compilation with saved op
   assert.equal(compose(card).popups[0].cards[0].variables.off_timer_entity, 'timer.safe_off');
   assert.deepEqual(card.variables, variables);
   assert.throws(() => validateNativeCardConfig({...card, variables:{...variables, off_timer_entity:variables.on_timer_entity}}), /separate on and off timer helpers/);
+});
+
+
+test('native period validation checks meter metadata when variables are omitted', () => {
+  const source = {type:'custom:marao-energy-card', entity_id:'sensor.meter'};
+  const before = JSON.stringify(source);
+  const electricity = {entity_id:'sensor.meter', unit_of_measurement:'kWh'};
+  const conflicting = {...electricity, device_class:'water'};
+  const error = {message:'sensor.meter (kWh) requires a cumulative water volume sensor.'};
+  assert.throws(() => validateNativeCardConfig(source, [conflicting]), error);
+  assert.throws(() => validateNativeCardConfig({...source, variables:{}}, [conflicting]), error);
+  assert.equal(validateNativeCardConfig(source, [electricity]), source);
+  assert.equal(JSON.stringify(source), before);
+});
+
+test('native water period composition carries the same options and icon into its sheet', () => {
+  const meter = 'sensor.water';
+  const options = {period:'day',display_unit:'L',cost_per_m3:0,calculate_cost:true,
+    sub_entities:[{entity_id:'sensor.garden',name:'Garden'}]};
+  const entities = [{entity_id:meter,device_class:'water',unit_of_measurement:'m³'},{entity_id:'sensor.garden',unit_of_measurement:'L'}];
+  for (const icon of [undefined,'mdi:waves']) {
+    const source = {type:'custom:marao-energy-card',entity_id:meter,variables:options,...(icon ? {icon} : {})};
+    const before = JSON.stringify(source);
+    const {card, popups:[popup]} = composeNativeCard(source,{instanceId:'water',entities});
+    assert.equal(card.popup_hash,popup.hash);
+    assert.equal(popup.icon,icon || 'mdi:water');
+    for (const renderer of [card,popup.cards[0]]) {
+      assert.equal(renderer.entity,meter);
+      assert.equal(renderer.icon,icon || 'mdi:water');
+      assert.deepEqual(Object.fromEntries(Object.keys(options).map(key => [key,renderer[key]])),options);
+      assert.equal(Object.hasOwn(renderer,'commodity'),false);
+    }
+    assert.equal(JSON.stringify(source),before);
+  }
 });

@@ -1786,6 +1786,39 @@
   ],
   "editablePageCases": [
     {
+      "id": "test-water-day",
+      "template": "md_energy_period_card",
+      "entity_id": "sensor.marao_dashboard_test_water_meter",
+      "name": "Water today",
+      "variables": {
+        "period": "day",
+        "display_precision": 2
+      }
+    },
+    {
+      "id": "test-water-month",
+      "template": "md_energy_period_card",
+      "entity_id": "sensor.marao_dashboard_test_water_meter",
+      "name": "Water this month",
+      "variables": {
+        "period": "month",
+        "display_unit": "L",
+        "display_precision": 2,
+        "calculate_cost": true,
+        "cost_per_m3": 2,
+        "sub_entities": [
+          {
+            "entity_id": "sensor.marao_dashboard_test_water_kitchen",
+            "name": "Kitchen"
+          },
+          {
+            "entity_id": "sensor.marao_dashboard_test_water_garden",
+            "name": "Garden"
+          }
+        ]
+      }
+    },
+    {
       "id": "native-scenes",
       "template": "md_scene_collection_card",
       "name": "Scenes · native and toggle actions",
