@@ -116,7 +116,10 @@ test('editable page roles are visible descriptors with safe real bindings and in
   assert.equal(new Set(manifest.editablePageCases.map(card => card.id)).size, manifest.editablePageCases.length);
   assert.ok(manifest.editablePageCases.every(card => view.entities.some(entry => entry.id === card.id)));
   assert.ok(manifest.editablePageCases.some(card => card.template === 'md_scene_collection_card' && card.entities.length === 0));
-  assert.deepEqual(manifest.editablePageCases.filter(card => card.template === 'md_energy_period_card').map(card => card.variables.period), ['day', 'month']);
+  const periodCards = manifest.editablePageCases.filter(card => card.template === 'md_energy_period_card');
+  const isWater = card => card.entity_id === 'sensor.marao_dashboard_test_water_meter';
+  assert.deepEqual(periodCards.filter(card => !isWater(card)).map(card => card.variables.period), ['day', 'month']);
+  assert.deepEqual(periodCards.filter(isWater).map(card => card.variables.period), ['day', 'month']);
   for (const card of manifest.editablePageCases) {
     if (card.entity_id) assert.ok(ids.has(card.entity_id));
     for (const entity of card.entities || []) assert.ok(ids.has(entity));
