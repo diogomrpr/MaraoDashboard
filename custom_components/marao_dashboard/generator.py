@@ -939,10 +939,12 @@ def plan_dashboard(
     output_base_dir: str | Path,
     registry_entities: Iterable[dict[str, Any]] | None = None,
     dashboard_key_override: str | None = None,
+    *,
+    language: str = "en",
 ) -> GeneratedDashboard:
     """Validate a config and return the files that would be generated."""
 
-    resolved = resolve_dashboard_config(config, registry_entities)
+    resolved = resolve_dashboard_config(config, registry_entities, language=language)
     slug = resolved["slug"]
     output_dir = Path(output_base_dir) / slug
     paths = _generated_relative_paths(resolved)

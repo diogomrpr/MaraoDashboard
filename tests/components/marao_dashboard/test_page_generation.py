@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
+from homeassistant.helpers import entity_registry as er
 
+from custom_components.marao_dashboard import _generate_dashboard, _registry_entities
 from custom_components.marao_dashboard import generator as g
 
 SOURCE = json.loads((Path(__file__).parents[2] / "frontend/canonical-pages.fixture.json").read_text())
@@ -573,3 +575,45 @@ def test_water_period_options_and_mixed_units():
         g._resolve_pages(source, registry)
     descriptor.pop("icon")
     assert source == original
+
+
+@pytest.mark.parametrize(("language", "message"), [
+    ("en", "{unit} meters require Auto for display unit."),
+    ("pt-PT", "Os contadores em {unit} requerem a unidade de apresentação Automática."),
+])
+async def test_generation_preflight_localizes_non_metric_water_display_error(hass, tmp_path, language, message):
+    hass.config.config_dir = str(tmp_path)
+    hass.config.language = language
+    descriptor = {"template": "md_energy_period_card", "entity_id": "sensor.water",
+                  "variables": {"display_unit": "L"}}
+    source = {"config_version": 2, "name": "Water", "landing_page": "water",
+              "pages": [{"name": "Water", "path": "water", "entities": [descriptor]}]}
+    before = deepcopy(source)
+    for unit in ("gal", "ft³", "CCF"):
+        hass.states.async_set("sensor.water", "12", {"unit_of_measurement": unit, "state_class": "total_increasing"})
+        with pytest.raises(ValueError) as error:
+            await hass.async_add_executor_job(_generate_dashboard, hass, source, None, True, _registry_entities(hass))
+        assert str(error.value) == message.format(unit=unit)
+    assert source == before
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("registered", [False, True])
+async def test_generation_preflight_rejects_live_measurement_class_water_sensor(hass, tmp_path, registered):
+    hass.config.config_dir = str(tmp_path)
+    entity_id = "sensor.tank"
+    if registered:
+        entity_id = er.async_get(hass).async_get_or_create("sensor", "test", "tank", suggested_object_id="tank").entity_id
+    descriptor = {"template": "md_energy_period_card", "entity_id": entity_id,
+                  "variables": {"commodity": "water"}}
+    source = {"config_version": 2, "name": "Water", "landing_page": "water",
+              "pages": [{"name": "Water", "path": "water", "entities": [descriptor]}]}
+    attributes = {"unit_of_measurement": "L", "state_class": "measurement"}
+    hass.states.async_set(entity_id, "12", attributes)
+    with pytest.raises(ValueError, match=r"\(L\) requires a cumulative water volume sensor"):
+        await hass.async_add_executor_job(_generate_dashboard, hass, source, None, True, _registry_entities(hass))
+    assert not list(tmp_path.iterdir())
+
+    hass.states.async_set(entity_id, "12", {**attributes, "state_class": "total_increasing"})
+    result = await hass.async_add_executor_job(_generate_dashboard, hass, source, None, True, _registry_entities(hass))
+    assert result["dry_run"]

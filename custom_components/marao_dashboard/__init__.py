@@ -602,7 +602,10 @@ def _should_repair_base_dashboard(
                     or registered_dashboard_key(hass.config.path("configuration.yaml"), LEGACY_CARD_TEST_DASHBOARD_FILE) == LEGACY_CARD_TEST_DASHBOARD_KEY
                     or _generated_dashboard_needs_self_contained_repair(dashboard_dir))
         if required:
-            plan_dashboard(config, hass.config.path(DASHBOARD_BASE_DIR), registry_entities, dashboard_key_override=existing_key)
+            plan_dashboard(
+                config, hass.config.path(DASHBOARD_BASE_DIR), registry_entities,
+                dashboard_key_override=existing_key, language=hass.config.language or "en",
+            )
         return required
 
 
@@ -727,6 +730,7 @@ def _generate_dashboard(
             hass.config.path(DASHBOARD_BASE_DIR),
             registry_entities,
             dashboard_key_override=dashboard_key,
+            language=language,
         )
         _assert_builder_destination(hass, planned.dashboard_key)
         validate_dashboard_registration(configuration_path, planned.dashboard_key, planned.filename,
@@ -900,6 +904,7 @@ def _registry_entities(hass: HomeAssistant, entity_ids: list[str] | None = None)
                 "icon": entry.icon or (state.attributes.get("icon") if state else None),
                 "device_class": state.attributes.get("device_class") if state else None,
                 "unit_of_measurement": state.attributes.get("unit_of_measurement") if state else None,
+                "state_class": state.attributes.get("state_class") if state else None,
                 "supported_features": state.attributes.get("supported_features") if state else None,
                 "device_model": device.model if device else None,
                 "manufacturer": device.manufacturer if device else None,
@@ -927,6 +932,7 @@ def _registry_entities(hass: HomeAssistant, entity_ids: list[str] | None = None)
                 "icon": state.attributes.get("icon"),
                 "device_class": state.attributes.get("device_class"),
                 "unit_of_measurement": state.attributes.get("unit_of_measurement"),
+                "state_class": state.attributes.get("state_class"),
                 "supported_features": state.attributes.get("supported_features"),
                 "device_model": None,
                 "manufacturer": None,

@@ -592,7 +592,8 @@ export function validateConfig(config, configVersion = 1, entities, units = {}, 
     const load = typeof item.power_entity === "object" ? item.power_entity?.entity_id : item.power_entity;
     const domain = typeof entity === "string" ? entity.split(".")[0] : undefined;
     const template = item.template || ({sensor: "md_sensor_card", switch: "md_switch_card", input_boolean: "md_switch_card"})[domain];
-    const options = direct ? item : item.variables;
+    const period = direct || template === 'md_energy_period_card';
+    const options = direct ? item : item.variables ?? (period ? {} : undefined);
     if (canonicalTemplate(template) === 'md_sensor_card' && (!item.type || item.type === 'custom:marao-card') && options) { const error = sensorThresholdError(options, entity); if (error) errors.push(error); }
     if (template === 'md_fan_card' && domain === 'cover') {
       const live = (entities || []).find(value => value.entity_id === entity);
@@ -605,7 +606,6 @@ export function validateConfig(config, configVersion = 1, entities, units = {}, 
         if(sources.some(source=>metadata.get(source)&&units[metadata.get(source)]?.[0]!=='power'))errors.push('Power devices require power sensors in W or kW.');
       }
     }
-    const period = direct || template === 'md_energy_period_card';
     const meter = sourceMetadata.get(entity);
     const commodity = period && periodCommodity(options || {}, meter);
     if (period && options) {

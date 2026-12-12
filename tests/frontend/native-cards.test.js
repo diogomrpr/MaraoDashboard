@@ -504,6 +504,18 @@ test('climate countdown helpers survive validation and compilation with saved op
 });
 
 
+test('native period validation checks meter metadata when variables are omitted', () => {
+  const source = {type:'custom:marao-energy-card', entity_id:'sensor.meter'};
+  const before = JSON.stringify(source);
+  const electricity = {entity_id:'sensor.meter', unit_of_measurement:'kWh'};
+  const conflicting = {...electricity, device_class:'water'};
+  const error = {message:'sensor.meter (kWh) requires a cumulative water volume sensor.'};
+  assert.throws(() => validateNativeCardConfig(source, [conflicting]), error);
+  assert.throws(() => validateNativeCardConfig({...source, variables:{}}, [conflicting]), error);
+  assert.equal(validateNativeCardConfig(source, [electricity]), source);
+  assert.equal(JSON.stringify(source), before);
+});
+
 test('native water period composition carries the same options and icon into its sheet', () => {
   const meter = 'sensor.water';
   const options = {period:'day',display_unit:'L',cost_per_m3:0,calculate_cost:true,
