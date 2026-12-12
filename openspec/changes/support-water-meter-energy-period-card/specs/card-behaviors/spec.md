@@ -2,7 +2,7 @@
 
 ### Requirement: Compatible energy display units
 
-Numeric power and energy readings SHALL allow source units or supported compatible target units per card. Selecting a target SHALL convert the value using its actual source unit before presentation; power and energy SHALL NOT be interconverted. Monetary readings SHALL retain their source currency. Formatting SHALL NOT change HA state, entity units, recorded values or action payloads. Water period cards SHALL default to the main meter’s source unit and convert to m³ or L when selected.
+Numeric power and energy readings SHALL allow source units or supported compatible target units per card. Selecting a target SHALL convert the value using its actual source unit before presentation; power and energy SHALL NOT be interconverted. Monetary readings SHALL retain their source currency. Formatting SHALL NOT change HA state, entity units, recorded values or action payloads. Water period cards SHALL default to the meter’s unit and allow explicit display units only within the m³/L pair.
 
 #### Scenario: Watts are displayed as kilowatts
 - **WHEN** an energy graph reads `1500 W` and the chosen unit is `kW`
@@ -25,14 +25,14 @@ Numeric power and energy readings SHALL allow source units or supported compatib
 - **WHEN** a meter records 1250 L for that period and `display_unit: m³` is selected
 - **THEN** the tile and sheet display 1.25 m³, using the existing locale and precision settings.
 
-#### Scenario: Keep a non-metric source unit in Auto
-- **WHEN** a water meter records 2 gal, 2 ft³ or 2 CCF during the period and the display unit is automatic
-- **THEN** the tile, sheet total and interval readouts retain gal, ft³ or CCF respectively, with a period total of 2 in each case.
+#### Scenario: A gallon meter displays gallons in Auto
+- **WHEN** a cumulative meter records 2 gal during the period and `display_unit` is omitted
+- **THEN** the tile and sheet show 2 gal for the period and the interval readouts use gal.
 
-#### Scenario: Convert a non-metric source to a metric target
-- **WHEN** the recorded change is 1 gal, 1 ft³ or 1 CCF and the user selects L
-- **THEN** the quantities before display rounding are respectively 3.785411784 L (US liquid gallon), 28.316846592 L and 2831.6846592 L
-- **AND** selecting m³ divides each litre quantity by 1000 and retains the selected period.
+#### Scenario: A non-metric meter rejects an explicit metric display unit
+- **WHEN** a meter reports gal, ft³ or CCF and `display_unit` is set to m³ or L
+- **THEN** the editor rejects saving and the generator rejects generation with a localized error naming the source unit and explaining that this meter requires Auto
+- **AND** the saved card and previously generated output are preserved.
 
 ## ADDED Requirements
 
@@ -81,6 +81,12 @@ The native editor and generator SHALL accept the same water period configuration
 #### Scenario: A rate is supplied for the other commodity
 - **WHEN** a water card supplies `cost_per_kwh` or an electricity card supplies `cost_per_m3`, including when both keys are present or cost display is off
 - **THEN** validation rejects the configuration, identifies the incompatible key and the resolved commodity, and preserves the saved configuration.
+
+#### Scenario: A water estimate needs an explicit price when no source matches
+
+- **WHEN** water cost is enabled, `cost_per_m3` is omitted and no HA Energy water source has a `stat_energy_from` exactly equal to the selected meter ID
+- **THEN** the editor shows a localized validation hint that `cost_per_m3` is needed to estimate the selected meter’s cost
+- **AND** the author can save the otherwise valid card with the price omitted.
 
 #### Scenario: Water options are invalid
 - **WHEN** an author supplies an unknown commodity, an explicit water display target outside m³ and L (including kWh), or a negative, nonnumeric or nonfinite per-m³ rate

@@ -7,8 +7,8 @@ Diogo wants to read today's and this month's water use from one cumulative meter
 ## What Changes
 
 - Extend the existing Energy period tile and popup to the water meter the user selects. Detect water by device class or volume unit, with an optional `variables.commodity` override.
-- Derive day and month totals, interval bars and contributor quantities from recorded changes or usable counter history. Default to the main meter’s source unit and show gaps when coverage is missing. Support m³, L, gal, ft³ and CCF sources. An explicit `variables.display_unit` converts any of them to m³ or L.
-- Enable water costs only with `calculate_cost: true`. Use `cost_per_m3` or the applicable HA Energy water tariff, and identify estimates and their currency per m³. With cost off, the tile and breakdown show quantities and skip monetary reads.
+- Derive day and month totals, interval bars and contributor quantities from recorded changes or usable counter history. Default to the main meter’s source unit and show gaps when coverage is missing. Support m³, L, gal, ft³ and CCF sources. Use `variables.display_unit` only with m³ or L sources, to display either metric unit. For gal, ft³ and CCF sources, the editor and generator reject an explicit target with a localized error directing the author to Auto.
+- Enable water costs only with `calculate_cost: true`. Use `cost_per_m3` first. If omitted, use a tariff only from a single HA Energy water source whose `stat_energy_from` exactly matches the selected meter. Identify estimates and their currency per m³. With cost off, the tile and breakdown show quantities and skip monetary reads.
 - Expose the options in the editor and generator, reject dimension conflicts, mixed breakdowns and rates for the wrong commodity, and document both water and existing electricity configurations.
 
 ## Capabilities

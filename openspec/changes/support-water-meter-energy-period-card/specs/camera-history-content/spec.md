@@ -61,7 +61,7 @@ A water detail sheet SHALL show the configured contributors in order. It SHALL e
 
 ### Requirement: Water costs require explicit opt-in
 
-For water, the card SHALL request and display costs only with `calculate_cost: true`. To estimate a cost it SHALL multiply unrounded selected-period usage in m³ by a finite nonnegative `cost_per_m3` override or, when omitted, a price from an applicable HA Energy water source. Estimates SHALL identify the currency, the estimated status and the rate in HA currency per m³. A valid configured contributor cost sensor SHALL take precedence for that contributor's cost.
+Water costs SHALL be requested and displayed only with `calculate_cost: true`. Estimates SHALL multiply unrounded period usage in m³ by finite nonnegative `cost_per_m3` or, if omitted, the tariff of the unique HA Energy water source whose `stat_energy_from` exactly matches the selected meter ID. Estimates SHALL be labeled as estimated and show the currency and rate in HA currency per m³. A valid configured contributor cost sensor SHALL take precedence for that contributor.
 
 #### Scenario: A quantity-only breakdown has a price available
 
@@ -96,7 +96,13 @@ For water, the card SHALL request and display costs only with `calculate_cost: t
 - **WHEN** cost is enabled, a contributor records 1 m³ and its selected-period monetary sensor reports 1.80 EUR at a current water rate of 2 EUR/m³
 - **THEN** that row shows the reported 1.80 EUR as measured and contributors without a monetary sensor use the applicable estimate.
 
+#### Scenario: Single HA water source for a different meter does not supply a price
+
+- **WHEN** water cost is enabled, `cost_per_m3` is omitted, and HA's only water source has a tariff but its `stat_energy_from` identifies a different meter
+- **THEN** the tile and sheet keep the selected meter’s available quantities visible and show a localized price-unavailable indication with no cost amount or estimate for that meter
+- **AND** the card never uses the other meter’s tariff.
+
 #### Scenario: An estimate has no usable price
 
-- **WHEN** water cost is enabled and there is no water tariff, multiple water sources match the meter, several water sources exist with no match, or the matched price is unavailable, negative or denominated in an incompatible currency or unit
+- **WHEN** water cost is enabled, `cost_per_m3` is omitted, and the tariff lookup finds no exact match, multiple exact matches, or a single exact match with a price that is missing, unavailable, negative or denominated in an incompatible currency or unit
 - **THEN** the requested estimate has a localized unavailable-price indication, and available water quantities remain visible without borrowing a grid price or showing a zero estimate.
