@@ -1,3 +1,4 @@
+import {VALVE_TEMPLATE, valveConfigError} from '../custom_components/marao_dashboard/frontend/MaraoValve.js';
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 import {validatePopupContent,customPopup} from '../custom_components/marao_dashboard/frontend/MaraoPopupContent.js';
 import {popupViewError,resolvePopupView,popupGroupFromView} from '../custom_components/marao_dashboard/frontend/MaraoPopupLayout.js';
@@ -25,6 +26,10 @@ export function nativeCardDescriptor(config) {
   delete descriptor.type;
   if (!descriptor.entity_id && descriptor.entity) descriptor.entity_id = descriptor.entity;
   descriptor.template = template;
+  if (template === VALVE_TEMPLATE && (descriptor.entity_id || descriptor.entity || descriptor.entities)) {
+    const error = valveConfigError(descriptor);
+    if (error) throw new Error(error);
+  }
   const error = lightSourceError(descriptor);
   if (error) throw new Error(error);
   return descriptor;
@@ -132,6 +137,11 @@ export function resolveSource(source, entities = []) {
       item.variables = copy(saved.variables || {});
       const prefix = `#page-${page.path}-${item.id}`, role = item.template;
       if (['md_media_card', 'md_camera_card', 'md_entity_group_card', 'md_scene_collection_card', 'md_energy_period_card', 'md_security_card'].includes(role) || item.entity_id && !['md_access_slide_action_card', 'md_access_action_card'].includes(role) && isAccess(item)) item.variables.popup_hash ??= prefix + '-popup';
+      if (role === VALVE_TEMPLATE) {
+        const error = valveConfigError(item, item.entity_id ?? null);
+        if (error) throw new Error(error);
+        item._valve_popup_hash = prefix + '-valve';
+      }
       if (role === 'md_graph_card' && item.variables.history_popup) item.variables.popup_hash ??= prefix + '-history';
       if (role === 'md_climate_card') item.variables.mode_selector_hash ??= prefix + '-modes';
       if (role === 'md_entity_group_card') {
@@ -242,11 +252,13 @@ export function createCardComposition({ root = 'marao-dashboard', language = 'en
       if (key === 'name' && role === 'md_timeline_card' && variables.timeline_name || key === 'tap_action' && item.page) continue;
       if (own(item, key)) card[key] = copy(item[key]);
     }
+    if (role === VALVE_TEMPLATE) card.valve_popup_hash = item._valve_popup_hash;
     if (role === 'md_graph_card' && variables.history_popup) card.tap_action = navigate(variables.popup_hash);
     return card;
   };
   const popups = entity => {
     const item = { ...entity, name: name(entity) }, role = item.template, variables = item.variables || {};
+    if (role === VALVE_TEMPLATE) return [{ ...header(item._valve_popup_hash, item.entity_id, item.name, 'mdi:valve'), owner_template: role, cards: [] }];
     if (['ha_card', 'md_access_slide_action_card', 'md_access_action_card', 'md_access_hold_action_card'].includes(role)) return [];
     if (role === 'md_security_card' && !own(item, 'tap_action')) return [{ ...header(variables.popup_hash || hash('alarm', item.entity_id), item.entity_id, item.name, 'mdi:shield-home'), cards: [{ type: 'custom:marao-card', template: 'md_alarm_controls_card', entity: item.entity_id, name: item.name, ...(own(variables, 'alarm_layout') ? { variables: { alarm_layout: variables.alarm_layout } } : {}) }] }];
     if (role === 'md_entity_group_card') return groupPopups(item);

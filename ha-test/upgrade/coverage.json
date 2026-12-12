@@ -63,6 +63,10 @@
         "card-runtime"
       ]
     },
+    "md_valve_card": {
+      "options": [],
+      "checks": ["generation", "builder-model", "content", "card-runtime"]
+    },
     "md_fan_card": {
       "options": [
         "enable_slider",
@@ -1129,6 +1133,10 @@
         "card-runtime"
       ]
     },
+    "valveCases": {
+      "identities": ["valve-status-only", "valve-directions", "valve-stop", "switch-valve"],
+      "checks": ["generation", "content", "card-runtime"]
+    },
     "requiredTemplates": {
       "identities": [
         "md_base_card",
@@ -1146,6 +1154,7 @@
         "md_access_slide_action_card",
         "md_switch_card",
         "md_fan_card",
+        "md_valve_card",
         "md_climate_card",
         "md_media_card",
         "md_media_app_card",

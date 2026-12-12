@@ -1,3 +1,4 @@
+import {VALVE_TEMPLATE, valveConfigError} from '../custom_components/marao_dashboard/frontend/MaraoValve.js';
 import {climateConfigError} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
 import {cameraOptionsError} from '../custom_components/marao_dashboard/frontend/MaraoCameraOptions.js';
 import {peopleError,sectionsError} from '../custom_components/marao_dashboard/frontend/MaraoCollections.js';
@@ -474,6 +475,7 @@ export function cardForEntity(catalog, entity) {
     input_number: "md_number_card",
     light: "md_light_card",
     lock: "md_access_card",
+    valve: VALVE_TEMPLATE,
     media_player: "md_media_card",
     number: "md_number_card",
     sensor: "md_sensor_card",
@@ -708,11 +710,15 @@ export function validatePages(config, catalog, entities = []) {
         }
         if (card.template != null && (typeof card.template !== 'string' || catalog && !templates.has(card.template))) errors.push('Choose a supported page card template.');
         if (card.entity_id != null && !entityId(card.entity_id)) errors.push('Page card entity_id must be a valid entity.');
-        if (!freeRoles.has(card.template) && !card.entity_id && !Object.hasOwn(card, 'page')) errors.push('Bind or remove the draft card before generation.');
-        if (entityId(card.entity_id) && !freeRoles.has(card.template) && templates.has(card.template) && !templates.get(card.template).includes(card.entity_id.split('.')[0])) errors.push('Page card binding is incompatible with its template.');
+        if (card.template !== VALVE_TEMPLATE && !freeRoles.has(card.template) && !card.entity_id && !Object.hasOwn(card, 'page')) errors.push('Bind or remove the draft card before generation.');
+        if (card.template !== VALVE_TEMPLATE && entityId(card.entity_id) && !freeRoles.has(card.template) && templates.has(card.template) && !templates.get(card.template).includes(card.entity_id.split('.')[0])) errors.push('Page card binding is incompatible with its template.');
         if (['name', 'icon'].some(key => card[key] != null && typeof card[key] !== 'string')) errors.push('Card name and icon must be strings.');
         if (card.variables != null && !object(card.variables)) errors.push('Card options must be an object.');
         const options = object(card.variables) ? card.variables : {};
+        if ((card.template ?? (card.entity_id?.startsWith('valve.') ? VALVE_TEMPLATE : '')) === VALVE_TEMPLATE) {
+          const error = valveConfigError({ ...card, variables: options }, card.entity_id ?? null);
+          if (error) errors.push(error);
+        }
         if(['md_glance_card','md_dishwasher_card'].includes(card.template) && Object.hasOwn(options,'show_reading_names') && typeof options.show_reading_names!=='boolean')errors.push('Show reading labels must be a boolean.');
         if (card.template === 'md_floor_plan_card') errors.push(...floorPlanErrors(options));
         if (card.template === 'md_media_card' && Object.hasOwn(options, 'media_display') && !['popup', 'inline'].includes(options.media_display)) errors.push('Choose Popup or On dashboard.');

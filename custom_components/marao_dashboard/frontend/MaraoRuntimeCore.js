@@ -5,7 +5,7 @@ const [{observeDashboardConnection}, {navigationTranslations, maraoDashboardActi
   await Promise.all(['MaraoConnection.js', 'MaraoNavigation.js', 'MaraoCards.js', 'MaraoLocale.js'].map(load));
 const {
   nativeEditing, bindNativeEditing, cardProblem, problemStyle, serviceOutcome, callServiceWithNotification,
-  serviceConnectionReady, serviceTargetReady, accessOpenerService, haptic, fitNativeGrid, problemLabel, showCardDetails,
+  serviceConnectionReady, serviceTargetReady, accessOpenerService, valveService, valveCardPresentation, haptic, fitNativeGrid, problemLabel, showCardDetails,
 } = cards;
 
 const MARAO_FONT_URL = new URL(`./MaraoFonts.css${MARAO_RESOURCE_QUERY}`,import.meta.url).href;
@@ -560,6 +560,9 @@ const TRANSLATIONS = {
     "access.sent": "Request sent",
     "access.slide_required": "Use the access slide to open or unlock.",
     "access.invalid_behavior": "Access behavior is incompatible with the selected entity.",
+    "valve.stop": "Stop",
+    "Choose one valve or switch for the Valve card.": "Choose one valve or switch for the Valve card.",
+    "Valve uses fixed controls. Remove action overrides.": "Valve uses fixed controls. Remove action overrides.",
     "access.native_service": "Access opener must use its selected entity's native opening service",
     "access.strict_slide": "Access openers use only the strict slide",
     "access.slide_to_open": "Slide to open",
@@ -924,6 +927,9 @@ const TRANSLATIONS = {
     "access.sent": "Pedido enviado",
     "access.slide_required": "Use o deslizador para abrir ou destrancar.",
     "access.invalid_behavior": "O comportamento de acesso é incompatível com a entidade selecionada.",
+    "valve.stop": "Parar",
+    "Choose one valve or switch for the Valve card.": "Escolha uma válvula ou um interruptor para o cartão Válvula.",
+    "Valve uses fixed controls. Remove action overrides.": "A válvula usa controlos fixos. Remova as ações personalizadas.",
     "access.native_service": "A abertura de acesso deve usar o serviço nativo da entidade selecionada.",
     "access.strict_slide": "A abertura de acesso usa apenas o deslizador de segurança.",
     "access.slide_to_open": "Deslize para abrir",
@@ -1113,7 +1119,7 @@ class MaraoSlideToOpen extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._targetReady()) this._clearFeedback();
+    if (this.valveOwner ? !valveCardPresentation(this._entityId(), hass).available : !this._targetReady()) this._clearFeedback();
     if (this._disabled()) this._resetGesture(this.shadowRoot?.querySelector(".track"));
     if (this._pointerId === null) this._render();
   }
@@ -1193,10 +1199,20 @@ class MaraoSlideToOpen extends HTMLElement {
 
   _targetReady() {
     const hass = this._hassInstance();
+    if (this.valveOwner) return Boolean(this._directionService());
     const alarm = this._alarmOwner();
     return !(alarm && (alarm._alarmBusy || alarm._actionLive === false || this._state() === 'disarmed') || !hass?.states?.[this._entityId()] || !this._state()
       || !serviceConnectionReady(hass) || !serviceTargetReady(hass, this._entityId())
       || !alarm && !accessOpenerService(this._entityId(), this._openerOptions().action_service));
+  }
+
+  _directionService() {
+    const entity = this._entityId();
+    if (this.valveOwner) {
+      if (!this.valveOwner._valveActionsReady(entity) || !["open", "close"].includes(this.valveDirection)) return "";
+      return valveService(entity, this.valveDirection, this.valveOwner._hass);
+    }
+    return accessOpenerService(entity, this._openerOptions().action_service);
   }
 
   _openerOptions() {
@@ -1204,6 +1220,8 @@ class MaraoSlideToOpen extends HTMLElement {
   }
 
   _label() {
+    if (this.valveOwner) return this.valveDirection === "close"
+      ? localize("common.close", this._hassInstance()) : localize("access.open", this._hassInstance());
     if (this._alarmOwner()) return window.MaraoDashboard?.localize?.('alarm.disarm', this._hassInstance()) || 'Disarm';
     const actionOnly = this.getRootNode()?.host?._inAccessPopup?.();
     if (!actionOnly && this._state() === "opening") {
@@ -1239,7 +1257,10 @@ class MaraoSlideToOpen extends HTMLElement {
     const label = this._feedback === "sending" ? localize("access.sending", this._hassInstance()) : ["accepted","fading"].includes(this._feedback) ? localize("access.sent", this._hassInstance()) : this._label();
     const semanticLabel = this._semanticLabel(label);
     const owner = this.getRootNode()?.host;
-    const problem = cardProblem({ entity: this._entityId() }, this._hassInstance(), { error: owner?._actionError || this._actionError, errorSources:owner?._actionSources || this._actionSources });
+    const actionError = owner?._actionError || this._actionError;
+    const problem = this.valveOwner ? null : cardProblem({ entity: this._entityId() }, this._hassInstance(), { error: actionError, errorSources:owner?._actionSources || this._actionSources });
+    const valveError = this.valveOwner && actionError && valveCardPresentation(this._entityId(), this._hassInstance()).available
+      ? localize("actions.failed", this._hassInstance(), { error: actionError }) : "";
     this._faultSourceIds = problem?.sources || [];
     const feedback = problem ? "" : this._feedback;
     const markup = `
@@ -1278,7 +1299,8 @@ class MaraoSlideToOpen extends HTMLElement {
           display: grid;
           place-items: center;
           min-height: 64px;
-          padding: 8px 16px;
+          /* Reserve the 4px inset, 54px thumb and an 8px gap at rest. */
+          padding: 8px 16px 8px 66px;
           box-sizing: border-box;
           color: var(--marao-slide-foreground);
           font-family: var(--primary-font-family);
@@ -1309,6 +1331,7 @@ class MaraoSlideToOpen extends HTMLElement {
           padding: 0;
           pointer-events: auto;
         }
+        .valve-error { margin: 4px 0 0; overflow-wrap: anywhere; }
         .thumb ha-icon { --mdc-icon-size: 32px; pointer-events: none; }
         .problem { position:absolute;inset:0 0 0 64px;display:grid;place-items:center;padding:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--font-size-secondary,1rem); }
         .problem ha-icon { flex:0 0 24px; }
@@ -1328,7 +1351,7 @@ class MaraoSlideToOpen extends HTMLElement {
         <span class="label" role="status"${problem ? ' style="visibility:hidden"' : ""}>${escapeHtml(label)}</span>${problem ? `<span class="problem" role="status" style="right:52px">${escapeHtml(problemLabel(problem, this._hassInstance()))}</span><button class="slide-details" data-slide-details type="button" aria-label="${escapeHtml(problem.reason)}">ⓘ</button>` : ""}
         <span class="thumb"><ha-icon icon="${feedback === 'sending' ? 'mdi:progress-clock' : ['accepted','fading'].includes(feedback) ? 'mdi:check' : this._alarmOwner() ? 'mdi:shield-off' : 'mdi:chevron-right'}" aria-hidden="true"></ha-icon></span>
       </div>
-
+      ${valveError ? `<p class="valve-error" role="alert">${escapeHtml(valveError)}</p>` : ""}
       </div>
     `;
     if (markup === this._renderedMarkup && this.shadowRoot.querySelector('.track')) return;
@@ -1353,6 +1376,7 @@ class MaraoSlideToOpen extends HTMLElement {
       track.addEventListener("pointermove", (event) => this._move(event, event));
       track.addEventListener("pointerup", (event) => this._end(event, event));
       track.addEventListener("pointercancel", (event) => this._cancel(event, event));
+      track.addEventListener("lostpointercapture", (event) => this._cancel(event, event));
     }
     track.addEventListener("keydown", (event) => this._key(event));
   }
@@ -1506,7 +1530,7 @@ class MaraoSlideToOpen extends HTMLElement {
 
   async _trigger() {
     const entityId = this._entityId();
-    const hass = this._hassInstance();
+    const hass = this.valveOwner?._hass || this._hassInstance();
     if (!entityId || !hass || this._disabled() || this._actionLive === false) return;
     const alarm = this._alarmOwner();
     if (alarm) {
@@ -1515,7 +1539,10 @@ class MaraoSlideToOpen extends HTMLElement {
       finally { this._sending = false; if (this.isConnected) this._render(); }
       return;
     }
-    const [domain, service] = accessOpenerService(entityId, this._openerOptions().action_service).split(".");
+    const resolved = this._directionService();
+    if (!resolved) return;
+    const [domain, service] = resolved.split(".");
+    const intent = this.valveOwner ? {} : { accessSlide: true };
     this._clearFeedback();
     const generation = this._feedbackGeneration, config = this._config;
     this._sending = true;
@@ -1523,7 +1550,7 @@ class MaraoSlideToOpen extends HTMLElement {
     const outcome = status => {
       if (generation !== this._feedbackGeneration || config !== this._config || entityId !== this._entityId() || this._actionLive === false) return;
       if (status === 'sent') { this._feedback = 'sending'; haptic('heavy'); }
-      else if (status === 'success' && this._targetReady()) {
+      else if (status === 'success' && (this.valveOwner ? valveCardPresentation(entityId, this._hassInstance()).available : this._targetReady())) {
         this._feedback = 'accepted';
         this._completionTimer = setTimeout(() => {
           this._feedback = 'fading'; this._render();
@@ -1533,10 +1560,10 @@ class MaraoSlideToOpen extends HTMLElement {
       this._render();
     };
     try {
-      if (owner?._callService) await owner._callService(domain, service, { entity_id: entityId }, undefined, { accessSlide: true }, outcome);
+      if (!this.valveOwner && owner?._callService) await owner._callService(domain, service, { entity_id: entityId }, undefined, intent, outcome);
       else {
         const report = serviceOutcome(this);
-        await callServiceWithNotification(hass, domain, service, { entity_id: entityId }, (status,error) => { report(status,error); outcome(status); }, undefined, { accessSlide: true });
+        await callServiceWithNotification(hass, domain, service, { entity_id: entityId }, (status,error) => { report(status,error); outcome(status); }, undefined, intent);
       }
     } finally { this._sending = false; if (this.isConnected) this._render(); }
   }

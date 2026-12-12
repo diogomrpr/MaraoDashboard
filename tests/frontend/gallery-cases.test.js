@@ -598,3 +598,28 @@ test('card index names every shortcut after its page and keeps every independent
   }
   assert.deepEqual(composeDashboard(config,view),config);
 });
+
+test('Valve fixtures and representative examples are reachable under the Cases and utility-room routes', () => {
+  const { composeDashboard } = require('../../ha-test/prepare.js');
+  const source = require('../../ha-test/marao_dashboard_test_dashboard.json');
+  assert.deepEqual(helpers.valve.map(valve => [valve.name, valve.state_helper, valve.supported_features]), [0, 3, 11].map(mask =>
+    [`Marao Dashboard Test Valve ${mask}`, `input_select.marao_dashboard_test_valve_${mask}`, mask]));
+  for (const valve of helpers.valve) assert.deepEqual(helpers.input_select[valve.state_helper.split('.')[1]].options, ['closed', 'open', 'opening', 'closing']);
+  const switchId = 'switch.marao_dashboard_test_switch_valve';
+  const switchFixture = helpers.template.flatMap(block => block.switch || []).find(item => item.default_entity_id === switchId);
+  assert.equal(switchFixture.turn_on[0].target.entity_id, 'input_boolean.marao_dashboard_test_switch_valve');
+  assert.equal(switchFixture.turn_off[0].target.entity_id, 'input_boolean.marao_dashboard_test_switch_valve');
+  const dashboard = composeDashboard(source, view);
+  const cases = dashboard.pages.find(page => page.path === 'card-test');
+  const link = cases.sections.flatMap(section => section.cards).find(card => card.name === 'Valve');
+  assert.equal(link.tap_action.navigation_path, '/marao-dashboard/card-test-md-valve-card');
+  const valveCases = dashboard.pages.find(page => `/marao-dashboard/${page.path}` === link.tap_action.navigation_path);
+  assert.deepEqual(valveCases.sections.flatMap(section => section.entities || []).map(card => [card.template, card.entity_id]),
+    ['valve.marao_dashboard_test_valve_0', 'valve.marao_dashboard_test_valve_3', 'valve.marao_dashboard_test_valve_11', switchId].map(id => ['md_valve_card', id]));
+  const inventory = require('../../ha-test/upgrade/coverage.json');
+  assert.deepEqual(inventory.cases.valveCases.identities, valveCases.sections.flatMap(section => section.entities || []).map(card => card.id));
+  assert.deepEqual(inventory.catalog.md_valve_card.options, []);
+  const utility = dashboard.pages.find(page => page.path === 'utility-room');
+  assert.equal(utility.sections[1].entities.valve[0].entity_id, 'valve.marao_dashboard_test_valve_11');
+  assert.match(JSON.stringify(dashboard.pages.find(page => page.path === 'rooms')), /"page":"utility-room"/);
+});

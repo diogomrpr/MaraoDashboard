@@ -10,7 +10,7 @@ const coreRoots = [
   'MaraoNavigation.js', 'MaraoTheme.js', 'MaraoCards.js', 'MaraoRuntimeCore.js', 'MaraoFeatureRuntime.js',
   'MaraoCameraPreloadConfig.js', 'MaraoCardRendering.js', 'MaraoPressFeedback.js', 'MaraoLocation.js',
   'MaraoFrontendRefresh.js', 'MaraoFrontendUpdates.js', 'MaraoLocale.js', 'MaraoCameraOptions.js',
-  'MaraoConnection.js',
+  'MaraoConnection.js', 'MaraoValve.js',
 ];
 
 const deferred = ['MaraoRuntime.js', 'MaraoHistoryChart.js', 'MaraoCamera.js', 'MaraoCameraPreload.js',

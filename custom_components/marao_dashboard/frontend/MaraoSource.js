@@ -10,7 +10,8 @@ export const copy = value => structuredClone(value);
 export const slug = value => String(value || 'dashboard').normalize('NFKD').replace(/[^\x00-\x7F]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'dashboard';
 export const friendly = value => String(value || '').split('.').at(-1).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 export const domain = value => String(value || '').split('.')[0];
-export const DOMAIN_TEMPLATES = Object.freeze({ binary_sensor: 'md_sensor_card', camera: 'md_camera_card', climate: 'md_climate_card', cover: 'md_cover_card', fan: 'md_fan_card', input_boolean: 'md_switch_card', input_number: 'md_number_card', light: 'md_light_card', lock: 'md_access_card', media_player: 'md_media_card', number: 'md_number_card', sensor: 'md_sensor_card', switch: 'md_switch_card', vacuum: 'md_vacuum_card' });
+const LEGACY_DOMAIN_TEMPLATES = Object.freeze({ binary_sensor: 'md_sensor_card', camera: 'md_camera_card', climate: 'md_climate_card', cover: 'md_cover_card', fan: 'md_fan_card', input_boolean: 'md_switch_card', input_number: 'md_number_card', light: 'md_light_card', lock: 'md_access_card', media_player: 'md_media_card', number: 'md_number_card', sensor: 'md_sensor_card', switch: 'md_switch_card', vacuum: 'md_vacuum_card' });
+export const DOMAIN_TEMPLATES = Object.freeze({ ...LEGACY_DOMAIN_TEMPLATES, valve: "md_valve_card" });
 
 export class SourceError extends Error {
   constructor(code, path, details = {}) {
@@ -135,7 +136,7 @@ function explicitMembership(source, context) {
         if (!Array.isArray(registry) || matches.length !== 1) fail('room_members_needed', path, { index, name: room.name || '', area: hint });
         const belongs = entity => (entity.area_id || entity.device_area_id) === room.area;
         if (registry.some(entity => belongs(entity) && !own(entity, 'has_state'))) fail('room_members_needed', path, { index, name: room.name || '', area: hint });
-        room.entities = registry.filter(entity => belongs(entity) && !entity.disabled_by && !entity.hidden_by && entity.has_state === true && own(DOMAIN_TEMPLATES, domain(entity.entity_id))).map(entity => entity.entity_id);
+        room.entities = registry.filter(entity => belongs(entity) && !entity.disabled_by && !entity.hidden_by && entity.has_state === true && own(LEGACY_DOMAIN_TEMPLATES, domain(entity.entity_id))).map(entity => entity.entity_id);
       }
     }
     room.entities ??= [];
@@ -179,7 +180,7 @@ function legacyContainer(source, kind, registry) {
   const values = onlyEntities(source.entities);
   const metadata = new Map((registry || []).map(entity => [entity.entity_id, entity]));
   const byDomain = new Map();
-  for (const item of values) if (own(DOMAIN_TEMPLATES, domain(item.entity_id))) {
+  for (const item of values) if (own(LEGACY_DOMAIN_TEMPLATES, domain(item.entity_id))) {
     const value = { ...metadata.get(item.entity_id), ...item, name: item.name || metadata.get(item.entity_id)?.name || friendly(item.entity_id) };
     const list = byDomain.get(domain(item.entity_id)) || [];
     list.push(value); byDomain.set(domain(item.entity_id), list);
@@ -305,7 +306,7 @@ function orderedPages(source, context) {
       item.id = `card-${count(target) + index + 1}`; return item;
     });
     section(target, loads, 2);
-    for (const entity of onlyEntities(options.appliances)) section(target, [card(target, entity, DOMAIN_TEMPLATES[domain(entity.entity_id)] || 'md_sensor_card')]);
+    for (const entity of onlyEntities(options.appliances)) section(target, [card(target, entity, LEGACY_DOMAIN_TEMPLATES[domain(entity.entity_id)] || 'md_sensor_card')]);
   }
   if (own(savedPages, 'wallbox')) {
     const target = page('wallbox', 'Wallbox', 'mdi:ev-station', 'views/main/04-wallbox.yaml'), options = savedPages.wallbox;

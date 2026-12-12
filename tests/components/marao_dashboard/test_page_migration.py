@@ -159,3 +159,15 @@ def test_shared_json_parser_rejects_invalid_sources_without_file_writes(tmp_path
     with pytest.raises(ValueError):
         load_dashboard_config(path)
     assert path.read_bytes() == before
+
+
+def test_historical_area_membership_stays_on_released_domains_with_valve_available():
+    from custom_components.marao_dashboard.generator import migrate_dashboard_config
+
+    registry = [{"entity_id": entity_id, "area_id": "office", "area_name": "Office", "has_state": True}
+                for entity_id in ("valve.safe", "switch.safe")]
+    for membership, expected in (({}, ["switch.safe"]), ({"entities": []}, [])):
+        source = {"name": "Safe", "rooms": [{"name": "Office", "area": "office", **membership}], "navigation": []}
+        converted = migrate_dashboard_config(source, registry)
+        page = next(page for page in converted["pages"] if page["path"] == "room-office")
+        assert page["sections"][1]["entities"] == expected

@@ -229,7 +229,7 @@ def convert_legacy_pages(source, registry=None):
             loads.append(item)
         section(energy, loads, 2)
         for entity in g._entities_from_values(options.get("appliances")):
-            section(energy, [card(energy, entity, g.DOMAIN_TEMPLATES.get(entity['entity_id'].split('.')[0], "md_sensor_card"))])
+            section(energy, [card(energy, entity, g.LEGACY_DOMAIN_TEMPLATES.get(entity['entity_id'].split('.')[0], "md_sensor_card"))])
 
     if "wallbox" in saved_pages:
         wallbox = page("wallbox", "Wallbox", "mdi:ev-station", "views/main/04-wallbox.yaml")

@@ -1,0 +1,17 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./3ff4e5e12512d6d2a59caebf2002e6bf47a0bbfb30a63b979d9e9132cd674cd3--MaraoCore.js')).core;
+if (core.identity !== '3ff4e5e12512d6d2a59caebf2002e6bf47a0bbfb30a63b979d9e9132cd674cd3') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoLocation.js");
+const binding0 = module["deviceRoomPreferenceKey"];
+const binding1 = module["deviceRoomRecoveryKey"];
+const binding2 = module["forgetDeviceRoomPreference"];
+const binding3 = module["locationError"];
+const binding4 = module["locationLabel"];
+const binding5 = module["locationPreferenceKey"];
+const binding6 = module["readDeviceRoomPreference"];
+const binding7 = module["readLocationPreference"];
+const binding8 = module["readRoomPreference"];
+const binding9 = module["resolveLocation"];
+const binding10 = module["restoreDeviceRoomPreference"];
+const binding11 = module["writeDeviceRoomPreference"];
+const binding12 = module["writeLocationPreference"];
+export {binding0 as deviceRoomPreferenceKey, binding1 as deviceRoomRecoveryKey, binding2 as forgetDeviceRoomPreference, binding3 as locationError, binding4 as locationLabel, binding5 as locationPreferenceKey, binding6 as readDeviceRoomPreference, binding7 as readLocationPreference, binding8 as readRoomPreference, binding9 as resolveLocation, binding10 as restoreDeviceRoomPreference, binding11 as writeDeviceRoomPreference, binding12 as writeLocationPreference};

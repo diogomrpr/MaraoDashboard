@@ -59,7 +59,7 @@ function popupCases(view) {
 function expandGallery(source) {
   const editable = structuredClone(manifest.editablePageCases || []);
   const view = structuredClone(source);
-  view.entities = [...editable, ...structuredClone(manifest.entityGroupCases || [])];
+  view.entities = [...editable, ...structuredClone(manifest.entityGroupCases || []), ...structuredClone(manifest.valveCases)];
   view.cards.push(...structuredClone(require('./feature-examples.json')));
   view.cards.push(...structuredClone(manifest.cameraLiveCases || []), ...structuredClone(manifest.sectionLayoutCases || []), ...structuredClone(manifest.titleLayoutCases), ...structuredClone(manifest.binaryPresentationCases), ...structuredClone(manifest.problemPresentationCases), ...structuredClone(manifest.energyFormattingCases), ...structuredClone(manifest.roomCompositionCases));
   view.cards.push({type: 'custom:marao-card', template: 'md_base_card', entity: 'sensor.marao_dashboard_test_energy_format_missing_live', name: 'Simulate source unit loss', show_state: false, tap_action: {action: 'call-service', service: 'marao_test_camera.toggle_energy_unit'}});
@@ -301,7 +301,7 @@ function expandHelpers(source) {
 }
 
 function validateCoverage(view) {
-  const cards = [];
+  const cards = [...(view.entities || [])];
   walkCards(view, (card) => cards.push(card));
   const failures = [];
   const surface = manifest.nativeSurfaceCase;
@@ -310,6 +310,7 @@ function validateCoverage(view) {
   for (const example of manifest.sectionLayoutCases || []) for (const child of example.cards) if (child.name && !cards.some(card => card.name === child.name)) failures.push(`Missing section case ${child.name}`);
   for (const template of manifest.requiredTemplates) if (!cards.some((card) => card.template === template)) failures.push(`Missing template ${template}`);
   for (const name of manifest.requiredOptions) if (!cards.some((card) => card.name === name)) failures.push(`Missing option example ${name}`);
+  for (const example of manifest.valveCases) if (!cards.some(card => card.id === example.id && card.template === example.template && card.entity_id === example.entity_id)) failures.push(`Missing Valve case ${example.id}`);
   for (const group of manifest.entityGroupCases || []) if (!cards.some(card => card.template === 'md_entity_group_card' && card.id === group.id && card.name === group.name)) failures.push(`Missing Entity Group ${group.id}`);
   for (const example of concreteCases()) if (!cards.some((card) => card.entity === example.entity && card.type === example.type && card.template === example.template && card.name === example.name)) failures.push(`Missing state case ${example.id}`);
   for (const example of manifest.historyCases) for (const kind of ['Energy', 'Timeline']) if (!cards.some((card) => card.entity === example.entity && card.name === `${kind} history · ${example.id}`)) failures.push(`Missing ${kind} history case ${example.id}`);

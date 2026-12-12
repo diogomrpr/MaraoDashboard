@@ -1,3 +1,4 @@
+import {VALVE_TEMPLATE, valveConfigError} from './MaraoValve.js';
 import {customPopup,validatePopupContent,embeddedPopupContext} from './MaraoPopupContent.js';
 import {findNativeHost,nativeEditing,bindNativeEditing,nativeDashboardConfig} from './MaraoNativeContext.js';
 import {resolvePopupView,popupGroupFromView,popupViewError,popupLabel as label} from './MaraoPopupLayout.js';
@@ -13,6 +14,11 @@ const accessTarget=card=>{
   const entity=card.entity_id||card.entity;
   return card.type?.startsWith('custom:marao-')&&accessRoles.includes(canonicalTemplate(popupTemplate(card)))&&/^(lock|cover)\./.test(entity||'')?entity:'';
 };
+
+export function valvePopupTarget(owner) {
+  const config = owner._config;
+  return config.owner_template === VALVE_TEMPLATE && !valveConfigError(config) ? config.entity_id ?? config.entity : '';
+}
 
 export function accessPopupTarget(owner) {
   const config=owner._config;

@@ -1308,6 +1308,12 @@
                 "name": "Utility Switch"
               }
             ],
+            "valve": [
+              {
+                "entity_id": "valve.marao_dashboard_test_valve_11",
+                "name": "Utility Water Valve"
+              }
+            ],
             "vacuum": [
               {
                 "entity_id": "vacuum.marao_dashboard_test_vacuum",

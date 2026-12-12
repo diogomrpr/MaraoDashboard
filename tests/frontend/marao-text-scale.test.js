@@ -84,7 +84,7 @@ const instrumentedSource = `
 import {languageCode} from '${new URL('../../custom_components/marao_dashboard/frontend/MaraoLocale.js', import.meta.url).href}';
 const MARAO_RESOURCE_QUERY = '';
 const maraoDashboardActive = globalThis.maraoDashboardActive;
-import { nativeEditing, bindNativeEditing, observeDashboardConnection, cardProblem, problemStyle, problemLabel, showCardDetails, serviceOutcome, serviceConnectionReady, serviceTargetReady, accessOpenerService } from "data:text/javascript;base64,${Buffer.from(cardsSource).toString('base64')}";
+import { nativeEditing, bindNativeEditing, observeDashboardConnection, cardProblem, problemStyle, problemLabel, showCardDetails, serviceOutcome, serviceConnectionReady, serviceTargetReady, accessOpenerService, valveService, valveCardPresentation } from "data:text/javascript;base64,${Buffer.from(cardsSource).toString('base64')}";
 const haptic = (value) => globalThis.__maraoTestHaptics.push(value);
 const callServiceWithNotification = (hass, domain, service, data, onOutcome) => {
   try {
@@ -347,6 +347,37 @@ function slideFixture() {
     callService: (...args) => serviceCalls.push(args),
   };
   return { attributes, captured, label, listeners, released, serviceCalls, slide, thumb, track };
+}
+
+for (const [family, template, entity, state, label, icon] of [
+  ['Access', 'md_access_card', 'lock.front_door', 'locked', 'Unlock', 'mdi:chevron-right'],
+  ['alarm disarm', 'md_alarm_controls_card', 'alarm_control_panel.safe', 'armed_home', 'Disarm', 'mdi:shield-off'],
+]) {
+  test(`${family} resting slide keeps its label beside a centered round thumb`, () => {
+    const { slide } = slideFixture();
+    slide.setAttribute('entity', entity);
+    slide.setAttribute('state', state);
+    slide._hass.states[entity] = { state };
+    slide.getRootNode = () => ({ host: { _config: { template, entity, variables: { alarm_layout: 'grid' } } } });
+    slide._render();
+    const html = slide.shadowRoot.innerHTML;
+    const track = html.match(/\.track \{([^}]+)\}/)[1];
+    const labelStyle = html.match(/\.label \{([^}]+)\}/)[1];
+    const thumb = html.match(/\.thumb \{\s*position: absolute;([^}]+)\}/)[1];
+    assert.match(track, /min-height: 64px;/);
+    assert.match(track, /overflow: hidden;/);
+    assert.match(labelStyle, /place-items: center;/);
+    const leadingPadding = Number(labelStyle.match(/padding: 8px 16px 8px (\d+)px;/)[1]);
+    const left = Number(thumb.match(/left: (\d+)px;/)[1]);
+    const width = Number(thumb.match(/width: (\d+)px;/)[1]);
+    assert.equal(leadingPadding - (left + width), 8);
+    assert.match(labelStyle, /overflow-wrap: anywhere;/);
+    assert.match(thumb, /top: calc\(50% - 27px\);/);
+    assert.match(thumb, /left: 4px;/);
+    assert.match(thumb, /width: 54px;\s*height: 54px;/);
+    assert.ok(html.includes(`<span class="label" role="status">${label}</span>`));
+    assert.ok(html.includes(`<span class="thumb"><ha-icon icon="${icon}"`));
+  });
 }
 
 function pointerEvent(track, clientX, clientY, pointerId = 1) {
@@ -641,7 +672,7 @@ test("slide control keeps an action-only label, meaningful semantics, and a larg
   assert.match(slide.shadowRoot.innerHTML, /<span class="label" role="status">Unlock<\/span>/);
   assert.doesNotMatch(slide.shadowRoot.innerHTML, /slide to unlock/i);
   assert.match(slide.shadowRoot.innerHTML, /width: 54px;\s+height: 54px;/);
-  assert.match(slide.shadowRoot.innerHTML, /padding: 8px 16px;/);
+  assert.match(slide.shadowRoot.innerHTML, /padding: 8px 16px 8px 66px;/);
   assert.match(slide.shadowRoot.innerHTML, /top: calc\(50% - 27px\)/);
   assert.doesNotMatch(slide.shadowRoot.innerHTML, /padding: 8px 8px 72px|top: auto; bottom: 4px/);
   assert.match(slide.shadowRoot.innerHTML, /--marao-slide-foreground: var\(--primary-text-color\)/);
@@ -681,4 +712,195 @@ test('access popup sliders keep an action label while the header owns entity sta
     slide._hass.states['lock.front_door'].state = state; slide.setAttribute('state',state);
     assert.equal(slide._label(), 'Unlock');
   }
+});
+
+function valveSlide(direction, entity, state, features = 3) {
+  const fixture = slideFixture();
+  const { slide, serviceCalls } = fixture;
+  const hass = {
+    language: 'pt-PT',
+    states: { [entity]: { state, attributes: { supported_features: features } } },
+    callService: (...args) => serviceCalls.push(args),
+  };
+  slide.valveOwner = { _hass: hass, _valveActionsReady: target => target === entity };
+  slide.valveDirection = direction;
+  slide.setAttribute('entity', entity);
+  slide.setConfig({ entity, name: 'Jardim' });
+  slide.hass = hass;
+  const point = (x, y = 20) => pointerEvent(fixture.track, x, y);
+  const move = () => {
+    const start = point(10); slide._start(start, start);
+    const end = point(220); slide._move(end, end);
+  };
+  const release = (x = 260, y = 65) => {
+    const end = point(x, y); slide._end(end, end);
+  };
+  return { ...fixture, hass, point, move, release };
+}
+
+test('Valve Open and Close use the shared slide geometry, haptics and one fixed call per target', async () => {
+  for (const [direction, entity, state, domain, service, label] of [
+    ['open', 'valve.west', 'closed', 'valve', 'open_valve', 'Abrir'],
+    ['close', 'valve.east', 'open', 'valve', 'close_valve', 'Fechar'],
+    ['open', 'switch.west', 'off', 'switch', 'turn_on', 'Abrir'],
+    ['close', 'switch.east', 'on', 'switch', 'turn_off', 'Fechar'],
+  ]) {
+    const f = valveSlide(direction, entity, state);
+    globalThis.__maraoTestHaptics.length = 0;
+    assert.ok(f.slide.shadowRoot.innerHTML.includes(`aria-label="${label} Jardim"`));
+    assert.match(f.slide.shadowRoot.innerHTML, /padding: 8px 16px 8px 66px;/);
+    f.move();
+    f.release();
+    f.release();
+    assert.deepEqual(f.serviceCalls, [[domain, service, { entity_id: entity }]]);
+    assert.equal(globalThis.__maraoTestHaptics.length, 11);
+    assert.ok(globalThis.__maraoTestHaptics.every(value => value === 'heavy'));
+    assert.equal(f.label.style.opacity, '1');
+    assert.equal(f.thumb.style.transform, 'translateX(0px)');
+    assert.equal(f.hass.states[entity].state, state);
+    await Promise.resolve();
+    f.slide.disconnectedCallback();
+  }
+});
+
+test('Valve cancels short, vertical, off-thumb and stale gestures and retains layout when disabled', () => {
+  const entity = 'valve.safe';
+  for (const failure of ['short', 'vertical', 'off-thumb', 'cancel', 'popup', 'capability', 'disconnect', 'target']) {
+    const f = valveSlide('close', entity, 'open');
+    if (failure === 'vertical' || failure === 'off-thumb') {
+      const start = f.point(failure === 'vertical' ? 10 : 80);
+      f.slide._start(start, start);
+      const vertical = f.point(12, 55);
+      f.slide._move(vertical, vertical);
+    } else if (failure === 'short') {
+      const start = f.point(10); f.slide._start(start, start);
+      const short = f.point(40); f.slide._move(short, short);
+    } else f.move();
+    if (failure === 'cancel') f.slide._cancel({ currentTarget: f.track });
+    if (failure === 'popup') f.slide.valveOwner._valveActionsReady = () => false;
+    if (failure === 'capability') f.hass.states[entity].attributes.supported_features = 1;
+    if (failure === 'disconnect') f.hass.connected = false;
+    if (failure === 'target') delete f.hass.states[entity];
+    f.release(failure === 'short' ? 40 : 260);
+    assert.deepEqual(f.serviceCalls, [], failure);
+    assert.equal(f.slide._progress, 0, failure);
+    f.hass.connected = false;
+    f.slide.hass = f.hass;
+    assert.match(f.slide.shadowRoot.innerHTML, /aria-disabled="true"/);
+    assert.match(f.slide.shadowRoot.innerHTML, /padding: 8px 16px 8px 66px;/);
+    assert.match(f.slide.shadowRoot.innerHTML, />Fechar<\/span>/);
+    f.slide.disconnectedCallback();
+  }
+});
+
+test('Valve feedback guards pending repeats, reports a rejected Close and allows deliberate retry', async () => {
+  const entity = 'valve.safe';
+  const f = valveSlide('close', entity, 'open');
+  f.hass.language = 'en';
+  let settle;
+  f.hass.callService = (...args) => {
+    f.serviceCalls.push(args);
+    return new Promise((resolve, reject) => { settle = { resolve, reject }; });
+  };
+  f.move(); f.release();
+  assert.match(f.slide.shadowRoot.innerHTML, /Sending/);
+  f.move(); f.release();
+  assert.equal(f.serviceCalls.length, 1);
+  settle.reject(new Error('Actuator rejected command'));
+  await new Promise(resolve => setImmediate(resolve));
+  f.slide.hass = f.hass;
+  assert.match(f.slide.shadowRoot.innerHTML, /Action failed: Actuator rejected command/);
+  assert.doesNotMatch(f.slide.shadowRoot.innerHTML, /Request sent/);
+  assert.equal(f.slide._progress, 0);
+  assert.equal(f.hass.states[entity].state, 'open');
+  assert.equal(f.serviceCalls.length, 1);
+
+  f.move(); f.release();
+  settle.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.serviceCalls.length, 2);
+  assert.match(f.slide.shadowRoot.innerHTML, /Request sent/);
+  assert.doesNotMatch(f.slide.shadowRoot.innerHTML, /Actuator rejected command/);
+  assert.equal(f.hass.states[entity].state, 'open');
+  f.slide.disconnectedCallback();
+});
+
+test('Valve availability takes precedence over a late acknowledgement', async () => {
+  const entity = 'valve.safe';
+  const f = valveSlide('open', entity, 'closed');
+  let finish;
+  f.hass.callService = (...args) => {
+    f.serviceCalls.push(args);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  f.move(); f.release();
+  f.hass.states[entity].state = 'unknown';
+  f.slide.hass = f.hass;
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(f.slide.shadowRoot.innerHTML, /aria-disabled="true"/);
+  assert.match(f.slide.shadowRoot.innerHTML, />Abrir<\/span>/);
+  assert.equal(f.hass.states[entity].state, 'unknown');
+  assert.equal(f.serviceCalls.length, 1);
+  f.slide.disconnectedCallback();
+});
+
+test('Valve popup live updates one localized header and keeps both initiating slides', async () => {
+  const { MaraoPopupCard } = await import(`data:text/javascript;base64,${Buffer.from(cardsSource).toString('base64')}`);
+  const entity = 'valve.safe';
+  const owner = new MaraoPopupCard();
+  owner._config = { owner_template: 'md_valve_card', entity, name: 'Jardim' };
+  owner._open = true;
+  const title = {}, headerLabel = {}, icon = { parentElement: { style: {} }, setAttribute(key, value) { this[key] = value; } };
+  const status = { querySelector: () => headerLabel, parentElement: { querySelector: () => title } };
+  const sheet = { dataset: { accessEntity: entity } };
+  const markup = { '.marao-popup-sheet': sheet, '[data-access-state]': status, '[data-access-icon]': icon };
+  owner._overlay = { querySelector: key => markup[key] };
+  const button = { setAttribute(key, value) { this[key] = value; } };
+  const stopIcon = {};
+  const open = valveSlide('open', entity, 'closed').slide;
+  const close = valveSlide('close', entity, 'closed').slide;
+  open.valveOwner = close.valveOwner = owner;
+  const controls = owner._valveControls = { _actionLive: true, button, row: { querySelector: () => stopIcon }, error: {},
+    directions: { open: { slide: open, row: {} }, close: { slide: close, row: {} } } };
+  const update = (state, features, connected = true) => {
+    owner._hass = { language: 'pt-PT', connected, callService: () => assert.fail('updates cannot send commands'),
+      states: state == null ? {} : { [entity]: { state, attributes: { supported_features: features, current_position: 50 } } } };
+    owner._updateAccessHeader();
+    owner._updateChildrenHass();
+  };
+  update('closed', 11);
+  assert.equal(title.textContent, 'Jardim');
+  assert.equal(headerLabel.textContent, 'Fechado');
+  assert.equal(icon.icon, 'mdi:valve-closed');
+  assert.equal(open._disabled(), false);
+  assert.equal(close._disabled(), true);
+  assert.equal(button.hidden, true);
+  update('opening', 11);
+  assert.equal(headerLabel.textContent, 'A abrir');
+  assert.equal(icon.parentElement.style.background, 'var(--color-orange)');
+  assert.equal(open._disabled(), true);
+  assert.equal(close._disabled(), true);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Parar');
+  assert.equal(button['aria-label'], 'Parar Jardim');
+  update('closing', 3);
+  assert.equal(headerLabel.textContent, 'A fechar');
+  assert.equal(button.hidden, true);
+  update('open', undefined);
+  assert.equal(headerLabel.textContent, 'Aberto');
+  assert.equal(icon.parentElement.style.background, 'var(--color-blue)');
+  assert.equal(controls.directions.open.row.hidden, true);
+  assert.equal(controls.directions.close.row.hidden, true);
+  update('closing', 11, false);
+  assert.equal(button.hidden, true);
+  assert.equal(icon.icon, 'mdi:valve');
+  assert.equal(icon.parentElement.style.background, '');
+  update('unknown', 11);
+  assert.equal(headerLabel.textContent, 'Desconhecido');
+  update(null, 0);
+  assert.equal(headerLabel.textContent, 'Indisponível');
+  assert.equal(controls.directions.open.slide, open);
+  assert.equal(controls.directions.close.slide, close);
+  assert.doesNotMatch(close.shadowRoot.innerHTML, />50%<|aria-valuenow="50"/);
 });

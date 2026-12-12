@@ -86,3 +86,12 @@ test('native envelope retains exact source text and opaque metadata with a nonco
   assert.throws(() => unwrapDocument({ ...envelope, views: [] }), /native_envelope_invalid/);
   assert.throws(() => unwrapDocument({ strategy: { ...envelope.strategy, envelope_version: 2 } }), /native_envelope_invalid/);
 });
+
+test('historical area membership remains on the released domain set with Valve available', () => {
+  const entities = ['valve.safe', 'switch.safe'].map(entity_id => ({ entity_id, area_id: 'office', area_name: 'Office', has_state: true }));
+  for (const [membership, expected] of [[{}, ['switch.safe']], [{ entities: [] }, []]]) {
+    const source = { name: 'Safe', rooms: [{ name: 'Office', area: 'office', ...membership }], navigation: [] };
+    const converted = migrateSource(source, { entities });
+    assert.deepEqual(converted.pages.find(page => page.path === 'room-office').sections[1].entities, expected);
+  }
+});
