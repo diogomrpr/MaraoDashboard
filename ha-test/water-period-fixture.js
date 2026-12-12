@@ -10,9 +10,27 @@ const counter = 'input_number.marao_dashboard_test_water_counter';
 const fixtureMeters = [[meter, 'm³', 1], ['sensor.marao_dashboard_test_water_kitchen', 'L', 250],
   ['sensor.marao_dashboard_test_water_garden', 'm³', .75]];
 const hour = 3600000;
+const fiveMinutes = hour / 12;
+const statisticIds = fixtureMeters.map(([id]) => id);
 const examples = manifest.editablePageCases.filter(card => card.entity_id === meter);
 const round = value => Number(value.toFixed(6));
 const same = (left, right) => assert.deepEqual(left, right, 'Disposable source changed during fixture preparation');
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function compiledBaseline(connection, states, start) {
+  const deadline = Date.now() + 8 * 60000;
+  const request = {type:'recorder/statistics_during_period',statistic_ids:statisticIds,
+    start_time:new Date(start).toISOString(),period:'5minute',types:['state','sum']};
+  do {
+    const records = await connection.call(request);
+    const latest = statisticIds.map(id => records[id]?.at(-1));
+    if (latest.every((row,index) => Number.isFinite(row?.sum) && row.state === Number(states[statisticIds[index]].state))) {
+      return latest;
+    }
+    await delay(5000);
+  } while (Date.now() < deadline);
+  throw new Error('Recorder did not compile the live water fixture states within eight minutes.');
+}
 
 async function installExamples(connection, server, states, user, backup) {
   const request = {type:'lovelace/config',url_path:'marao-dashboard',force:true};
@@ -63,9 +81,7 @@ async function prepareWaterFixture() {
     assert.ok(user.is_admin,'Water fixture requires a disposable administrator');
     const server = await api('GET','config');
     const {periodRange,statisticsBuckets,energyTotal} = await import('../frontend_src/history-data.js');
-    const now = Date.now(), zone = server.time_zone;
-    const monthStart = +periodRange(now, 0, 'month', zone).start;
-    const first = Math.floor(monthStart / hour) * hour - hour, last = Math.floor(now / hour) * hour - hour;
+    const zone = server.time_zone;
     const allStates = await connection.call({type:'get_states'});
     const states = Object.fromEntries(allStates.map(state => [state.entity_id,state]));
     const helperValue = Number(states[counter]?.state);
@@ -76,6 +92,7 @@ async function prepareWaterFixture() {
         'Refusing to overwrite an existing sensor without the water fixture marker');
     }
     const final = round(initial + .10);
+    const updatePeriod = Math.floor(Date.now() / fiveMinutes) * fiveMinutes;
     for (const value of [round(initial + .05), final]) {
       if (states[counter]) {
         await api('POST','services/input_number/set_value',{entity_id:counter,value});
@@ -93,15 +110,27 @@ async function prepareWaterFixture() {
       assert.equal(current.attributes.device_class,'water');
       assert.equal(current.attributes.state_class,'total_increasing');
       assert.equal(current.attributes.unit_of_measurement,unit);
+      assert.equal(current.attributes.marao_fixture,'water_period');
       assert.equal(Number(current.state),round(final * factor));
       states[id] = current;
     }
+    await connection.call({type:'recorder/clear_statistics',statistic_ids:statisticIds}).catch(error => {
+      if (!/\((unknown_command|not_found)\)/.test(error.message)) throw error;
+    });
+
+    // The WS import writes hourly rows only. Let Recorder establish its own short-term sum and
+    // end the hourly backfill at that sum, retaining the synthetic consumption as differences.
+    const baseline = await compiledBaseline(connection,states,updatePeriod);
+    const now = Date.now();
+    const monthStart = +periodRange(now, 0, 'month', zone).start;
+    const first = Math.floor(monthStart / hour) * hour - hour, last = Math.floor(now / hour) * hour - hour;
     let importAvailable = true;
-    for (const [statistic_id,unit,factor] of fixtureMeters) {
+    for (const [index,[statistic_id,unit,factor]] of fixtureMeters.entries()) {
+      const {state,sum} = baseline[index];
       const stats = [];
       for (let start = first; start <= last; start += hour) {
-        const sum = (start - first) / hour * .05;
-        stats.push({start:new Date(start).toISOString(),state:round((final - (last - start) / hour * .05) * factor),sum:round(sum * factor)});
+        const remaining = (last - start) / hour * .05 * factor;
+        stats.push({start:new Date(start).toISOString(),state:round(state - remaining),sum:sum - remaining});
       }
       try {
         await connection.call({type:'recorder/import_statistics',metadata:{statistic_id,source:'recorder',name:null,has_sum:true,
@@ -146,19 +175,24 @@ async function prepareWaterFixture() {
     }
     for (const period of ['day','month']) {
       const range = periodRange(now,0,period,zone);
-      const expected = round(Math.max(0,last + hour - Math.max(+range.start,first + hour)) / hour * .05);
-      if (!expected) continue;
-      const request = {type:'recorder/statistics_during_period',statistic_ids:[meter],start_time:range.start.toISOString(),
+      const seeded = Math.max(0,last + hour - Math.max(+range.start,first + hour)) / hour * .05;
+      const expected = fixtureMeters.map(([,unit,factor]) => round(seeded * factor / (unit === 'L' ? 1000 : 1)));
+      const request = {type:'recorder/statistics_during_period',statistic_ids:statisticIds,start_time:range.start.toISOString(),
         end_time:range.end.toISOString(),period:period === 'day' ? 'hour' : 'day',units:{volume:'m³'},types:['change']};
-      let observed;
+      let verified = false;
       for (let attempt = 0; attempt < 8; attempt++) {
         const stats = await connection.call(request);
-        observed = energyTotal(statisticsBuckets(stats[meter],{range,period,timeZone:zone,now}).samples);
-        if (observed != null && Math.abs(observed - expected) < 1e-6) break;
-        await new Promise(resolve => setTimeout(resolve,1000)); // Import acknowledgement precedes Recorder commit.
+        verified = statisticIds.every((id,index) => {
+          const observed = energyTotal(statisticsBuckets(stats[id],{range,period,timeZone:zone,now}).samples);
+          // There is no positive hourly consumption to verify before the first full hour.
+          return expected[index] === 0 ? observed === null || observed === 0
+            : observed > 0 && Math.abs(observed - expected[index]) < 1e-6;
+        });
+        if (verified) break;
+        await delay(1000); // Import acknowledgement precedes Recorder commit.
       }
-      assert.ok(observed != null && Math.abs(observed - expected) < 1e-6,`Recorder ${period} total differs from the seeded consumption`);
-      console.log(`Verified disposable ${period} Recorder total: ${expected} m³.`);
+      assert.ok(verified,`Recorder ${period} totals differ from the seeded consumption`);
+      console.log(`Verified disposable ${period} Recorder totals (meter, kitchen, garden): ${expected.join(', ')} m³.`);
     }
   } finally { connection.close(); }
 }
