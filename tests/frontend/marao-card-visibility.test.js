@@ -1650,7 +1650,9 @@ test("closing a directly linked popup clears only its hash and keeps the dashboa
     const popup = new MaraoPopupCard();
     popup._config = { hash: "#lights" };
     popup._open = true;
-    popup._overlay = { remove() {} };
+    // A linked sheet without a duration picker still participates in popup cleanup.
+    const sheet = { querySelector: () => null };
+    popup._overlay = { querySelector: selector => selector === ".marao-popup-sheet" ? sheet : null, remove() {} };
     popup._close(true);
     assert.equal(destination, "/marao-dashboard/overview?preview=1");
     assert.equal(popup._open, false);

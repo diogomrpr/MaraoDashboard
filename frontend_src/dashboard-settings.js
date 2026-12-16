@@ -45,11 +45,30 @@ export function patchDashboardSettings(document, settings) {
 export async function saveDashboardSettings(hass, path, baseline, settings, isCurrent, retainRecovery) {
   const permitted = () => hass.user?.is_admin && isCurrent();
   if (!permitted()) throw new Error('settings_stale');
-  const current = await hass.callWS({type:'lovelace/config',url_path:path,force:true});
-  if (!permitted() || JSON.stringify(current) !== JSON.stringify(baseline)) throw new Error('settings_stale');
+  const read = () => hass.callWS({type:'lovelace/config',url_path:path,force:true});
+  const baselineText = JSON.stringify(baseline);
+  const checkBaseline = current => {
+    if (!permitted() || JSON.stringify(current) !== baselineText) throw new Error('settings_stale');
+  };
+  const current = await read();
+  checkBaseline(current);
   const config = patchDashboardSettings(current, settings);
-  if(retainRecovery)await retainRecovery({before:structuredClone(current),after:structuredClone(config)});
-  if(!permitted())throw new Error('settings_stale');
-  await hass.callWS({type:'lovelace/config/save',url_path:path,config});
+  if (retainRecovery) {
+    await retainRecovery({before:structuredClone(current),after:structuredClone(config)});
+    if (!permitted()) throw new Error('settings_stale');
+    checkBaseline(await read());
+  }
+  try {
+    await hass.callWS({type:'lovelace/config/save',url_path:path,config});
+  } catch (error) {
+    // A failed response can follow a completed write. Confirm storage before allowing another attempt.
+    if (!permitted()) throw new Error('settings_stale');
+    const confirmed = await read();
+    if (!permitted()) throw new Error('settings_stale');
+    const confirmedText = JSON.stringify(confirmed);
+    if (confirmedText === JSON.stringify(config)) return confirmed;
+    if (confirmedText !== baselineText) throw new Error('settings_stale');
+    throw error;
+  }
   return config;
 }

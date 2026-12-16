@@ -507,3 +507,33 @@ def test_optional_event_columns_forward_without_rewriting_omitted_defaults():
     for value in (None, True, "2", 0, -1, 1.5):
         with pytest.raises(ValueError, match="positive integer"):
             camera_popup_stream("camera.front", {"event_columns": value})
+
+
+def test_dashboard_appearance_preserves_omission_routes_and_unrelated_settings(tmp_path):
+    import yaml
+
+    source = {**deepcopy(SOURCE), "theme": "Custom", "show_cache_reset": False}
+    for choice in (None, "nocturne", "original"):
+        if choice:
+            source["appearance"] = choice
+        before = deepcopy(source)
+        root = tmp_path / g.write_dashboard(source, tmp_path).slug
+        dashboard = yaml.load((root / "dashboard.yaml").read_text(), Loader=yaml.BaseLoader)
+        navbar = yaml.load((root / "components/navigation/navbar.yaml").read_text(), Loader=yaml.BaseLoader)
+        if choice is None:
+            assert "marao" not in dashboard
+        else:
+            assert dashboard["marao"] == {
+                "version": "1", "appearance": choice, "show_cache_reset": "false",
+                "navbar": {"routes": navbar["cards"][0]["routes"]},
+            }
+        assert "theme: Custom" in (root / "views/pages/home.yaml").read_text()
+        assert source == before
+    del source["theme"]
+    g.write_dashboard({**source, "appearance": "nocturne"}, tmp_path)
+    assert "theme:" not in (root / "views/pages/home.yaml").read_text()
+    saved = (root / "dashboard.yaml").read_bytes()
+    for invalid in ("unknown", None, {}, 1):
+        with pytest.raises(ValueError, match="appearance"):
+            g.write_dashboard({**source, "appearance": invalid}, tmp_path)
+        assert (root / "dashboard.yaml").read_bytes() == saved

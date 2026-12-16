@@ -33,28 +33,34 @@ export function attachDashboardHost(root) {
     hostUpdated() { this.sync(); },
     hostDisconnected() {
       this.popups.dispose();
-      navigation.setDashboardNavigation(root, null);
+      navigation.setDashboardNavigation(root, null, null);
+      this.error?.remove();
       controllers.delete(root);root.removeController(this);scheduleDiscovery();
     },
     sync() {
       refreshCardMetadata(root.hass);
       this.popups.sync();
-      const path = rootPath(), config = root.lovelace?.rawConfig || root.lovelace?.config;
+      const path = rootPath();
+      const raw = root.lovelace?.rawConfig || root.lovelace?.config;
+      const active = raw?.strategy ? root.lovelace?.config ?? raw : raw;
       const ownPath = root.panel?.url_path || root.panel?.config?.url_path || this.path;
-      if (!root.isConnected || ownPath && ownPath !== path) {navigation.setDashboardNavigation(root, null);return;}
-      if (!config || config.strategy) {navigation.setDashboardNavigation(root, null);return;}
+      if (!root.isConnected || (ownPath && ownPath !== path) || !raw) {
+        navigation.setDashboardNavigation(root, null, null);
+        this.error?.remove();this.error=null;
+        return;
+      }
       this.path ||= path;
       try {
-        const settings = readSettings(config, navigation.locationError);
-        const navbar = settings ? {...settings.navbar, dashboard_root: path, native_editor: true} : null;
+        const settings = readSettings(active, navigation.locationError);
+        const navbar = settings && !raw.strategy ? {...settings.navbar, dashboard_root: path, native_editor: true} : null;
         if (navbar) for (const key of dashboardShortcutKeys) {
           if (Object.hasOwn(settings, key)) navbar[key] = settings[key];
           else delete navbar[key];
         }
-        navigation.setDashboardNavigation(root, navbar);
+        navigation.setDashboardNavigation(root, navbar, settings ?? null);
         this.error?.remove();this.error=null;
       } catch (error) {
-        navigation.setDashboardNavigation(root, null);
+        navigation.setDashboardNavigation(root, null, null);
         if (!this.error) {this.error=document.createElement('p');this.error.setAttribute('role','alert');this.error.dataset.maraoSettingsError='';root.shadowRoot?.append(this.error);}
         this.error.textContent = languageCode(root.hass) === 'pt' ? 'A configuração Marao não é suportada. Abra o editor do Home Assistant para a corrigir.' : 'Unsupported Marao settings. Open the Home Assistant editor to correct them.';
       }

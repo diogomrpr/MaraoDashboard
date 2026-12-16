@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { findNativeHost, DASHBOARD_THEME_CHANGED } from '../../custom_components/marao_dashboard/frontend/MaraoNativeContext.js';
 import { color as chartColor } from 'chart.js/helpers';
 import * as data from '../../frontend_src/history-data.js';
 import { powerStateAt } from '../../frontend_src/power-history.js';
@@ -39,7 +40,7 @@ function fixture(options={}){
   }
   class Observer{constructor(callback){this.callback=callback;observers.push(this);}observe(){}disconnect(){this.disconnected=true;}}
   class VisibilityObserver{constructor(callback){this.callback=callback;visibilityObservers.push(this);}observe(){}disconnect(){this.disconnected=true;}}
-  const context=vm.createContext({...data,formatLocale,languageCode,Chart:FakeChart,LineController:'line',LineElement:'lineElement',PointElement:'point',BarController:'bar',BarElement:'barElement',LinearScale:'linear',Filler:'fill',
+  const context=vm.createContext({...data,findNativeHost,DASHBOARD_THEME_CHANGED,queueMicrotask,formatLocale,languageCode,Chart:FakeChart,LineController:'line',LineElement:'lineElement',PointElement:'point',BarController:'bar',BarElement:'barElement',LinearScale:'linear',Filler:'fill',
     chartColor,document:doc,ResizeObserver:Observer,IntersectionObserver:VisibilityObserver,AbortController,CustomEvent,
     requestAnimationFrame:callback=>{frames.set(++frameId,callback);return frameId;},cancelAnimationFrame:id=>frames.delete(id),
     getComputedStyle:element=>({color:chartColor(options.theme?.[/^var\((--[^)]+)\)$/.exec(element.style.color)?.[1]]||element.style.color||options.theme?.['--primary-text-color']||'#233044').rgbString(),fontSize:'16px',getPropertyValue:key=>options.theme?.[key]||''})});

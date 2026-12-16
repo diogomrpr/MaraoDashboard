@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {applyTheme,releaseTheme} from '../../custom_components/marao_dashboard/frontend/MaraoTheme.js';
+import {applyTheme,releaseTheme,setDashboardTheme} from '../../custom_components/marao_dashboard/frontend/MaraoTheme.js';
 const {buildFrontend} = createRequire(import.meta.url)('../../frontend_src/build-native.cjs');
 
 test('native theme stays scoped, switches modes and restores prior styles without erasing another writer', () => {
@@ -255,4 +255,40 @@ test('historical HACS startup awaiting both immutable entries completes and inst
   } finally { clearTimeout(timeout); }
   assert.equal(window.MaraoEntryRecovery, true);
   assert.ok(customElements.get('ll-strategy-dashboard-marao-dashboard'));
+});
+
+test('Nocturne follows host mode, updates mounted cards and restores the original palette on exit', t=>{
+  const previous=globalThis.window;
+  globalThis.window={MaraoFrontendPackage:{}};
+  t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;});
+  function surface() {
+    const values=new Map();
+    const style={getPropertyValue:key=>values.get(key)?.[0]??'',getPropertyPriority:key=>values.get(key)?.[1]??'',
+      setProperty:(key,value,priority='')=>values.set(key,[value,priority]), removeProperty:key=>values.delete(key)};
+    return Object.assign(new EventTarget(),{style});
+  }
+  const host=Object.assign(surface(),{localName:'hui-root'});
+  const card=Object.assign(surface(),{nativeOwner:host}), other=surface();
+  const dark={themes:{darkMode:true}}, light={themes:{darkMode:false}};
+  host.style.setProperty('--lovelace-background','owner','important');
+  host.addEventListener('marao-dashboard-theme-changed',()=>applyTheme(card,dark));
+  setDashboardTheme(host,dark,'nocturne');
+  applyTheme(other,dark);
+  assert.equal(card.style.getPropertyValue('--color-green'),'#5EC557');
+  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-background'),'#F3F7F5');
+  assert.equal(other.style.getPropertyValue('--color-green'),'#39755B');
+  host.style.setProperty('--icon-color','custom','important');
+  setDashboardTheme(host,light,'nocturne');
+  assert.equal(card.style.getPropertyValue('--color-green'),'#266A35');
+  assert.equal(host.style.getPropertyValue('--icon-color'),'custom');
+  setDashboardTheme(host,light,'original');
+  assert.equal(card.style.getPropertyValue('--color-green'),'#39755B');
+  assert.equal(card.style.getPropertyValue('--marao-glass-filter'),'');
+  assert.equal(host.style.getPropertyValue('--lovelace-background'),'owner');
+  assert.equal(host.style.getPropertyPriority('--lovelace-background'),'important');
+  setDashboardTheme(host,dark,'nocturne');
+  setDashboardTheme(host,dark,null);
+  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-color'),'');
+  assert.equal(host.style.getPropertyValue('--primary-color'),'');
+  assert.equal(host.style.getPropertyValue('--icon-color'),'custom');
 });

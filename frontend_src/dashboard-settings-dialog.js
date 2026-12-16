@@ -1,14 +1,14 @@
+import {DASHBOARD_APPEARANCES, DEFAULT_DASHBOARD_APPEARANCE, updateDashboardShortcuts} from './dashboard-settings-validation.js';
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
 const {mountLocationPreferences}=await import(new URL(`./MaraoLocationPreferences.js${new URL(import.meta.url).search}`,import.meta.url));
 import {mountLocationSettings} from './location-settings.js';
 import {mountMigrationSettings} from './dashboard-migration-settings.js';
 import {createSettingsRow,SETTINGS_ROW_CSS} from './settings-row.js';
 import {saveDashboardSettings, readDashboardSettings, validateDashboardSettings, dashboardViewForAddress, patchNavbarRoute, moveNavbarRoute} from './dashboard-settings.js';
-import {updateDashboardShortcuts} from './dashboard-settings-validation.js';
 const navigation=await import(new URL(`./MaraoNavigation.js${new URL(import.meta.url).search}`,import.meta.url));
 const words={
-  en:{title:'Marao settings',loading:'Loading settings…',loadError:'Could not load settings. Try again.',retry:'Retry',close:'Close',save:'Save',saving:'Saving…',add:'Add a page or destination',remove:'Remove',up:'Move up',down:'Move down',menu:'Page options',drag:'Drag to reorder',label:'Display name',destination:'Page or destination',icon:'Icon',navbar:'Navigation bar',hint:'Choose dashboard pages and arrange them in the order you want.',shortcuts:'Dashboard shortcuts',cache:'Show cache reset button',editor:'Show editor button',empty:'No pages in the navigation bar.',missing:'Destination does not match a current view.',conflict:'This dashboard changed. Close and reopen settings to reconcile your changes.',error:'Could not save settings.',invalid:'Check the navigation and current room settings.'},
-  pt:{title:'Definições Marao',loading:'A carregar as definições…',loadError:'Não foi possível carregar as definições. Tente novamente.',retry:'Tentar novamente',close:'Fechar',save:'Guardar',saving:'A guardar…',add:'Adicionar página ou destino',remove:'Remover',up:'Mover para cima',down:'Mover para baixo',menu:'Opções da página',drag:'Arrastar para reordenar',label:'Nome apresentado',destination:'Página ou destino',icon:'Ícone',navbar:'Barra de navegação',hint:'Escolha as páginas do painel e organize a ordem em que aparecem.',shortcuts:'Atalhos do painel',cache:'Mostrar botão de limpeza da cache',editor:'Mostrar botão do editor',empty:'A barra de navegação não tem páginas.',missing:'O destino não corresponde a uma página atual.',conflict:'O painel foi alterado. Feche e reabra as definições para conciliar as alterações.',error:'Não foi possível guardar as definições.',invalid:'Verifique as definições de navegação e da divisão atual.'}
+  en:{appearance:'Appearance',original:'Original',nocturne:'Marão Nocturne',title:'Marao settings',loading:'Loading settings…',loadError:'Could not load settings. Try again.',retry:'Retry',close:'Close',save:'Save',saving:'Saving…',add:'Add a page or destination',remove:'Remove',up:'Move up',down:'Move down',menu:'Page options',drag:'Drag to reorder',label:'Display name',destination:'Page or destination',icon:'Icon',navbar:'Navigation bar',hint:'Choose dashboard pages and arrange them in the order you want.',shortcuts:'Dashboard shortcuts',cache:'Show cache reset button',editor:'Show editor button',empty:'No pages in the navigation bar.',missing:'Destination does not match a current view.',conflict:'This dashboard changed. Close and reopen settings to reconcile your changes.',error:'Could not save settings.',invalid:'Check the navigation and current room settings.'},
+  pt:{appearance:'Aspeto',original:'Original',nocturne:'Marão Nocturne',title:'Definições Marao',loading:'A carregar as definições…',loadError:'Não foi possível carregar as definições. Tente novamente.',retry:'Tentar novamente',close:'Fechar',save:'Guardar',saving:'A guardar…',add:'Adicionar página ou destino',remove:'Remover',up:'Mover para cima',down:'Mover para baixo',menu:'Opções da página',drag:'Arrastar para reordenar',label:'Nome apresentado',destination:'Página ou destino',icon:'Ícone',navbar:'Barra de navegação',hint:'Escolha as páginas do painel e organize a ordem em que aparecem.',shortcuts:'Atalhos do painel',cache:'Mostrar botão de limpeza da cache',editor:'Mostrar botão do editor',empty:'A barra de navegação não tem páginas.',missing:'O destino não corresponde a uma página atual.',conflict:'O painel foi alterado. Feche e reabra as definições para conciliar as alterações.',error:'Não foi possível guardar as definições.',invalid:'Verifique as definições de navegação e da divisão atual.'}
 };
 const CSS=`
 .marao-settings{position:fixed;inset:auto 0 0;margin:auto;width:min(100%,640px);max-width:100%;max-height:calc(100dvh - 24px);box-sizing:border-box;border:0;border-radius:28px 28px 0 0;padding:0;background:var(--ha-card-background);color:var(--primary-text-color);font:1rem/1.5 var(--primary-font-family,Montserrat,sans-serif);overflow:hidden;box-shadow:0 -8px 40px #0002;animation:marao-settings-up .2s ease-out;--ha-font-family-body:var(--primary-font-family);--ha-font-family-heading:var(--primary-font-family);--ha-font-family-code:monospace;--ha-font-size-m:1rem;--ha-font-size-s:.875rem;--ha-font-weight-normal:400;--ha-font-weight-medium:600;--ha-font-weight-bold:700;--ha-color-fill-primary-normal-resting:var(--primary-color);--ha-color-on-primary-normal:var(--text-primary-color)}
@@ -57,17 +57,23 @@ async function loadControls() {
 export async function openDashboardSettings(root,opener,owner) {
   if(!root?.hass?.user?.is_admin || root.lovelace?.editMode || root._maraoSettingsDialog)return;
   const hass=root.hass,path=location.pathname.split('/')[1],user=hass.user.id;
-  const valid=()=>root.isConnected&&location.pathname.split('/')[1]===path&&root.hass?.connection===hass.connection&&root.hass?.user?.id===user&&root.hass?.user?.is_admin&&!root.lovelace?.editMode&&root._maraoSettingsDialog===dialog;
+  const valid=()=>{
+    const hostPath=root.panel?.url_path || root.panel?.config?.url_path || path;
+    return root.isConnected&&hostPath===path&&location.pathname.split('/')[1]===path
+      &&root.hass?.connection===hass.connection&&root.hass?.user?.id===user&&root.hass?.user?.is_admin
+      &&!root.lovelace?.editMode&&root._maraoSettingsDialog===dialog;
+  };
   const t=words[languageCode(hass) === 'pt'?'pt':'en'];
   const dialog=document.createElement('dialog');dialog.className='marao-settings settings-rows';root._maraoSettingsDialog=dialog;
-  dialog.innerHTML=`<style>${CSS}</style><header><h2 id="marao-settings-title"></h2><button type="button" data-close>×</button></header><div class="body"><p data-loading role="status"></p><button type="button" data-retry hidden></button><div data-settings hidden><h3 data-navbar></h3><p class="hint"></p><ha-sortable data-sortable handle-selector=".drag-handle" draggable-selector=".route" no-style disabled><div data-routes></div></ha-sortable><div data-add></div><section class="shortcuts"><h3 data-shortcuts></h3><div data-flags></div></section></div></div><footer><p class="status" role="alert"></p><button type="button" class="save" data-save disabled></button></footer>`;
+  dialog.innerHTML=`<style>${CSS}</style><header><h2 id="marao-settings-title"></h2><button type="button" data-close>×</button></header><div class="body"><p data-loading role="status"></p><button type="button" data-retry hidden></button><div data-settings hidden><div data-appearance></div><h3 data-navbar></h3><p class="hint"></p><ha-sortable data-sortable handle-selector=".drag-handle" draggable-selector=".route" no-style disabled><div data-routes></div></ha-sortable><div data-add></div><section class="shortcuts"><h3 data-shortcuts></h3><div data-flags></div></section></div></div><footer><p class="status" role="alert"></p><button type="button" class="save" data-save disabled></button></footer>`;
   dialog.setAttribute('aria-labelledby','marao-settings-title');
   const restore=navigation.focusRestorer(opener),listeners=new AbortController();let busy=false,expandedRoute;
   const close=()=>{if(busy||root._maraoSettingsDialog!==dialog)return;dialog.close();dialog.remove();delete root._maraoSettingsDialog;listeners.abort();delete root._maraoRefreshSettings;restore();};
   for(const [selector,text]of [['h2',t.title],['[data-loading]',t.loading],['[data-retry]',t.retry],['[data-navbar]',t.navbar],['.hint',t.hint],['[data-shortcuts]',t.shortcuts],['[data-save]',t.save]])dialog.querySelector(selector).textContent=text;
   dialog.querySelector('[data-close]').setAttribute('aria-label',t.close);dialog.querySelector('[data-close]').onclick=close;
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});dialog.addEventListener('close',()=>{if(root._maraoSettingsDialog===dialog)close();});
-  window.addEventListener('location-changed',()=>{if(!valid()){busy=false;close();}},{signal:listeners.signal});
+  const closeIfInactive=()=>{if(!valid()){busy=false;close();}};
+  for(const event of ['location-changed','popstate']) window.addEventListener(event,closeIfInactive,{signal:listeners.signal});
   root.shadowRoot.append(dialog);dialog.showModal();
   // Show the sheet before waiting for HA; fetch settings and native controls together.
   let baseline,draft;
@@ -146,6 +152,13 @@ export async function openDashboardSettings(root,opener,owner) {
   const refresh=owner?._config.current_room?.enabled?mountLocationPreferences(browser,owner,valid,draft):()=>{};
   if(!owner?._config.current_room?.enabled){const hint=document.createElement('p');hint.textContent=languageCode(hass) === 'pt'?'Ative a divisão atual e guarde para escolher o sensor de divisão deste navegador.':'Enable Current room and Save before choosing the Area sensor for this browser.';browser.append(hint);}
 
+  mountForm(dialog.querySelector('[data-appearance]'), {appearance:draft.appearance ?? DEFAULT_DASHBOARD_APPEARANCE},
+    [schema('appearance',t.appearance,{select:{mode:'dropdown',options:DASHBOARD_APPEARANCES.map(value=>({value,label:t[value]}))}})],
+    ({appearance})=>{
+      if (!DASHBOARD_APPEARANCES.includes(appearance)) return;
+      if (appearance === DEFAULT_DASHBOARD_APPEARANCE && !Object.hasOwn(baseline.marao, 'appearance')) delete draft.appearance;
+      else draft.appearance=appearance;
+    });
   const add=mountForm(dialog.querySelector('[data-add]'),{},[schema('destination',t.add,{navigation:{}})],value=>{
     if(!value.destination)return;navigation.haptic('heavy');const view=viewFor(value.destination);
     const route={path:value.destination,label:view?.title||value.destination,icon:view?.icon||'mdi:view-dashboard'};

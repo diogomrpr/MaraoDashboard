@@ -438,6 +438,8 @@ def normalize_config(config: dict[str, Any]) -> dict[str, Any]:
     dashboard_config_version(config)
     config = deepcopy(config)
 
+    if "appearance" in config and config["appearance"] not in ("original", "nocturne"):
+        raise ValueError("Unsupported Marao dashboard appearance")
     if "show_cache_reset" in config and not isinstance(config["show_cache_reset"], bool):
         raise ValueError("Show cache reset button must be a boolean.")
 
@@ -953,9 +955,21 @@ def write_dashboard(
             resolved, dashboard_key, language
         ),
     }
+    # Match the native compiler. Omission keeps legacy dashboards byte-compatible.
+    if "appearance" in resolved:
+        navbar = plain_files["components/navigation/navbar.yaml"]["cards"][0]
+        plain_files["dashboard.yaml"]["marao"] = {
+            "version": 1,
+            "appearance": resolved["appearance"],
+            "navbar": {"routes": deepcopy(navbar["routes"])},
+            **{key: resolved[key] for key in ("show_cache_reset", "show_editor_button") if key in resolved},
+        }
     for relative_path, view in card_files.items():
         if relative_path.startswith("views/"):
             view.setdefault("theme", resolved["theme"])
+            # Let the dashboard own its colors. Retain deliberate other HA themes.
+            if resolved.get("appearance") == "nocturne" and view["theme"] == BASE_DASHBOARD_THEME:
+                del view["theme"]
 
     old_manifest = _load_generation_manifest(output_dir)
     custom_cards = _preflight_custom_cards(
@@ -2450,7 +2464,7 @@ def _page_assets(config, include_root, dashboard_key, language="en"):
                     raise ValueError("Popups resolve to the same generated file")
                 assets[popup_path] = card
                 view["cards"][index] = TaggedScalar("!include", f"{include_root}/{popup_path}")
-        view["theme"] = config["theme"]
+        view.setdefault("theme", config["theme"])
         assets[path] = view
     return paths, assets
 

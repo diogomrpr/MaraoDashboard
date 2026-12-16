@@ -2,7 +2,7 @@
 
 Use the Climate card’s existing background and foreground across the header, body and open pickers. Heat and Cool use their mode colors and Off uses the neutral surface. The same renderer supplies confirmed manual-heating and availability colors. Readings sit directly on the sheet, with no inner card border or shadow.
 
-Place the thermostat name once in the header, vertically centered beside the 48px Close button. Let long names wrap. Align the name, reading, controls and pickers on a 16px horizontal inset. Give the header 12px above its row and 4px below. Put the unitless measured temperature directly underneath, followed by configured humidity and reported activity. Leave 8px before the controls and reserve the bottom inset once, allowing for the device safe area. Center the 48px Close button and the target control on the same vertical line. Scalar targets, ranges and the missing-reading switch share the same right column. The missing-temperature layout uses `--` and the existing power switch in the target control’s position.
+Place the thermostat name once in the header, vertically centered beside the 48px Close button. Let long names wrap. Align the name, reading, controls and pickers on a 16px horizontal inset. Give the header 12px above its row and 4px below. Put the measured temperature, including its degree symbol, directly underneath, followed by configured humidity and reported activity. Leave 8px before the controls and reserve the bottom inset once, allowing for the device safe area. Center the 48px Close button and the target control on the same vertical line. Scalar targets, ranges and the missing-reading switch share the same right column. The missing-temperature layout uses `--` and the existing power switch in the target control’s position.
 
 | Countdown setting | Popup body layout |
 | --- | --- |
@@ -24,12 +24,16 @@ Choosing a different supported mode sends one request and updates the originatin
 
 ## On and off countdowns
 
-Each idle timer opens its own picker from the tapped button. Use the same expansion as the mode chooser, filling the body beneath the header. Allow the sheet to grow while the wheels are open so the confirm button stays within reach. Align Back on the left and Close on the right, with **On timer** or **Off timer** between them. The hours wheel offers 0–120 and the minutes wheel 0–59. Users can scroll, tap a visible value or use the arrow keys. Both timers initially offer 30 minutes and independently remember their last confirmed duration while details remain open.
+Each idle timer opens its own picker from the tapped button’s rounded bounds. Over 300 ms, the upper edge lifts and widens, the sides unfold in a curved taper, and the lower edge widens to fill the body beneath the header. The wheels keep their final dimensions as the content moves into place. With reduced motion the picker appears in its final position immediately. The body scrolls when space is limited so the confirm button stays within reach. Align Back on the left and Close on the right, with **On timer** or **Off timer** between them. The hours wheel offers 0–120 and the minutes wheel 0–59. Users can scroll, tap a visible value or use the arrow keys. Both timers initially offer 30 minutes and independently remember their last confirmed duration while details remain open.
+
+Measure the button before the heading changes. Hide the expanded button in place so a wrapped title cannot reveal a second copy at its new position. Restore its visibility before returning focus. When a wrapped title moves the top of the body below the tapped button, the upper edge still lifts before settling under the title. Extend the painted area behind the header just far enough for that lift and offset the form by the same amount to preserve wheel geometry. If the width changes during the entrance, continue from each wheel’s visible center as its column resizes. When Close interrupts the entrance, the exit holds the last visible picker frame and disables interaction until the popup is removed.
+
+In linked Climate details, apply the thermostat’s mode colors and contrasting header buttons while the duration picker is open. Cap its preferred minimum height at the sheet’s configured maximum height and let the picker body scroll. Restore the authored colors on dismissal. Read countdown settings from the eligible detail card. Preserve the existing timer eligibility and Mode entry points.
 
 | Action | Result |
 | --- | --- |
-| Start a positive duration | Send one start request to the selected helper with the duration in seconds. Zero leaves Start timer disabled. |
-| Back or Escape | Discard the draft and return focus to the originating timer button. |
+| Start a positive duration | Send one immediate start request to the selected helper with the duration in seconds and contract the picker into its originating button. Zero leaves Start timer disabled. |
+| Back or Escape | Discard the draft and contract from the visible picker outline into the originating timer button. Restore focus to that button when usable or to Close otherwise. Reduced motion returns immediately. |
 | Close | Discard the draft and close the thermostat. A countdown already running continues. |
 | Tap a running or paused timer | Cancel that helper immediately. Its button shows a timer icon and remaining time until confirmation. The other helper continues independently. |
 

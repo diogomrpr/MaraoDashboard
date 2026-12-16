@@ -1,4 +1,5 @@
 import {navbarHasUsableDestination} from './MaraoNavbarReady.js';
+import {reconcileThemeProperties} from './MaraoNativeContext.js';
 
 const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
   ?? (file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url)));
@@ -316,7 +317,9 @@ export class MaraoNavbarCard extends BaseElement {
   set hass(value) {
     const previousThemes = this._hass?.themes, previousEditing = this._editing;
     this._hass = value;
-    if (this._navigationRecord) themeModule.applyTheme(this._navigationRecord.root, value);
+    if (this._navigationRecord && navigationRecordActive(this._navigationRecord)) {
+      themeModule.applyTheme(this._navigationRecord.root, value);
+    }
     if (this._navigationRecord) cameraPreloader?.(this._navigationRecord);
     if (!this.preview) updateFrontendClient(value);
     if (this._surface && this._hostPath === window.location.pathname) { copyNavigationTheme(this, this._surface); this._surface.hass = value; }
@@ -475,11 +478,14 @@ export class MaraoNavbarCard extends BaseElement {
       .touch-barrier{position:fixed;z-index:1000;inset:auto 0 0;height:calc(60px + ${bottom});pointer-events:auto;touch-action:none}
       :host([data-preview]) .touch-barrier{display:none}
       .surface{pointer-events:auto;display:flex;gap:clamp(2px,.5vw,4px);box-sizing:border-box;padding:6px 10px;border-radius:999px;background:var(--ha-card-background,var(--card-background-color));box-shadow:0 8px 30px rgba(0,0,0,.22)}
+      @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+        .surface{background:var(--marao-glass-surface,var(--ha-card-background,var(--card-background-color)));-webkit-backdrop-filter:var(--marao-glass-filter,none);backdrop-filter:var(--marao-glass-filter,none)}
+      }
       .nav{touch-action:pan-y pinch-zoom;position:fixed;z-index:1001;left:var(--marao-navbar-left,50%);bottom:${bottom};transform:translateX(-50%);flex-wrap:nowrap;justify-content:center;width:max-content;max-width:var(--marao-navbar-width,calc(100vw - 24px - ${safeArea("left")} - ${safeArea("right")}));height:60px}
       :host([data-preview]) .nav{position:relative;left:var(--marao-navbar-preview-left,50%);bottom:auto;margin:12px 0}
       a,button{display:grid;place-items:center;box-sizing:border-box;flex:0 0 48px;min-width:48px;width:48px;height:48px;aspect-ratio:1 / 1;align-self:center;justify-self:center;padding:0;border:0;color:var(--icon-color,var(--primary-text-color));background:transparent;text-decoration:none;border-radius:50%;font:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}
-      .active{color:var(--text-primary-color,var(--active-text-color));background:var(--primary-color)}
-      .nav[data-indicator]::before{content:"";position:absolute;pointer-events:none;top:6px;left:0;width:48px;height:48px;border-radius:50%;background:var(--primary-color);transform:translateX(var(--marao-selection-x));transition:transform 320ms ${routeGlideEase}}
+      .active{color:var(--marao-navigation-selected-color,var(--text-primary-color,var(--active-text-color)));background:var(--marao-navigation-selected-background,var(--primary-color))}
+      .nav[data-indicator]::before{content:"";position:absolute;pointer-events:none;top:6px;left:0;width:48px;height:48px;border-radius:50%;background:var(--marao-navigation-selected-background,var(--primary-color));transform:translateX(var(--marao-selection-x));transition:transform 320ms ${routeGlideEase}}
       .nav[data-indicator] button{position:relative;z-index:1}
       .nav[data-indicator] .active{background:transparent}
       a:focus,button:focus{outline:none}[aria-disabled=true]{cursor:default}ha-icon{--mdc-icon-size:26px}
@@ -776,6 +782,7 @@ export function registerCameraPreloader(sync) {
 }
 const navigationRecords = new Set();
 const navigationOwners = new WeakMap();
+const navigationThemeCopies = new WeakMap();
 function configuredNavbar(root) {
   const config = root.lovelace?.config || root.lovelace?.rawConfig;
   if (root._maraoDashboardNavigation) return root._maraoDashboardNavigation;
@@ -793,11 +800,17 @@ function configuredNavbar(root) {
   return find(view);
 }
 // Ordinary native dashboards own one surface independently of view/card mounting.
-export function setDashboardNavigation(root, config) {
+export function setDashboardNavigation(root, config, settings) {
+  if (settings !== undefined) themeModule.setDashboardTheme?.(root, root.hass, settings?.appearance ?? (settings ? 'original' : undefined));
   let record = navigationOwners.get(root);
+  if (record && !navigationRecordActive(record)) {
+    releaseNavigation(record);
+    record = null;
+  }
   if (!config) {
     delete root._maraoDashboardNavigation;
     if (record?.nativeDashboard) releaseNavigation(record);
+    else if (record?.host?.isConnected) copyNavigationTheme(record.host, record.surface);
     return;
   }
   root._maraoDashboardNavigation=config;
@@ -811,17 +824,22 @@ export function setDashboardNavigation(root, config) {
 }
 function copyNavigationTheme(host, surface) {
   if (!globalThis.getComputedStyle) return;
-  const style = getComputedStyle(host);
-  for (const key of ['--ha-card-background','--card-background-color','--primary-text-color','--primary-color','--text-primary-color','--icon-color','--active-text-color','--font-size-primary','--font-weight-primary','--primary-font-family']) {
-    const value = style.getPropertyValue(key);
-    if (value) setStyle(surface, key, value); else if (surface.style.getPropertyValue(key)) surface.style.removeProperty(key);
+  const style = host ? getComputedStyle(host) : null;
+  const copied = navigationThemeCopies.get(surface) ?? new Map();
+  const next = new Map();
+  for (const key of ['--ha-card-background','--card-background-color','--primary-text-color','--primary-color','--text-primary-color','--icon-color','--active-text-color','--font-size-primary','--font-weight-primary','--primary-font-family','--marao-navigation-selected-background','--marao-navigation-selected-color','--marao-glass-surface','--marao-glass-filter']) {
+    const value = style?.getPropertyValue(key);
+    if (value?.trim()) next.set(key, value);
   }
+  reconcileThemeProperties(surface.style, copied, next);
+  navigationThemeCopies.set(surface, copied);
 }
 function updateNavigation(record, config, host) {
-  if (!record || record.released) return;
+  if (!navigationRecordActive(record)) return;
   const surface = record.surface;
   themeModule.applyTheme(record.root, host?._hass || surface._hass);
-  if (host) { record.host = host; copyNavigationTheme(host, surface); }
+  if (host) record.host = host;
+  copyNavigationTheme(record.host?.isConnected ? record.host : null, surface);
   config = {...config, type:'custom:marao-navbar-card'};
   const identity = JSON.stringify(config);
   if (record.identity !== identity) { surface.setConfig(config); record.identity = identity; }
@@ -831,12 +849,20 @@ function releaseNavigation(record) {
   if (!record || record.released) return;
   record.released = true; navigationRecords.delete(record); navigationOwners.delete(record.root);
   themeModule.releaseTheme(record.root);
+  copyNavigationTheme(null, record.surface);
+  navigationThemeCopies.delete(record.surface);
   record.cameraPreload?.dispose(); record.observer?.disconnect(); cancelAnimationFrame(record.frame); record.surface.remove();
+}
+function navigationRecordActive(record) {
+  if (!record || record.released || !record.root.isConnected) return false;
+  const path = window.location.pathname.split('/')[1];
+  const hostPath = record.root.panel?.url_path || record.root.panel?.config?.url_path;
+  return record.dashboard === path && (!hostPath || hostPath === path);
 }
 function syncNavigation(record) {
   if (!record || record.released) return;
   const {root, surface, host} = record;
-  if (!root.isConnected || window.location.pathname.split('/')[1] !== record.dashboard) { releaseNavigation(record); return; }
+  if (!navigationRecordActive(record)) { releaseNavigation(record); return; }
   const view = root.shadowRoot.querySelector('#view');
   if (record.observer && record.view !== view) {
     record.observer.disconnect(); record.observer.observe(root.shadowRoot, {childList:true});
@@ -859,12 +885,15 @@ function syncNavigation(record) {
 }
 function claimNavigation(host) {
   const root = ownerRoot(host); if (!root?.shadowRoot) return;
-  host._hostPath = window.location.pathname;
+  const pathname = window.location.pathname;
+  const dashboard = root.panel?.url_path || root.panel?.config?.url_path || pathname.split('/')[1];
+  if (dashboard !== pathname.split('/')[1]) return;
+  host._hostPath = pathname;
   let record = navigationOwners.get(root);
   if (!record) {
     const surface = document.createElement('marao-navbar-card'); surface._isSurface = true;
     surface.setAttribute('data-marao-navigation-surface', ''); surface.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:1px;pointer-events:none;z-index:1001';
-    record = {root, surface, dashboard:window.location.pathname.split('/')[1], host};
+    record = {root, surface, dashboard, host};
     surface._navigationRecord = record; navigationOwners.set(root, record); navigationRecords.add(record);
     updateNavigation(record, host._config, host); root.shadowRoot.prepend(surface);
     record.observer = new MutationObserver(() => {

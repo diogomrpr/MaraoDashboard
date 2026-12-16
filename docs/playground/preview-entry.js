@@ -1,10 +1,11 @@
+import {DASHBOARD_APPEARANCES, SETTINGS_VERSION} from '../../frontend_src/dashboard-settings-validation.js';
 import {createSimulation} from './simulation.js';
 import {browserEnvironment,safePreviewData,cameraImage} from './preview-assets.js';
 import icons from 'virtual:preview-icons';
 import catalog from '../../custom_components/marao_dashboard/frontend/marao-catalog.json';
 import {NATIVE_CARD_TYPES} from '../../frontend_src/card-composition.js';
 
-const channel='marao-playground';let request,simulation,card,runtimeReady,viewEvents,renderRevision=0;
+const channel='marao-playground';let request,simulation,card,runtimeReady,viewEvents,dashboardHost,renderRevision=0;
 const send=(type,detail={})=>parent.postMessage({channel,type,token:request?.token,id:request?.id,...detail},'*');
 const status=document.querySelector('#status');
 function showError(message){status.textContent=message;send('error',{message});}
@@ -41,7 +42,7 @@ else {const empty=document.createElement('option');empty.value='';empty.textCont
 select.onchange=()=>{const value=selector.boolean?select.checked:select.multiple?[...select.selectedOptions].map(option=>option.value):select.value;this._data={...this._data,[field.name]:value};this.dispatchEvent(new CustomEvent('value-changed',{detail:{value:this._data},bubbles:true,composed:true}));};if(typed&&!selector.boolean)select.oninput=select.onchange;label.append(select);this.shadowRoot.append(label);}}
 }
 class Root extends HTMLElement {
-  constructor(){super();this.attachShadow({mode:'open'});this.shadowRoot.innerHTML='<style>:host{display:block;min-height:420px}#view{padding:16px 12px 100px;min-width:0}</style><div id="view"></div>';this.controllers=new Set();this.panel={url_path:'marao-dashboard'};}
+  constructor(){super();this.attachShadow({mode:'open'});this.shadowRoot.innerHTML='<style>:host{display:block;min-height:420px;background:var(--lovelace-background,var(--primary-background-color,transparent))}#view{padding:16px 12px 100px;min-width:0}</style><div id="view"></div>';this.controllers=new Set();this.panel={url_path:'marao-dashboard'};}
   addController(controller){this.controllers.add(controller);controller.hostConnected?.();}removeController(controller){this.controllers.delete(controller);}
   set hass(value){this._hass=value;for(const controller of this.controllers)controller.hostUpdated?.();}get hass(){return this._hass;}
 }
@@ -79,7 +80,16 @@ customElements.define('hui-view',class extends HTMLElement{
 customElements.define('hui-card',class extends HTMLElement{load(){this.child=createCardElement(this.config);this.replaceChildren(this.child);this.child.hass=this._hass;}set hass(value){this._hass=value;if(this.child)this.child.hass=value;}});
 document.addEventListener('hass-more-info',()=>showError('The More info dialog is available in Home Assistant.'));
 document.addEventListener('hass-notification',event=>showError(event.detail?.message||'Home Assistant reported an error.'));
-document.addEventListener('click',event=>{const link=event.composedPath().find(node=>node?.tagName==='A');if(link && !(viewEvents && link.hasAttribute('data-route'))){event.preventDefault();showError('Links are available in Home Assistant.');}},true);
+document.addEventListener('click',event=>{
+  const link=event.composedPath().find(node=>node?.tagName==='A');
+  if (!link) return;
+  const href=link.getAttribute('href');
+  const dashboardRoute=(viewEvents || (__MARAO_DESIGN_PREVIEW__ && request?.config?.type==='custom:marao-navbar-card')) && link.hasAttribute('data-route')
+    && (href?.startsWith('/marao-dashboard/') || href?.startsWith('#'));
+  if (dashboardRoute) return;
+  event.preventDefault();
+  showError('Links are available in Home Assistant.');
+},true);
 const allowed=new Set([...catalog.cards.filter(card=>!card.hidden).map(card=>NATIVE_CARD_TYPES[card.id]),'custom:marao-camera-events-card','custom:marao-navbar-card']);
 
 function defaultDashboard(){return {title:'Marao example',views:['home','living-room','kitchen','away'].map(path=>({path,title:path.replaceAll('-',' '),cards:[]}))};}
@@ -89,16 +99,34 @@ async function render(message){
   const revision=++renderRevision;
   if (revision !== renderRevision) return;
   viewEvents?.abort();viewEvents=null;holder.style.removeProperty('min-height');
-  request=message;lastHeight=0;simulation?.dispose();simulation=null;card?.remove();card=null;holder.replaceChildren();status.textContent='';globalThis.__maraoPreview.reset();
+  request=message;lastHeight=0;simulation?.dispose();simulation=null;card=null;holder.replaceChildren();status.textContent='';globalThis.__maraoPreview.reset();
   for(const dialog of root.shadowRoot.querySelectorAll('dialog'))dialog.remove();
   const dashboard=clone(message.dashboard||message.scenario?.dashboard||defaultDashboard());
+  const navbar = message.config.type === 'custom:marao-navbar-card'
+    ? {...safePreviewData(message.config),show_cache_reset:false,show_editor_button:false} : null;
+  const previewAppearance = DASHBOARD_APPEARANCES.includes(message.appearance);
+  const useDashboardHost = previewAppearance || Boolean(dashboard.marao) || Boolean(dashboardHost && navbar);
+  if (useDashboardHost) {
+    dashboard.marao = {version:SETTINGS_VERSION,navbar:{routes:[]},...dashboard.marao};
+    if (previewAppearance) dashboard.marao.appearance = message.appearance;
+    if (navbar) {
+      dashboard.marao.navbar = {...dashboard.marao.navbar,...navbar};
+      dashboard.marao.show_cache_reset = false;
+      dashboard.marao.show_editor_button = false;
+    }
+  }
   root.lovelace={config:dashboard,rawConfig:dashboard,editMode:false,current_view:0,setEditMode(){showError('Dashboard editing is available in Home Assistant.');}};
   simulation=createSimulation({...message,dashboard,onChange:hass=>{app.hass=hass;root.hass=hass;if(card)card.hass=hass;const view=holder.querySelector('hui-view');if(view)view.hass=hass;}});
-  const [{applyTheme},{setDashboardNavigation}]=await Promise.all([import('../../custom_components/marao_dashboard/frontend/MaraoTheme.js'),import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js')]);
+  const [{applyTheme},{setDashboardNavigation},bootstrap]=await Promise.all([
+    import('../../custom_components/marao_dashboard/frontend/MaraoTheme.js'),
+    import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js'),
+    useDashboardHost ? import('../../custom_components/marao_dashboard/frontend/MaraoNativeBootstrap.js') : undefined,
+  ]);
   if(revision!==renderRevision)return;
   setDashboardNavigation(root,null);
   applyTheme(document.documentElement,simulation.hass);app.hass=simulation.hass;root.hass=simulation.hass;
-  if(message.config.type==='custom:marao-navbar-card'){
+  if (bootstrap) dashboardHost = bootstrap.attachDashboardHost(root);
+  if(navbar){
     if (message.scenario?.id === 'dashboard-motion') {
       viewEvents = new AbortController();
       holder.style.minHeight = '300px';
@@ -117,7 +145,7 @@ async function render(message){
       for (const event of ['location-changed','popstate']) window.addEventListener(event,mountView,{signal:viewEvents.signal});
       mountView();
     }
-    setDashboardNavigation(root,{...safePreviewData(message.config),show_cache_reset:false,show_editor_button:false});
+    if (!useDashboardHost) setDashboardNavigation(root,navbar);
     card=root.shadowRoot.querySelector('[data-marao-navigation-surface]');
   }else{
     const element=document.createElement(message.config.type.slice(7));holder.append(element);card=element;card.hass=simulation.hass;card.setConfig(safePreviewData(message.config));

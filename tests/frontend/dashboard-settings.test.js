@@ -7,7 +7,7 @@ import {languageCode} from '../../custom_components/marao_dashboard/frontend/Mar
 import {validateDashboardSettings,readDashboardSettings,patchDashboardSettings,saveDashboardSettings,dashboardViewForAddress,patchNavbarRoute,moveNavbarRoute} from '../../frontend_src/dashboard-settings.js';
 import {mountLocationSettings} from '../../frontend_src/location-settings.js';
 import {mountMigrationSettings} from '../../frontend_src/dashboard-migration-settings.js';
-import {updateDashboardShortcuts} from '../../frontend_src/dashboard-settings-validation.js';
+import {DASHBOARD_APPEARANCES, DEFAULT_DASHBOARD_APPEARANCE, updateDashboardShortcuts} from '../../frontend_src/dashboard-settings-validation.js';
 
 function mappingDOM(t){
  const previous=globalThis.document;t.after(()=>{globalThis.document=previous;});
@@ -55,7 +55,7 @@ function loadingDialogFixture() {
   const root={isConnected:true,hass:{language:'en',user:{id:'admin',is_admin:true},callWS(){settingsStarted=true;return settings;}},shadowRoot:new Node()};
   const source=readFileSync(new URL('../../frontend_src/dashboard-settings-dialog.js',import.meta.url),'utf8')
     .replace(/^const \{mountLocationPreferences\}=await import.*\n/m,'').replace(/^import .*\n/gm,'').replace(/^const navigation=await import.*\n/m,'const navigation=globalThis.navigation;\n').replace('export async function','async function');
-  const context={SETTINGS_ROW_CSS,languageCode,mountMigrationSettings,document:{createElement:()=>new Node()},location:{pathname:'/house/home'},window:{addEventListener(){}},customElements:{get:()=>false},
+  const context={DASHBOARD_APPEARANCES,DEFAULT_DASHBOARD_APPEARANCE,SETTINGS_ROW_CSS,languageCode,mountMigrationSettings,document:{createElement:()=>new Node()},location:{pathname:'/house/home'},window:{addEventListener(){}},customElements:{get:()=>false},
     loadCardHelpers(){controlsStarted=true;return controls;},navigation:{focusRestorer:()=>()=>{},haptic(){}},mountLocationSettings(){return()=>{};},AbortController,structuredClone,readDashboardSettings,validateDashboardSettings,saveDashboardSettings,updateDashboardShortcuts,moveNavbarRoute,queueMicrotask};
   vm.runInNewContext(source+';globalThis.openSettings=openDashboardSettings;',context);
   return {root,open:()=>context.openSettings(root,{}),started:()=>settingsStarted&&controlsStarted,resolveSettings,rejectSettings,
@@ -206,4 +206,29 @@ test('one add selector creates an expanded mapping with required configuration a
  add.change({area:'office'});assert.throws(validate,/current room mappings/);const office=forms.find(form=>form.data.area==='office');removeMapping(office);assert.doesNotThrow(validate);assert.equal(Object.hasOwn(draft.navbar.current_room.rooms,'office'),false);
  const personAdd=forms.find(form=>form.schema.length===1&&form.schema[0].name==='person');personAdd.change({person:'person.alex'});const person=forms.find(form=>form.data.person==='person.alex');assert.equal(person.host.hidden,false);assert.throws(validate,/current room mappings/);person.change({person:'person.alex',area_sensor:'sensor.area'});assert.doesNotThrow(validate);assert.deepEqual(draft.navbar.current_room.people,{'person.alex':{area_sensor:'sensor.area'}});
  assert.deepEqual(draft.navbar.current_room.opaque,[]);
+});
+
+test('appearance is optional, scoped to the dashboard and protected against concurrent saves', async () => {
+  const document = {views:[{path:'home',theme:'Custom'}],marao:{version:1,navbar:{routes:[]},future:{keep:false}}};
+  const source = structuredClone(document);
+  const draft = {...document.marao, appearance:'nocturne'};
+  let stored = structuredClone(document), writes = 0;
+  const hass = {user:{is_admin:true},callWS:async message => {
+    assert.equal(message.url_path,'marao-dashboard');
+    if (message.type==='lovelace/config') return structuredClone(stored);
+    assert.equal(message.type,'lovelace/config/save');
+    writes++;
+    stored = structuredClone(message.config);
+  }};
+  await saveDashboardSettings(hass,'marao-dashboard',document,draft,()=>true);
+  assert.deepEqual(readDashboardSettings(stored),draft);
+  assert.deepEqual(document,source);
+  await assert.rejects(saveDashboardSettings(hass,'marao-dashboard',document,document.marao,()=>true),/settings_stale/);
+  assert.equal(writes,1);
+  const next = await saveDashboardSettings(hass,'marao-dashboard',stored,{...draft,appearance:'original'},()=>true);
+  assert.deepEqual(next,{...source,marao:{...source.marao,appearance:'original'}});
+  for (const appearance of [null,'night',{},true]) {
+    assert.throws(()=>patchDashboardSettings(document,{...draft,appearance}),/appearance/);
+  }
+  assert.equal(writes,2);
 });

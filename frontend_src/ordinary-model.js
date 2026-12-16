@@ -200,6 +200,10 @@ export function convertOrdinaryDocument(text, context = {}) {
   walk(legacy.compiled.views[0], value => { if (value?.type === 'custom:marao-navbar-card') navbar = value; });
   const settings = { version: 1, navbar: { routes: (navbar?.routes || []).map(route => { const next = { ...copy(route), path: route.url || route.path }; delete next.url; return next; }) } };
   for (const key of ['show_cache_reset', 'show_editor_button']) if (own(source, key)) settings[key] = source[key];
+  if (own(source, 'appearance')) {
+    settings.appearance = source.appearance;
+    mappings.push({source:'$.appearance', target:'$.marao.appearance', disposition:'active'});
+  }
   const sourceText = input.sourceText || (input.kind === 'source' ? text : JSON.stringify(input.document));
   const origin = { version: ORDINARY_MIGRATION_VERSION, source_kind: input.kind, source_version: legacy.fromVersion,
     original_source: sourceText, original_document: copy(input.document), supplements: copy(context.supplements || []),

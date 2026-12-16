@@ -1,4 +1,12 @@
 export const SETTINGS_VERSION = 1;
+export const DASHBOARD_APPEARANCES = Object.freeze(['original', 'nocturne']);
+export const DEFAULT_DASHBOARD_APPEARANCE = DASHBOARD_APPEARANCES[0];
+
+export function validateDashboardAppearance(settings) {
+  if (Object.hasOwn(settings, 'appearance') && !DASHBOARD_APPEARANCES.includes(settings.appearance)) {
+    throw new Error('Unsupported Marao dashboard appearance.');
+  }
+}
 export const dashboardShortcutKeys = ['show_cache_reset', 'show_editor_button'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -10,6 +18,7 @@ export function updateDashboardShortcuts(settings, values) {
 
 export function validateSettings(value, locationError) {
   if (!object(value) || value.version !== SETTINGS_VERSION) throw new Error('Unsupported Marao dashboard settings version.');
+  validateDashboardAppearance(value);
   if (!object(value.navbar) || !Array.isArray(value.navbar.routes)) throw new Error('Marao navigation requires a route list.');
   for (const route of value.navbar.routes) {
     if (!object(route) || typeof (route.url || route.path) !== 'string' || !(route.url || route.path).trim()

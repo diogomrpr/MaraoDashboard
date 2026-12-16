@@ -158,3 +158,12 @@ test('inline generic media and removed popup links fail preflight without source
  input.pages[0].sections[0].entities[0].variables.media_display='popup';assert.doesNotThrow(()=>compileDashboard(input));
  input.pages[0].sections[0].entities[0].variables.media_display='bad';assert.throws(()=>compileDashboard(input),/Popup or On dashboard/);
 });
+
+test('compiled dashboards preserve the appearance, explicit navigation and custom view theme',()=>{
+  const themed={...source,appearance:'nocturne',show_cache_reset:false};
+  const compiled=compileDashboard(themed);
+  assert.deepEqual(compiled.marao,{version:1,appearance:'nocturne',navbar:{routes:[]},show_cache_reset:false});
+  assert.equal(Object.hasOwn(compiled.views[0],'theme'),false);
+  assert.equal(compileDashboard({...themed,theme:'Custom'}).views[0].theme,'Custom');
+  assert.throws(()=>compileDashboard({...themed,appearance:'invalid'}),/appearance/);
+});

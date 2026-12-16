@@ -1,3 +1,30 @@
+export const DASHBOARD_THEME_CHANGED = 'marao-dashboard-theme-changed';
+
+// Reconcile only the inline declarations this owner still controls. Remember
+// relinquished keys until the owner ends so a mode switch preserves user edits.
+export function reconcileThemeProperties(style, owned, next) {
+  for (const [key, entry] of owned) {
+    if (!entry) continue;
+    if (style.getPropertyValue(key) !== entry.applied || style.getPropertyPriority(key) !== entry.appliedPriority) {
+      owned.set(key, null);
+    } else if (!next.has(key)) {
+      if (entry.value) style.setProperty(key, entry.value, entry.priority);
+      else style.removeProperty(key);
+      owned.delete(key);
+    }
+  }
+  for (const [key, value] of next) {
+    const previous = owned.get(key);
+    if (previous === null || previous?.applied === value) continue;
+    const current = style.getPropertyValue(key);
+    const entry = previous ?? {value: current, priority: style.getPropertyPriority(key)};
+    if (current !== value) style.setProperty(key, value);
+    entry.applied = style.getPropertyValue(key);
+    entry.appliedPriority = style.getPropertyPriority(key);
+    owned.set(key, entry);
+  }
+}
+
 // HA custom editors receive the dashboard document directly; runtime roots expose a wrapper.
 export function nativeDashboardConfig(context) {
   return context?.rawConfig || context?.config || (Array.isArray(context?.views)?context:undefined);
