@@ -1,9 +1,8 @@
 export const SETTINGS_VERSION = 1;
-export const DASHBOARD_APPEARANCES = Object.freeze(['original', 'nocturne']);
-export const DEFAULT_DASHBOARD_APPEARANCE = DASHBOARD_APPEARANCES[0];
 
+// Validate the retired 0.45 setting only to preserve existing dashboards on save.
 export function validateDashboardAppearance(settings) {
-  if (Object.hasOwn(settings, 'appearance') && !DASHBOARD_APPEARANCES.includes(settings.appearance)) {
+  if (Object.hasOwn(settings, 'appearance') && !['original', 'nocturne'].includes(settings.appearance)) {
     throw new Error('Unsupported Marao dashboard appearance.');
   }
 }

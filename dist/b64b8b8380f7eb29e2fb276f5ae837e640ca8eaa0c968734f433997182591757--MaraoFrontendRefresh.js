@@ -1,0 +1,11 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./b64b8b8380f7eb29e2fb276f5ae837e640ca8eaa0c968734f433997182591757--MaraoCore.js')).core;
+if (core.identity !== 'b64b8b8380f7eb29e2fb276f5ae837e640ca8eaa0c968734f433997182591757') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoFrontendRefresh.js");
+const binding0 = module["NAVBAR_HOLD_MS"];
+const binding1 = module["bindNavbarRefresh"];
+const binding2 = module["cleanFrontendRefreshURL"];
+const binding3 = module["clearFrontendCaches"];
+const binding4 = module["frontendRefreshInProgress"];
+const binding5 = module["frontendRefreshURL"];
+const binding6 = module["refreshFrontend"];
+export {binding0 as NAVBAR_HOLD_MS, binding1 as bindNavbarRefresh, binding2 as cleanFrontendRefreshURL, binding3 as clearFrontendCaches, binding4 as frontendRefreshInProgress, binding5 as frontendRefreshURL, binding6 as refreshFrontend};

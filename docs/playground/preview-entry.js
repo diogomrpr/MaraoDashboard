@@ -1,4 +1,4 @@
-import {DASHBOARD_APPEARANCES, SETTINGS_VERSION} from '../../frontend_src/dashboard-settings-validation.js';
+import {SETTINGS_VERSION} from '../../frontend_src/dashboard-settings-validation.js';
 import {createSimulation} from './simulation.js';
 import {browserEnvironment,safePreviewData,cameraImage} from './preview-assets.js';
 import icons from 'virtual:preview-icons';
@@ -104,11 +104,9 @@ async function render(message){
   const dashboard=clone(message.dashboard||message.scenario?.dashboard||defaultDashboard());
   const navbar = message.config.type === 'custom:marao-navbar-card'
     ? {...safePreviewData(message.config),show_cache_reset:false,show_editor_button:false} : null;
-  const previewAppearance = DASHBOARD_APPEARANCES.includes(message.appearance);
-  const useDashboardHost = previewAppearance || Boolean(dashboard.marao) || Boolean(dashboardHost && navbar);
+  const useDashboardHost = Boolean(dashboard.marao) || Boolean(dashboardHost && navbar);
   if (useDashboardHost) {
     dashboard.marao = {version:SETTINGS_VERSION,navbar:{routes:[]},...dashboard.marao};
-    if (previewAppearance) dashboard.marao.appearance = message.appearance;
     if (navbar) {
       dashboard.marao.navbar = {...dashboard.marao.navbar,...navbar};
       dashboard.marao.show_cache_reset = false;

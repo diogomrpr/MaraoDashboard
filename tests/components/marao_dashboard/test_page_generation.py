@@ -509,7 +509,7 @@ def test_optional_event_columns_forward_without_rewriting_omitted_defaults():
             camera_popup_stream("camera.front", {"event_columns": value})
 
 
-def test_dashboard_appearance_preserves_omission_routes_and_unrelated_settings(tmp_path):
+def test_legacy_dashboard_appearance_preserves_omission_routes_and_view_themes(tmp_path):
     import yaml
 
     source = {**deepcopy(SOURCE), "theme": "Custom", "show_cache_reset": False}
@@ -531,7 +531,7 @@ def test_dashboard_appearance_preserves_omission_routes_and_unrelated_settings(t
         assert source == before
     del source["theme"]
     g.write_dashboard({**source, "appearance": "nocturne"}, tmp_path)
-    assert "theme:" not in (root / "views/pages/home.yaml").read_text()
+    assert "theme: Marao Dashboard" in (root / "views/pages/home.yaml").read_text()
     saved = (root / "dashboard.yaml").read_bytes()
     for invalid in ("unknown", None, {}, 1):
         with pytest.raises(ValueError, match="appearance"):

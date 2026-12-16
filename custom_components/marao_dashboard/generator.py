@@ -955,7 +955,7 @@ def write_dashboard(
             resolved, dashboard_key, language
         ),
     }
-    # Match the native compiler. Omission keeps legacy dashboards byte-compatible.
+    # Preserve 0.45 metadata as in the native compiler, independently of the view theme.
     if "appearance" in resolved:
         navbar = plain_files["components/navigation/navbar.yaml"]["cards"][0]
         plain_files["dashboard.yaml"]["marao"] = {
@@ -967,9 +967,6 @@ def write_dashboard(
     for relative_path, view in card_files.items():
         if relative_path.startswith("views/"):
             view.setdefault("theme", resolved["theme"])
-            # Let the dashboard own its colors. Retain deliberate other HA themes.
-            if resolved.get("appearance") == "nocturne" and view["theme"] == BASE_DASHBOARD_THEME:
-                del view["theme"]
 
     old_manifest = _load_generation_manifest(output_dir)
     custom_cards = _preflight_custom_cards(

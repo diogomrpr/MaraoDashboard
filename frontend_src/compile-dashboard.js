@@ -73,7 +73,7 @@ export function compileDashboard(input, { entities = [], areas = [], roomEntitie
     cards.push(...sheets, copy(navbar));
     const full = page._sections.flatMap(section => section.ordered_cards).find(card => card.template === 'md_floor_plan_card' && card.variables.full_page);
     const theme = page.theme || config.theme;
-    return { title: name(page), path: page.path, ...(full ? {type:'panel',cards:[{type:'vertical-stack',cards:[pageCard(full), ...sheets, copy(navbar)]}]} : {cards}), ...pick(page, ['icon', 'subview']), ...(config.appearance === 'nocturne' && theme === 'Marao Dashboard' ? {} : {theme}) };
+    return { title: name(page), path: page.path, ...(full ? {type:'panel',cards:[{type:'vertical-stack',cards:[pageCard(full), ...sheets, copy(navbar)]}]} : {cards}), ...pick(page, ['icon', 'subview']), theme };
   });
   const rewrite = value => {
     if (rawCards.has(value)) return copy(value);
@@ -83,6 +83,7 @@ export function compileDashboard(input, { entities = [], areas = [], roomEntitie
     return Object.fromEntries(Object.entries(value).map(([key,item]) => [key,key === 'type' && typeof item === 'string' ? aliases[item] || item : rewrite(item)]));
   };
   const result = rewrite({ title: config.name, views });
+  // Keep the 0.45 metadata for round trips without affecting the view theme.
   if (own(config, 'appearance')) {
     result.marao = {version: SETTINGS_VERSION, appearance: config.appearance, navbar: {routes: copy(routes)}, ...pick(config, dashboardShortcutKeys)};
   }

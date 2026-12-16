@@ -171,8 +171,7 @@ export function createHistoryChart(container, initial) {
   const draw = () => {
     if (destroyed || !inViewport || drawError || plot.hidden || canvas.hidden) return;
     const bounds=plot.getBoundingClientRect();if(bounds.width<=0||bounds.height<=0)return;
-    const computed=getComputedStyle(root), tone=computed.color || '#263338', grid=computed.getPropertyValue('--marao-chart-grid').trim() || computed.getPropertyValue('--divider-color').trim() || '#7B8C91';
-    const stroke = parseFloat(computed.getPropertyValue('--marao-chart-stroke')) || 2;
+    const computed=getComputedStyle(root), tone=computed.color || '#263338', grid=computed.getPropertyValue('--divider-color').trim() || '#7B8C91';
     const color=options.color || options.series?.[0]?.color || computed.getPropertyValue('--primary-color').trim() || '#506F79';
     const trace=readableColor(color);
     const data=options.bars ? visible.map((sample,index)=>({x:midpoint(sample,index),y:sample.value}))
@@ -191,13 +190,13 @@ export function createHistoryChart(container, initial) {
       ...(options.bars&&options.interval==='day'?{day:'numeric'}:currentRange.end-currentRange.start>2*86400000?{month:'short',day:'numeric'}:{hour:'2-digit',minute:'2-digit'})});
     const datasets=options.bars ? [{type:'bar',data,backgroundColor:visible.map(sample=>sample.time===selectedTime?trace:chartColor(trace).alpha(.45).rgbString()),
       borderColor:visible.map(sample=>sample.time===selectedTime?tone:trace),borderWidth:visible.map(sample=>sample.time===selectedTime?2:0),borderRadius:3,borderSkipped:false,barPercentage:.78,categoryPercentage:1,maxBarThickness:28}]
-      : [{type:'line',data,borderColor:trace,backgroundColor:chartColor(trace).alpha(.12).rgbString(),borderWidth:options.showLine===false?0:stroke,fill:options.showFill!==false?'origin':false,
+      : [{type:'line',data,borderColor:trace,backgroundColor:chartColor(trace).alpha(.12).rgbString(),borderWidth:options.showLine===false?0:2,fill:options.showFill!==false?'origin':false,
       pointRadius:data.filter(point=>point.y!==null).length===1?4:0,pointBackgroundColor:trace,spanGaps:false,tension:0,stepped:options.stepped||false},
       {type:'line',data:selectedPoint,borderColor:trace,backgroundColor:trace,showLine:false,pointRadius:5,pointBorderColor:tone,pointBorderWidth:1}];
     if(options.power)for(const [index,item] of (options.series||[]).entries()){
       if(!index)continue;
       const points=reduceSamples((item.samples||[]).filter(sample=>sample.time>=currentRange.start&&sample.time<=currentRange.end),Math.max(32,Math.floor(bounds.width*2))).map(sample=>({x:sample.time,y:sample.value}));
-      datasets.push({type:'line',data:holdLastState(points),borderColor:item.color?readableColor(item.color):seriesColor(index),borderWidth:stroke,pointRadius:0,spanGaps:false,tension:0,stepped:true,fill:false});
+      datasets.push({type:'line',data:holdLastState(points),borderColor:item.color?readableColor(item.color):seriesColor(index),borderWidth:2,pointRadius:0,spanGaps:false,tension:0,stepped:true,fill:false});
     }
     const chartOptions={responsive:true,maintainAspectRatio:false,animation:false,parsing:false,normalized:true,devicePixelRatio:Math.min(globalThis.devicePixelRatio||1,3),events:['click'],
       onClick:event=>{

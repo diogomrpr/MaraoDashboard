@@ -4,14 +4,12 @@ class DesignGallery extends HTMLElement {
   this.abort?.abort();this.abort=new AbortController();const signal=this.abort.signal;
   this.scenarios=JSON.parse(this.querySelector('[data-design-scenarios]').textContent);
   this.language=this.querySelector('[data-design-language]');this.width=this.querySelector('[data-design-width]');
-  this.appearance=this.querySelector('[data-design-appearance]');
   this.frames=[...this.querySelectorAll('[data-scenario-id]')].map((section,i)=>({section,node:section.querySelector('iframe'),status:section.querySelector('[data-frame-status]'),scenario:this.scenarios[i],token:crypto.randomUUID(),sequence:0,ready:false,reserve:160}));
   const schedule=()=>{cancelAnimationFrame(this.tick);this.tick=requestAnimationFrame(()=>this.reconcile());};
   window.addEventListener('message',event=>this.message(event),{signal});
   this.geometry=new ResizeObserver(schedule);this.geometry.observe(this);
   for(const f of this.frames){f.node.addEventListener('load',()=>{f.ready=false;if(f.node.hasAttribute('src'))f.node.contentWindow.postMessage({channel:'marao-playground',type:'hello'},'*');},{signal});}
   this.language.addEventListener('change',()=>{const locale=this.language.value;this.lang=locale;this.language.setAttribute('aria-label',locale==='pt'?'Idioma do cartão':'Card language');this.width.setAttribute('aria-label',locale==='pt'?'Largura do cartão':'Card width');this.querySelectorAll('[data-en]').forEach(n=>n.textContent=n.dataset[locale]);for(const f of this.frames)this.send(f);},{signal});
-  this.appearance?.addEventListener('change',()=>{for(const f of this.frames)this.send(f);},{signal});
   this.width.addEventListener('change',()=>this.style.setProperty('--design-width',this.width.value+'px'),{signal});
   this.theme=new MutationObserver(()=>{for(const f of this.frames)this.send(f);});this.theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   window.addEventListener('scroll',schedule,{signal,passive:true});
@@ -27,7 +25,7 @@ class DesignGallery extends HTMLElement {
  }
  send(f){
   if(!f.ready)return;f.sequence++;f.node.dataset.rendered='false';delete f.node.dataset.error;f.status.textContent=this.language.value==='pt'?'A carregar…':'Loading…';
-  f.node.contentWindow.postMessage({channel:'marao-playground',type:'render',token:f.token,id:f.sequence,config:f.scenario.config,states:f.scenario.states,scenario:f.scenario,dashboard:f.scenario.dashboard,appearance:this.appearance?.value,theme:document.documentElement.dataset.theme==='light'?'light':'dark',language:this.language.value},'*');
+  f.node.contentWindow.postMessage({channel:'marao-playground',type:'render',token:f.token,id:f.sequence,config:f.scenario.config,states:f.scenario.states,scenario:f.scenario,dashboard:f.scenario.dashboard,theme:document.documentElement.dataset.theme==='light'?'light':'dark',language:this.language.value},'*');
  }
  message(event){
   const f=this.frames.find(f=>f.node.contentWindow===event.source);if(!f||!f.node.hasAttribute('src')||event.data?.channel!=='marao-playground')return;

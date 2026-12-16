@@ -1,4 +1,4 @@
-import {DASHBOARD_APPEARANCES, validateDashboardAppearance} from './dashboard-settings-validation.js';
+import {validateDashboardAppearance} from './dashboard-settings-validation.js';
 import {climateConfigError} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
 import {cameraOptionsError} from '../custom_components/marao_dashboard/frontend/MaraoCameraOptions.js';
 import {peopleError,sectionsError} from '../custom_components/marao_dashboard/frontend/MaraoCollections.js';
@@ -964,7 +964,6 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
       name: { type: "string", minLength: 1, description: "Dashboard title." },
       slug: { type: "string", description: "URL-safe dashboard identifier." },
       theme: { type: "string" },
-      appearance: { enum: DASHBOARD_APPEARANCES },
       icon: { type: "string" },
       ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key, label]) => [key, { type: "boolean", description: `${label} on the main page when explicitly enabled.` }])),
       navigation: {

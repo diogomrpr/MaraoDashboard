@@ -257,7 +257,7 @@ test('historical HACS startup awaiting both immutable entries completes and inst
   assert.ok(customElements.get('ll-strategy-dashboard-marao-dashboard'));
 });
 
-test('Nocturne follows host mode, updates mounted cards and restores the original palette on exit', t=>{
+test('Original follows host mode, updates mounted cards and restores host properties on exit', t=>{
   const previous=globalThis.window;
   globalThis.window={MaraoFrontendPackage:{}};
   t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;});
@@ -272,23 +272,19 @@ test('Nocturne follows host mode, updates mounted cards and restores the origina
   const dark={themes:{darkMode:true}}, light={themes:{darkMode:false}};
   host.style.setProperty('--lovelace-background','owner','important');
   host.addEventListener('marao-dashboard-theme-changed',()=>applyTheme(card,dark));
-  setDashboardTheme(host,dark,'nocturne');
+  setDashboardTheme(host,dark,true);
   applyTheme(other,dark);
-  assert.equal(card.style.getPropertyValue('--color-green'),'#5EC557');
-  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-background'),'#F3F7F5');
+  assert.equal(card.style.getPropertyValue('--color-green'),'#39755B');
+  assert.equal(card.style.getPropertyValue('--primary-color'),'#A6C2CB');
   assert.equal(other.style.getPropertyValue('--color-green'),'#39755B');
   host.style.setProperty('--icon-color','custom','important');
-  setDashboardTheme(host,light,'nocturne');
-  assert.equal(card.style.getPropertyValue('--color-green'),'#266A35');
+  setDashboardTheme(host,light,true);
+  assert.equal(card.style.getPropertyValue('--primary-color'),'#506F79');
+  assert.equal(other.style.getPropertyValue('--primary-color'),'#A6C2CB');
   assert.equal(host.style.getPropertyValue('--icon-color'),'custom');
-  setDashboardTheme(host,light,'original');
-  assert.equal(card.style.getPropertyValue('--color-green'),'#39755B');
-  assert.equal(card.style.getPropertyValue('--marao-glass-filter'),'');
+  setDashboardTheme(host,dark,false);
   assert.equal(host.style.getPropertyValue('--lovelace-background'),'owner');
   assert.equal(host.style.getPropertyPriority('--lovelace-background'),'important');
-  setDashboardTheme(host,dark,'nocturne');
-  setDashboardTheme(host,dark,null);
-  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-color'),'');
   assert.equal(host.style.getPropertyValue('--primary-color'),'');
   assert.equal(host.style.getPropertyValue('--icon-color'),'custom');
 });

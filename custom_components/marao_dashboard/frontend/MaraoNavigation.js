@@ -478,14 +478,11 @@ export class MaraoNavbarCard extends BaseElement {
       .touch-barrier{position:fixed;z-index:1000;inset:auto 0 0;height:calc(60px + ${bottom});pointer-events:auto;touch-action:none}
       :host([data-preview]) .touch-barrier{display:none}
       .surface{pointer-events:auto;display:flex;gap:clamp(2px,.5vw,4px);box-sizing:border-box;padding:6px 10px;border-radius:999px;background:var(--ha-card-background,var(--card-background-color));box-shadow:0 8px 30px rgba(0,0,0,.22)}
-      @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-        .surface{background:var(--marao-glass-surface,var(--ha-card-background,var(--card-background-color)));-webkit-backdrop-filter:var(--marao-glass-filter,none);backdrop-filter:var(--marao-glass-filter,none)}
-      }
       .nav{touch-action:pan-y pinch-zoom;position:fixed;z-index:1001;left:var(--marao-navbar-left,50%);bottom:${bottom};transform:translateX(-50%);flex-wrap:nowrap;justify-content:center;width:max-content;max-width:var(--marao-navbar-width,calc(100vw - 24px - ${safeArea("left")} - ${safeArea("right")}));height:60px}
       :host([data-preview]) .nav{position:relative;left:var(--marao-navbar-preview-left,50%);bottom:auto;margin:12px 0}
       a,button{display:grid;place-items:center;box-sizing:border-box;flex:0 0 48px;min-width:48px;width:48px;height:48px;aspect-ratio:1 / 1;align-self:center;justify-self:center;padding:0;border:0;color:var(--icon-color,var(--primary-text-color));background:transparent;text-decoration:none;border-radius:50%;font:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}
-      .active{color:var(--marao-navigation-selected-color,var(--text-primary-color,var(--active-text-color)));background:var(--marao-navigation-selected-background,var(--primary-color))}
-      .nav[data-indicator]::before{content:"";position:absolute;pointer-events:none;top:6px;left:0;width:48px;height:48px;border-radius:50%;background:var(--marao-navigation-selected-background,var(--primary-color));transform:translateX(var(--marao-selection-x));transition:transform 320ms ${routeGlideEase}}
+      .active{color:var(--text-primary-color,var(--active-text-color));background:var(--primary-color)}
+      .nav[data-indicator]::before{content:"";position:absolute;pointer-events:none;top:6px;left:0;width:48px;height:48px;border-radius:50%;background:var(--primary-color);transform:translateX(var(--marao-selection-x));transition:transform 320ms ${routeGlideEase}}
       .nav[data-indicator] button{position:relative;z-index:1}
       .nav[data-indicator] .active{background:transparent}
       a:focus,button:focus{outline:none}[aria-disabled=true]{cursor:default}ha-icon{--mdc-icon-size:26px}
@@ -801,7 +798,7 @@ function configuredNavbar(root) {
 }
 // Ordinary native dashboards own one surface independently of view/card mounting.
 export function setDashboardNavigation(root, config, settings) {
-  if (settings !== undefined) themeModule.setDashboardTheme?.(root, root.hass, settings?.appearance ?? (settings ? 'original' : undefined));
+  if (settings !== undefined) themeModule.setDashboardTheme?.(root, root.hass, Boolean(settings));
   let record = navigationOwners.get(root);
   if (record && !navigationRecordActive(record)) {
     releaseNavigation(record);
@@ -827,7 +824,7 @@ function copyNavigationTheme(host, surface) {
   const style = host ? getComputedStyle(host) : null;
   const copied = navigationThemeCopies.get(surface) ?? new Map();
   const next = new Map();
-  for (const key of ['--ha-card-background','--card-background-color','--primary-text-color','--primary-color','--text-primary-color','--icon-color','--active-text-color','--font-size-primary','--font-weight-primary','--primary-font-family','--marao-navigation-selected-background','--marao-navigation-selected-color','--marao-glass-surface','--marao-glass-filter']) {
+  for (const key of ['--ha-card-background','--card-background-color','--primary-text-color','--primary-color','--text-primary-color','--icon-color','--active-text-color','--font-size-primary','--font-weight-primary','--primary-font-family']) {
     const value = style?.getPropertyValue(key);
     if (value?.trim()) next.set(key, value);
   }

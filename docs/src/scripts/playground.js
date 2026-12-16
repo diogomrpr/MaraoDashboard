@@ -17,7 +17,7 @@ class MaraoPlayground extends HTMLElement{
     }
     this.querySelector('[data-toggle-playground]').addEventListener('click',()=>this.setEditing(!this.hasAttribute('data-editing')),{signal});
     this.querySelector('[data-scenario]').addEventListener('change',()=>this.reset(),{signal});
-    for(const name of ['appearance','theme','language'])this.querySelector(`[data-${name}]`).addEventListener('change',()=>this.send(),{signal});
+    for(const name of ['theme','language'])this.querySelector(`[data-${name}]`).addEventListener('change',()=>this.send(),{signal});
     this.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{
       this.querySelectorAll('marao-setting-picker').forEach(picker=>picker.close(false));
       this.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===button)));
@@ -107,7 +107,7 @@ class MaraoPlayground extends HTMLElement{
   }
   send(){
     if(!this.ready || this.invalid)return;
-    this.frame.contentWindow.postMessage({channel:'marao-playground',type:'render',token:this.token,id:++this.sequence,config:this.config,states:bindPreviewEntities(this.config,this.scenario.config,this.scenario.states),scenario:this.scenario,appearance:this.querySelector('[data-appearance]').value,theme:this.querySelector('[data-theme]').value,language:this.querySelector('[data-language]').value,dashboard:this.scenario.dashboard},'*');
+    this.frame.contentWindow.postMessage({channel:'marao-playground',type:'render',token:this.token,id:++this.sequence,config:this.config,states:bindPreviewEntities(this.config,this.scenario.config,this.scenario.states),scenario:this.scenario,theme:this.querySelector('[data-theme]').value,language:this.querySelector('[data-language]').value,dashboard:this.scenario.dashboard},'*');
   }
 }
 if(!customElements.get('marao-playground'))customElements.define('marao-playground',MaraoPlayground);
