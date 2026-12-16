@@ -386,7 +386,13 @@ runtime or replace the repository quality contract and application checks.
   instance's logs locally, keeping credentials and private data out of reports.
 - **Old UI appears in preview:** save the edit and wait for sync/browser refresh,
   or reopen preview; inspect its served-asset diagnostics. Watch runs only while open.
-- **Old UI appears after deployment:** rerun explicit sync and refresh the browser. The loaded
+- **Old UI appears after deployment:** reopen the dashboard after a verified sync. On the
+  disposable instance, a versioned YAML registration uses a build-specific
+  `hacstag` so clients fetch new code even if the package version stays the same.
+  The installer records the managed URL in its deployment receipt, checks the
+  registered script and reloads resources only when that URL changes. An
+  external registration change stops automatic edits. Other registrations stay
+  unmanaged. The loaded
   frontend must match the verified native package identity or legacy workspace
   fingerprint. Clear the device's Home Assistant frontend cache only if a refresh
   still leaves an old session.
