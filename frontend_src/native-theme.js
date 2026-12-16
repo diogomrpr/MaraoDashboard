@@ -62,7 +62,12 @@ export function applyTheme(root, hass) {
 
 export function setDashboardTheme(root, hass, appearance) {
   const previous = dashboardThemes.get(root);
-  const mode = hass?.themes?.darkMode ? 'dark' : 'light';
+  // A disposable design build can preview one palette on one dashboard.
+  // Normal packages always follow the client's Home Assistant preference.
+  const preview = typeof MARAO_NOCTURNE_PREVIEW_PATH === 'string' && MARAO_NOCTURNE_PREVIEW_PATH;
+  const darkPreview = preview && appearance === 'nocturne'
+    && (root.panel?.url_path || root.panel?.config?.url_path || globalThis.location?.pathname?.split('/')[1]) === preview;
+  const mode = darkPreview || hass?.themes?.darkMode ? 'dark' : 'light';
   if (appearance) {
     dashboardThemes.set(root, {appearance, mode});
     applyTheme(root, hass);

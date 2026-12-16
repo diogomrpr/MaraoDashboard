@@ -34,7 +34,7 @@ Object.setPrototypeOf(AssetURL, globalThis.URL);
 `;
 }
 
-async function buildCore(frontend, files, mediaHashes) {
+async function buildCore(frontend, files, mediaHashes, {nocturnePreviewPath = ''} = {}) {
   const options = {absWorkingDir:frontend, bundle:true, write:false, format:'esm', platform:'browser', target:'es2022', legalComments:'eof'};
   const scan = await esbuild.build({...options, entryPoints:coreRoots, outdir:'out', metafile:true});
   const coreFiles = new Set(files.filter(file => file.endsWith('.js') && Object.hasOwn(scan.metafile.inputs, file)));
@@ -74,6 +74,7 @@ if (globalThis.window) {
     fs.writeFileSync(inject, assetResolver(files, mediaHashes, 'MARAO_RELEASE.identity') + '\nexport {AssetURL as URL};\n');
     const bundle = await esbuild.build({
       ...options, stdin:{contents:source, resolveDir:frontend}, inject:[inject], minify:true, metafile:true,
+      define:{MARAO_NOCTURNE_PREVIEW_PATH:JSON.stringify(nocturnePreviewPath)},
       plugins:[{name:'marao-core-module-urls', setup(build) {
         build.onLoad({filter:/\.js$/}, async args => {
           const file = path.relative(frontend, args.path).split(path.sep).join('/');

@@ -20,7 +20,7 @@ async function buildConverter(destination = path.join(root,'ha-test/.cache/nativ
   return destination;
 }
 
-async function buildFrontend(destination = path.join(root,'ha-test/.cache/native-frontend'), version = JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version) {
+async function buildFrontend(destination = path.join(root,'ha-test/.cache/native-frontend'), version = JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version, options) {
   const {assertPackageBoundary} = require('./build-hacs-dist.cjs');
   const {buildAuthoring,authoringFiles}=require('./build-authoring.cjs');
   const authoringRoot=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'marao-authoring-'));
@@ -48,7 +48,7 @@ async function buildFrontend(destination = path.join(root,'ha-test/.cache/native
       mediaHashes.set(file, crypto.createHash('sha256').update(bytes).digest('hex'));
     }
   }
-  const {code:coreCode, coreFiles} = await buildCore(frontend, files, mediaHashes);
+  const {code:coreCode, coreFiles} = await buildCore(frontend, files, mediaHashes, options);
   digest.update(coreCode).update(fs.readFileSync(require.resolve('./build-frontend-core.cjs')));
   const identity = digest.digest('hex');
   fs.rmSync(destination,{recursive:true,force:true});

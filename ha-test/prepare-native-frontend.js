@@ -172,7 +172,11 @@ async function prepareNativeFrontend(config,state,dependencies={}) {
   const editorIdentity=client.fingerprint(path.join(root,'frontend_src'));
   (dependencies.build || buildEditor)(root);
   const {buildFrontend}=require('../frontend_src/build-native.cjs');
-  const candidate=await (dependencies.buildFrontend || buildFrontend)();
+  // Opt in for a single preview installation. Never change the HA user profile,
+  // the saved dashboard, or a release package to review a dark design.
+  const darkPreview = process.env.MARAO_NOCTURNE_DARK_PREVIEW === '1';
+  const candidate=await (dependencies.buildFrontend || buildFrontend)(undefined,undefined,
+    darkPreview ? {nocturnePreviewPath:'marao-dashboard'} : undefined);
   const runtimeIdentity=client.fingerprint(path.join(root,'custom_components/marao_dashboard/frontend'));
   const frontendRoot=path.join(candidate.destination,'dist'), assets=localHashes(frontendRoot), installed=frontendHashes(config,destination,ssh);
   const sidecars = hacsSidecars(frontendRoot, assets);

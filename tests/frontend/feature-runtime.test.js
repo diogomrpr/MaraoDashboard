@@ -70,3 +70,48 @@ test('ordinary cameras participate in preload only on explicit dashboard opt-in,
     {marao_popup:{family:'md_camera_card'}, cards:[camera('detail',true)]}]});
   assert.deepEqual([...cameras.values()].map(card => card.entity), ['camera.shown']);
 });
+
+test('disposable Nocturne preview renders dark cards on a light client only on the chosen dashboard', async t => {
+  const {buildFrontend} = await import('../../frontend_src/build-native.cjs');
+  const fs = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {pathToFileURL} = await import('node:url');
+  const directory = await fs.mkdtemp(join(tmpdir(), 'marao-nocturne-'));
+  const previous = {window:globalThis.window, MutationObserver:globalThis.MutationObserver};
+  t.after(async () => {
+    Object.assign(globalThis, previous);
+    await fs.rm(directory, {recursive:true, force:true});
+  });
+  const {identity} = await buildFrontend(directory, undefined, {nocturnePreviewPath:'marao-dashboard'});
+  const {core} = await import(pathToFileURL(join(directory,'dist',identity+'--MaraoCore.js')));
+  const theme = await core.loadCoreModule('MaraoTheme.js');
+  globalThis.window = {MaraoFrontendPackage:{identity}};
+  globalThis.MutationObserver = class {observe(){} disconnect(){}};
+  const light = {themes:{darkMode:false}};
+  const values = new Map(), attributes = new Map();
+  const host = Object.assign(new EventTarget(), {
+    localName:'hui-root', panel:{url_path:'marao-dashboard'},
+    style:{getPropertyValue:key=>values.get(key) || '',getPropertyPriority:()=>'',
+      setProperty:(key,value)=>values.set(key,value),removeProperty:key=>values.delete(key)}
+  });
+  const card = {localName:'marao-card', nativeOwner:host, _config:{template:'md_climate_card'},
+    getAttribute:key=>attributes.get(key),setAttribute:(key,value)=>attributes.set(key,value),
+    removeAttribute:key=>attributes.delete(key)};
+  card.shadowRoot = {host:card,children:[],adoptedStyleSheets:[],querySelector:()=>null,querySelectorAll:()=>[],
+    ownerDocument:{defaultView:{CSSStyleSheet:class {replaceSync(css){this.css=css;}}}}};
+  const stop = theme.watchNocturne(card);
+  theme.setDashboardTheme(host,light,'nocturne');
+  assert.equal(values.get('--lovelace-background'),'#090909');
+  assert.equal(attributes.get('data-nd-template'),'md_climate_card');
+  assert.match(card.shadowRoot.adoptedStyleSheets[0].css,/\.body\.climate-card/);
+  assert.equal(light.themes.darkMode,false);
+  theme.setDashboardTheme(host,light,'original');
+  assert.equal(card.shadowRoot.adoptedStyleSheets.length,0);
+  assert.equal(values.get('--primary-color'),'#506F79');
+  host.panel.url_path='other-dashboard';
+  theme.setDashboardTheme(host,light,'nocturne');
+  assert.equal(card.shadowRoot.adoptedStyleSheets.length,0);
+  assert.equal(values.get('--ha-card-background'),'#FAFCFB');
+  stop();
+});

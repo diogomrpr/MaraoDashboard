@@ -44,6 +44,13 @@ function attribute(node, key, value) {
   else if (node.getAttribute(key) !== value) node.setAttribute(key, value);
 }
 
+// Use the gallery's outline equivalents for ordinary domain defaults.
+// Keep explicit icons, device-class artwork and safety state indicators.
+const outlines = new Map(Object.entries({
+  light:'lightbulb', switch:'power-socket-eu', person:'account', sensor:'eye',
+  climate:'thermostat', fan:'fan', media_player:'television', scene:'palette',
+}));
+
 function identify(root) {
   const host = root.host;
   if (host?.localName === 'marao-card') {
@@ -56,7 +63,9 @@ function identify(root) {
     attribute(host, 'data-nd-hvac', state?.attributes?.hvac_action || state?.state);
   }
   for (const icon of root.querySelectorAll('ha-state-icon')) {
-    attribute(icon, 'data-nd-icon', icon.stateObj?.attributes?.icon);
+    const state = icon.stateObj;
+    const fallback = !state?.attributes?.device_class && outlines.get(state?.entity_id?.split('.')[0]);
+    attribute(icon, 'data-nd-icon', icon.getAttribute('icon') || state?.attributes?.icon || (fallback && 'mdi:' + fallback));
   }
 }
 

@@ -386,6 +386,11 @@ runtime or replace the repository quality contract and application checks.
   instance's logs locally, keeping credentials and private data out of reports.
 - **Old UI appears in preview:** save the edit and wait for sync/browser refresh,
   or reopen preview; inspect its served-asset diagnostics. Watch runs only while open.
+- **Review Nocturne dark from a light client** by prefixing the approved
+  `npm run card:apply` command with `MARAO_NOCTURNE_DARK_PREVIEW=1`.
+  Only the disposable build for `/marao-dashboard` previews Nocturne in dark
+  mode. Original still follows the client. A normal installation returns
+  Nocturne to the client preference and preserves all saved settings.
 - **Old UI appears after deployment:** reopen the dashboard after a verified sync. On the
   disposable instance, a versioned YAML registration uses a build-specific
   `hacstag` so clients fetch new code even if the package version stays the same.
