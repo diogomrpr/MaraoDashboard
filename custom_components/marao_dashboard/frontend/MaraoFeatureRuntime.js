@@ -1,4 +1,5 @@
 import {languageCode} from './MaraoLocale.js';
+import {watchNocturne} from './MaraoTheme.js';
 import {cameraEventsStub, refreshCardMetadata} from './MaraoNativeCardMetadata.js';
 
 const query = new URL(import.meta.url).search;
@@ -28,11 +29,17 @@ class MaraoSpecialtyCard extends Element {
   get nativeOwner() { return this._owner; }
   getCardSize() { return this.constructor.feature.size(this._config); }
   connectedCallback() {
+    if (!this.shadowRoot) this.attachShadow({mode:'open'});
     if (!this._config && this.localName === 'marao-state-timeline-card' && this.hasAttribute('entity')) {
       this._config = {entity:this.getAttribute('entity'), name:decodeURIComponent(this.getAttribute('data-name') || '')};
       this._hass ??= this.getRootNode()?.host?._hass;
     }
     this._mount();
+    this._stopNocturne = watchNocturne(this);
+  }
+  disconnectedCallback() {
+    this._stopNocturne?.();
+    this._stopNocturne = null;
   }
   async _mount() {
     if (!this.isConnected || !this._config || this._card || this._loading) return;

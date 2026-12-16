@@ -1,11 +1,37 @@
 import theme from '../custom_components/marao_dashboard/frontend/themes/MaraoDashboard/marao-dashboard.yaml';
 import {DASHBOARD_THEME_CHANGED, findNativeHost, reconcileThemeProperties} from '../custom_components/marao_dashboard/frontend/MaraoNativeContext.js';
+import {enableNocturne, releaseNocturne} from './nocturne/presentation.js';
 
+export {releaseNocturne};
 const originals = new WeakMap();
 const dashboardThemes = new WeakMap();
 
+export function syncNocturne(surface, owner) {
+  const dashboard = dashboardThemes.get(findNativeHost(owner));
+  if (dashboard?.appearance === 'nocturne' && dashboard.mode === 'dark') enableNocturne(surface);
+  else releaseNocturne(surface);
+}
+
+// Gallery cards, specialty hosts and navigation may also mount directly
+// in a view, without a catalog wrapper to forward theme changes.
+export function watchNocturne(surface, owner = surface, onChange) {
+  const host = findNativeHost(owner);
+  if (!host) return;
+  const changed = () => {
+    syncNocturne(surface, host);
+    onChange?.(host);
+  };
+  host.addEventListener?.(DASHBOARD_THEME_CHANGED, changed);
+  syncNocturne(surface, host);
+  return () => {
+    host.removeEventListener?.(DASHBOARD_THEME_CHANGED, changed);
+    releaseNocturne(surface);
+  };
+}
+
 export function releaseTheme(root) {
   if (dashboardThemes.has(root)) return;
+  releaseNocturne(root);
   const saved = originals.get(root);
   if (!saved) return;
   reconcileThemeProperties(root.style, saved, new Map());
@@ -30,6 +56,8 @@ export function applyTheme(root, hass) {
   let saved = originals.get(root);
   if (!saved) { saved = new Map(); originals.set(root, saved); }
   reconcileThemeProperties(root.style, saved, tokens);
+  if (root !== host) syncNocturne(root, host);
+  else releaseNocturne(root);
 }
 
 export function setDashboardTheme(root, hass, appearance) {

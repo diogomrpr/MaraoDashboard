@@ -7,7 +7,7 @@ import * as mdi from '@mdi/js';
 import {parse} from 'yaml';
 
 const docs=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=path.dirname(docs),frontend=path.join(root,'custom_components/marao_dashboard/frontend');
-const mime={'.svg':'image/svg+xml','.png':'image/png','.ttf':'font/ttf','.css':'text/css','.woff2':'font/woff2'};
+const mime={'.jpg':'image/jpeg','.svg':'image/svg+xml','.png':'image/png','.ttf':'font/ttf','.css':'text/css','.woff2':'font/woff2'};
 const dataURL=async filename=>`data:${mime[path.extname(filename)]||'application/octet-stream'};base64,${(await fs.readFile(filename)).toString('base64')}`;
 const staticImport=/import\(new URL\((`[^`]+`|'[^']+'|"[^"]+")(?:\s*\+\s*new URL\(import\.meta\.url\)\.search)?,\s*import\.meta\.url\)(?:\.href)?\)/g;
 // Retryable runtime imports assign their URL before adding a retry parameter.
@@ -51,6 +51,10 @@ export async function buildPreview({design=false,published=false}={}){
         // Their offline implementations are already included in this frame.
         source=source.replace(/\bimport\(url\)/g,loadBundledFile);
       }
+      if(['presentation.js','MaraoTheme.js'].includes(path.basename(args.path))){
+        const forest=await dataURL(path.join(frontend,'brand/nocturne-forest.jpg'));
+        source=source.replace(/new URL\(['"]\.\/brand\/nocturne-forest\.jpg['"],\s*import\.meta\.url\)\.href/g,JSON.stringify(forest));
+      }
       if(path.basename(args.path)==='MaraoCards.js'){
         const files=await fs.readdir(path.join(frontend,'media-apps')),images={};
         for(const file of files)if(/\.(png|svg)$/.test(file))images[file]=await dataURL(path.join(frontend,'media-apps',file));
@@ -73,7 +77,7 @@ export async function buildPreview({design=false,published=false}={}){
     });
     builder.onResolve({filter:/^\.\/Marao\w+\.js$/},args=>({path:path.join(frontend,path.basename(args.path))}));
   }};
-  const result=await build({entryPoints:[path.join(docs,'playground/preview-entry.js')],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'eof',plugins:[plugin],define:{__MARAO_VERSION__:JSON.stringify(version),__MARAO_DESIGN_PREVIEW__:JSON.stringify(design)},logLevel:'warning'});
+  const result=await build({entryPoints:[path.join(docs,'playground/preview-entry.js')],bundle:true,loader:{'.css':'text','.jpg':'dataurl'},write:false,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'eof',plugins:[plugin],define:{__MARAO_VERSION__:JSON.stringify(version),__MARAO_DESIGN_PREVIEW__:JSON.stringify(design)},logLevel:'warning'});
   const script=result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
   const externalImport=script.search(/\bimport\s*\(/);
   if(externalImport!==-1)throw new Error('Preview contains an unbundled runtime import: '+script.slice(externalImport,externalImport+220));

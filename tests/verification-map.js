@@ -177,6 +177,7 @@ const rules = [
   [/^(?:frontend_src\/(?:dashboard-settings(?:-dialog|-validation)?|popup-sync|native-bootstrap|native-card-(?:metadata|language|data)|native-cards|card-composition|native-card-editor|card-form-tools|dashboard-migration-settings|migration-archive(?:-store)?|recovery-hash|ordinary-model|ordinary-provenance|ordinary-session|ordinary-migration-ui|legacy-model)\.js|tests\/frontend\/(?:dashboard-settings|migration-archive(?:-store)?|ordinary-[\w-]+|native-cards|native-card-editor|native-bootstrap|card-composition)\.test\.js)$/, ['native-source', 'navbar']],
   [/^custom_components\/marao_dashboard\/frontend\/MaraoDishwasherControls\.js$/, ['security', 'scroll']],
   [/^frontend_src\/native-card-data-plugin\.cjs$/, ['native-source', 'packaging']],
+  [/^frontend_src\/nocturne\//, ['native-source']],
   [/^frontend_src\/frontend-entry\.js$/, ['native-source', 'navbar-startup']],
   [/^frontend_src\/build-frontend-core\.cjs$/, ['packaging', 'native-source', 'navbar-startup']],
   [/^custom_components\/marao_dashboard\/frontend\/Marao(?:FeatureRuntime|RuntimeCore|NavbarReady)\.js$/, ['native-source', 'navbar-startup']],

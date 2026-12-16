@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {applyTheme,releaseTheme,setDashboardTheme} from '../../custom_components/marao_dashboard/frontend/MaraoTheme.js';
+import {applyTheme,releaseTheme,setDashboardTheme,watchNocturne} from '../../custom_components/marao_dashboard/frontend/MaraoTheme.js';
 const {buildFrontend} = createRequire(import.meta.url)('../../frontend_src/build-native.cjs');
 
 test('native theme stays scoped, switches modes and restores prior styles without erasing another writer', () => {
@@ -173,7 +173,7 @@ test('duplicate frontend entries share one core and fetch only each requested fe
     whenDefined(tag) {assert.equal(tag, 'home-assistant'); registryWait.resolve(); return registryReady.promise;},
   };
   const source = file => new URL('../../custom_components/marao_dashboard/frontend/' + file, import.meta.url);
-  for (const file of ['MaraoFeatureRuntime.js','MaraoLocale.js']) fs.copyFileSync(source(file),path.join(directory,file));
+  for (const file of ['MaraoFeatureRuntime.js','MaraoLocale.js','MaraoTheme.js']) fs.copyFileSync(source(file),path.join(directory,file));
   fs.writeFileSync(path.join(directory,'MaraoNativeCardMetadata.js'), 'export function cameraEventsStub() {} export function refreshCardMetadata() {}');
   const nativeName = 'a'.repeat(64) + '--MaraoDashboard.js';
   for (const name of [nativeName,'MaraoDashboard.js']) fs.copyFileSync(source('MaraoDashboard.js'), path.join(directory,name));
@@ -269,16 +269,35 @@ test('Nocturne follows host mode, updates mounted cards and restores the origina
   }
   const host=Object.assign(surface(),{localName:'hui-root'});
   const card=Object.assign(surface(),{nativeOwner:host}), other=surface();
+  const previousObserver=globalThis.MutationObserver;
+  globalThis.MutationObserver=class { observe(){} disconnect(){} };
+  t.after(()=>{if(previousObserver===undefined)delete globalThis.MutationObserver;else globalThis.MutationObserver=previousObserver;});
+  const ownerDocument={defaultView:{CSSStyleSheet:class {replaceSync(text){this.text=text;}}}};
+  const existing={};
+  for (const element of [card, other, host]) element.shadowRoot={
+    ownerDocument,host:element,adoptedStyleSheets:[existing],children:[],querySelectorAll:()=>[]
+  };
   const dark={themes:{darkMode:true}}, light={themes:{darkMode:false}};
+  const direct=Object.assign(surface(),{nativeOwner:host});
+  direct.shadowRoot={...card.shadowRoot,host:direct};
+  const stop=watchNocturne(direct);
   host.style.setProperty('--lovelace-background','owner','important');
   host.addEventListener('marao-dashboard-theme-changed',()=>applyTheme(card,dark));
   setDashboardTheme(host,dark,'nocturne');
   applyTheme(other,dark);
-  assert.equal(card.style.getPropertyValue('--color-green'),'#5EC557');
-  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-background'),'#F3F7F5');
+  assert.deepEqual(host.shadowRoot.adoptedStyleSheets,[existing]);
+  assert.deepEqual(other.shadowRoot.adoptedStyleSheets,[existing]);
+  assert.equal(card.shadowRoot.adoptedStyleSheets.length,2);
+  assert.equal(direct.shadowRoot.adoptedStyleSheets[1],card.shadowRoot.adoptedStyleSheets[1]);
+  stop();
+  assert.deepEqual(direct.shadowRoot.adoptedStyleSheets,[existing]);
+  assert.match(card.shadowRoot.adoptedStyleSheets[1].text,/\.climate-card/);
+  assert.equal(card.style.getPropertyValue('--color-green'),'#a4e47d');
+  assert.equal(card.style.getPropertyValue('--marao-navigation-selected-background'),'#ececea');
   assert.equal(other.style.getPropertyValue('--color-green'),'#39755B');
   host.style.setProperty('--icon-color','custom','important');
   setDashboardTheme(host,light,'nocturne');
+  assert.deepEqual(card.shadowRoot.adoptedStyleSheets,[existing]);
   assert.equal(card.style.getPropertyValue('--color-green'),'#266A35');
   assert.equal(host.style.getPropertyValue('--icon-color'),'custom');
   setDashboardTheme(host,light,'original');
@@ -287,7 +306,12 @@ test('Nocturne follows host mode, updates mounted cards and restores the origina
   assert.equal(host.style.getPropertyValue('--lovelace-background'),'owner');
   assert.equal(host.style.getPropertyPriority('--lovelace-background'),'important');
   setDashboardTheme(host,dark,'nocturne');
+  setDashboardTheme(host,dark,'original');
+  assert.deepEqual(card.shadowRoot.adoptedStyleSheets,[existing]);
+  assert.equal(card.style.getPropertyValue('--color-green'),other.style.getPropertyValue('--color-green'));
+  setDashboardTheme(host,dark,'nocturne');
   setDashboardTheme(host,dark,null);
+  assert.deepEqual(card.shadowRoot.adoptedStyleSheets,[existing]);
   assert.equal(card.style.getPropertyValue('--marao-navigation-selected-color'),'');
   assert.equal(host.style.getPropertyValue('--primary-color'),'');
   assert.equal(host.style.getPropertyValue('--icon-color'),'custom');

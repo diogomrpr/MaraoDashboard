@@ -56,7 +56,7 @@ async function build() {
     const result = await esbuild.build({
       entryPoints: Object.fromEntries(Object.entries(entries).map(([name, file]) => [name, path.join(repoRoot, 'frontend_src', file)])),
       bundle: true, entryNames: '[name]', assetNames: 'assets/[name]-[hash]', format: 'esm', legalComments: 'eof',
-      loader: {'.ttf': 'file'}, minify: true, metafile: true, outdir: outputRoot, platform: 'browser', target: 'es2022',
+      loader: {'.ttf': 'file', '.css': 'text'}, minify: true, metafile: true, outdir: outputRoot, platform: 'browser', target: 'es2022',
       plugins: [nativeCardDataPlugin, {
         name: 'marao-owned-assets',
         setup(build) {

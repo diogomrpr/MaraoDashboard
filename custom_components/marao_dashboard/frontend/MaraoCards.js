@@ -1760,16 +1760,14 @@ export class MaraoCard extends BaseElement {
     this._cancelSliderGesture();this._sliderControl?.settle?.();
     if (historyIdentity(this._config) !== historyIdentity(config)) { this._graphRequests.clear(); this._graphHistory.clear(); this._graphErrors.clear(); this._graphOffline = null; this._graphData = null; this._ownedGraphRecords = null; } this._config = { ...config }; if (previousGraph !== this._graphEntity()) this._activeHistoryPopup?._invalidateHistory(); this._actionError = ""; this._mediaError = ""; this._mediaURL = ""; this._actionRequest = (this._actionRequest || 0) + 1; this._subscribeClimate(); this._observeGraph(); this._render();this._syncGenericPopup(); }
   connectedCallback() {
-    this._graphTheme?.abort();
-    const themeHost = findNativeHost(this);
-    this._graphTheme = themeHost ? new AbortController() : null;
-    themeHost?.addEventListener?.(DASHBOARD_THEME_CHANGED, () => {
+    this._stopNocturne?.();
+    this._stopNocturne = navigationModule.watchNocturne(this, this, themeHost => {
       queueMicrotask(() => {
         if (!this.isConnected || findNativeHost(this) !== themeHost) return;
         const card = this.shadowRoot?.querySelector('ha-card');
         if (card) this._syncGraphColor(card, this._config?.variables || {});
       });
-    }, {signal:this._graphTheme.signal});
+    });
     this._stopConnection?.();
     this._stopConnection = observeDashboardConnection(() => this._hass, () => { this.hass = this._hass; });
     this._syncGenericPopup();
@@ -1864,7 +1862,7 @@ export class MaraoCard extends BaseElement {
   }
   get hass() { return this._hass; }
   disconnectedCallback() {
-    this._graphTheme?.abort(); this._graphTheme = null;
+    this._stopNocturne?.(); this._stopNocturne = null;
     this._stopConnection?.();
     if (this._config.template === 'md_light_card') {
       const surface = this.shadowRoot?.querySelector('ha-card');
@@ -3552,8 +3550,8 @@ export class MaraoControlGrid extends BaseElement {
   set preview(value) { this._preview = Boolean(value); this._forward(); }
   set hass(value) { this._hass = value; this._forward(); }
   _forward() { for (const child of this._children) { child.nativeOwner=this.nativeOwner || this; child.preview = this.preview || Boolean(this.nativeOwner?.preview); child.hass = this._hass; } this._layout(); }
-  connectedCallback() { this._stopNativeEditing?.(); this._stopNativeEditing = bindNativeEditing(this, () => this._forward()); if (globalThis.ResizeObserver && !this._layoutObserver) { this._layoutObserver = new ResizeObserver(() => { this._layoutFrame ||= requestAnimationFrame(() => { this._layoutFrame = 0; this._layout(); }); }); this._layoutObserver.observe(this); } if (this._interrupted) { this._interrupted = false; this._ready = this._mount(); } }
-  disconnectedCallback() { this._stopNativeEditing?.(); this._stopNativeEditing = null; this._layoutObserver?.disconnect(); this._layoutObserver = null; if (this._layoutFrame) cancelAnimationFrame(this._layoutFrame); this._layoutFrame = 0; if (this._loading) { this._request++; this._interrupted = true; this._loading = false; } }
+  connectedCallback() { this._stopNocturne = navigationModule.watchNocturne(this); this._stopNativeEditing?.(); this._stopNativeEditing = bindNativeEditing(this, () => this._forward()); if (globalThis.ResizeObserver && !this._layoutObserver) { this._layoutObserver = new ResizeObserver(() => { this._layoutFrame ||= requestAnimationFrame(() => { this._layoutFrame = 0; this._layout(); }); }); this._layoutObserver.observe(this); } if (this._interrupted) { this._interrupted = false; this._ready = this._mount(); } }
+  disconnectedCallback() { this._stopNocturne?.(); this._stopNocturne = null; this._stopNativeEditing?.(); this._stopNativeEditing = null; this._layoutObserver?.disconnect(); this._layoutObserver = null; if (this._layoutFrame) cancelAnimationFrame(this._layoutFrame); this._layoutFrame = 0; if (this._loading) { this._request++; this._interrupted = true; this._loading = false; } }
   _layout() {
     const grid = this.shadowRoot?.querySelector('.control-grid');
     if (!grid || !globalThis.getComputedStyle) return;
@@ -3819,6 +3817,7 @@ export class MaraoPopupCard extends BaseElement {
       if (value.trim()) next.set(property, value);
     }
     reconcileThemeProperties(overlayStyle, copied, next);
+    navigationModule.syncNocturne(this._overlay, this);
   }
   _accessEntity() {
     return this._historyContext || this._message ? '' : accessPopupTarget(this);
@@ -4126,6 +4125,7 @@ export class MaraoPopupCard extends BaseElement {
     this._themeListener?.abort(); this._themeListener = null;
     this._open = false;
     if (this._overlay) {
+      navigationModule.releaseNocturne(this._overlay);
       if (this._copiedTheme) reconcileThemeProperties(this._overlay.style, this._copiedTheme, new Map());
       this._overlay.remove();
       delete this._overlay.nativeOwner;
@@ -4176,8 +4176,8 @@ export class MaraoPowerHistoryCard extends BaseElement {
   }
   get preview() { return Boolean(this._preview || this.nativeOwner?.preview || nativeEditing(this)); }
   set preview(value) { this._preview = Boolean(value); this._sync(); }
-  connectedCallback() { this._stopNativeEditing?.(); this._stopNativeEditing = bindNativeEditing(this, () => this._sync()); this._sync(); }
-  disconnectedCallback() { this._stopNativeEditing?.(); this._stopNativeEditing = null; this._loadId++; this._starting = false; this._failed = false; this._chart?.destroy(); this._chart = null; this.shadowRoot?.replaceChildren(); }
+  connectedCallback() { this._stopNocturne = navigationModule.watchNocturne(this); this._stopNativeEditing?.(); this._stopNativeEditing = bindNativeEditing(this, () => this._sync()); this._sync(); }
+  disconnectedCallback() { this._stopNocturne?.(); this._stopNocturne = null; this._stopNativeEditing?.(); this._stopNativeEditing = null; this._loadId++; this._starting = false; this._failed = false; this._chart?.destroy(); this._chart = null; this.shadowRoot?.replaceChildren(); }
   getCardSize() { return 6; }
   getGridOptions() { return { columns: 12, rows: 'auto' }; }
   _options() {

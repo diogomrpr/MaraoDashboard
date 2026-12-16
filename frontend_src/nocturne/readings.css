@@ -1,0 +1,373 @@
+/* Titles, room controls, weather and readings share the dark palette. */
+ha-card.title-surface {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+ha-card.title-surface .body.title-card .title,
+.marao-group-scope > h3 {
+  font-size: clamp(1.2rem, 5.7cqi, 1.65rem);
+  font-weight: 280;
+  letter-spacing: -.033em;
+  line-height: 1.2;
+}
+ha-card.title-surface .body.title-card { padding: 8px 4px; }
+
+/* Use the runtime light/climate colours as light sources. Never replace the
+   room's optional controls, its custom label, or a neutral fault surface. */
+ha-card[data-room]:not([data-problem]) {
+  background:
+    radial-gradient(ellipse 96% 105% at 15% -16%, color-mix(in srgb, var(--marao-room-light) 44%, transparent), transparent 78%),
+    radial-gradient(ellipse 92% 136% at 105% 105%, color-mix(in srgb, var(--marao-room-climate) 14%, transparent), transparent),
+    linear-gradient(145deg, #1a1a1a, #141414);
+  color: var(--primary-text-color);
+  box-shadow: inset 0 1px 1px #fff2, inset 0 -1px 0 #ffffff09;
+}
+:host([data-nd-active=true]) ha-card[data-room]:not([data-problem]) {
+  background:
+    radial-gradient(ellipse 115% 78% at 25% -5%, #fff8df48, transparent 62%),
+    radial-gradient(ellipse 80% 130% at 102% 105%, color-mix(in srgb, var(--marao-room-climate) 13%, transparent), transparent),
+    linear-gradient(147deg,#434540,#282a28 53%,#1e1f1f);
+  box-shadow: inset 0 1px 1.5px #fff5, inset 0 -5px 12px #fff1;
+}
+ha-card[data-room] .body.room-card:not(.has-problem) {
+  display: grid;
+  grid-template-areas: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%,48px),1fr));
+  grid-template-rows: auto;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  padding: clamp(8px, 7cqi, 21px);
+}
+.room-card:not(.has-problem) .room-bottom { display: contents; }
+.room-card:not(.has-problem) .room-bottom .room-artwork {
+  --room-artwork-size: clamp(28px, 19cqi, 40px);
+  position: static;
+  grid-area: 1 / 1;
+  width: var(--room-artwork-size);
+  height: var(--room-artwork-size);
+  color: var(--primary-text-color);
+  opacity: 1;
+}
+ha-card[data-room]:not([data-problem]):has(> .card-action:enabled) .room-card::before {
+  content: "";
+  grid-area: 1 / -2;
+  justify-self: end;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  clip-path: polygon(20% 10%,90% 10%,90% 80%,83% 80%,83% 22%,12% 93%,7% 88%,78% 17%,20% 17%);
+}
+.body.room-card:not(.has-problem) > :is(.title,.state) {
+  grid-area: auto;
+  grid-column: 1 / -1;
+  color: var(--primary-text-color);
+  font-size: clamp(1rem, 9.5cqi, 1.22rem);
+  font-weight: 295;
+  letter-spacing: -.025em;
+  line-height: 1.23;
+  white-space: normal;
+  height: auto;
+}
+.body.room-card:not(.has-problem) > .state { font-weight: 255; }
+.room-card .room-lights-off {
+  background: var(--nd-control);
+  color: var(--primary-text-color);
+  border: 1px solid var(--nd-line);
+}
+.room-card .room-lights-off.room-climate-off[data-active=true] {
+  background: var(--nd-control);
+  color: var(--color-orange);
+}
+.room-card .room-climate-off[data-active=true]:has([icon="mdi:snowflake"]) { color: var(--color-blue); }
+@container marao-card (max-width: 124px) {
+  ha-card[data-room]:not([data-problem]):has(> .card-action:enabled) .room-card::before { content: none; }
+}
+
+/* One piece of glass for the complete strip. Keep the subgrid so columns
+   still align when labels or units wrap and when icons or names are hidden. */
+ha-card[data-glance]:not([data-problem]) { background: transparent; box-shadow: none; border: 0; }
+.body.glance-card > .title {
+  margin: 0 0 12px;
+  font-size: clamp(1rem,5.25cqi,1.35rem);
+  font-weight: 290;
+  letter-spacing: -.027em;
+}
+.body.glance-card .readings,
+.weather-surface .weather-metrics,
+.weather-surface.weather-station .station-grid {
+  background:
+    radial-gradient(ellipse 75% 64% at 15% 0%, #d1fffc2e, transparent 64%),
+    radial-gradient(ellipse 90% 120% at 82% 0%, #8d9f592f, transparent),
+    linear-gradient(135deg,#c8ded318,#6a776418 60%,#51595028), #181c18a8;
+  -webkit-backdrop-filter: blur(26px) saturate(.62);
+  backdrop-filter: blur(26px) saturate(.62);
+  border-radius: var(--nd-radius);
+  box-shadow: inset 0 1px 1px #fff5, inset 0 -1px 1px #ffffff18, 0 8px 18px #0003;
+}
+.body.glance-card .readings {
+  gap: 4px 0;
+  padding: 8px 4px;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,5.5rem),1fr));
+}
+.body.glance-card .readings .reading {
+  padding: 4px;
+  background: transparent;
+  border-radius: 0;
+  color: var(--primary-text-color);
+  row-gap: 4px;
+}
+.glance-card .reading + .reading::before,
+.weather-metrics > div + div::before {
+  content: "";
+  position: absolute;
+  inset: 12% auto 12% 0;
+  width: 1px;
+  background: #ffffff25;
+}
+.body.glance-card .reading > :is(ha-icon,ha-state-icon,button) {
+  grid-row: 1;
+  background: none;
+  padding: 9px;
+  border: 0;
+  color: inherit;
+  --mdc-icon-size: 30px;
+}
+.body.glance-card .reading:not(.reading-name-hidden) dt {
+  grid-row: -2;
+  color: inherit;
+  font-size: clamp(.88rem, 4.1cqi, 1.125rem);
+  font-weight: 295;
+  letter-spacing: -.03em;
+}
+.body.glance-card .readings .reading dd {
+  grid-row: 2;
+  font-size: clamp(1.15rem, 6.7cqi, 2rem);
+  font-weight: 225;
+  line-height: 1.18;
+  font-variant-numeric: normal;
+  letter-spacing: -.025em;
+}
+.body.glance-card .readings .reading:not(:has(> ha-icon,> ha-state-icon,> button)) dd { grid-row: 1; }
+.body.glance-card .readings .reading.neutral { color: var(--disabled-text-color); }
+
+/* Weather keeps condition-specific artwork and the real station/forecast
+   data. The station grid leaves room for the original wind compass. */
+ha-card.weather-surface:not(.neutral),
+.marao-popup-sheet.marao-weather-popup:not(.neutral) {
+  color: #f9f9f7;
+  background:
+    linear-gradient(90deg, #09100f70, transparent 85%),
+    linear-gradient(180deg,#0b141638,transparent 34%,#090a09ae 100%),
+    url("nocturne-forest.jpg") center 45% / cover no-repeat, #182320;
+}
+ha-card.weather-surface {
+  padding: clamp(16px, 7cqi, 30px);
+  text-shadow: 0 1px 9px #0006;
+}
+.weather-surface:not(.neutral) > .sky { opacity: .46; }
+.weather-surface.night > .sky { background-color: #121b2b90; }
+.weather-surface .weather-head h2 {
+  font-size: clamp(1rem,5.1cqi,1.4rem);
+  font-weight: 285;
+  letter-spacing: -.028em;
+}
+.weather-surface .weather-temperature,
+.forecast-content .forecast-current strong {
+  margin: 6px 0 2px;
+  font-size: clamp(3rem,20cqi,5.75rem);
+  line-height: 1.08;
+  font-weight: 175;
+  letter-spacing: -.032em;
+}
+.weather-surface .weather-temperature small,
+.forecast-content .forecast-current strong small {
+  font-size: .47em;
+  font-weight: 235;
+  margin: .14em 0 0 .11em;
+}
+.weather-surface:is(.cloudy,.overcast) .weather-temperature::after {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: .62em;
+  height: .58em;
+  margin: 0 0 .12em .2em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 25a6 6 0 0 1-.2-12A8.3 8.3 0 0 1 24 12.4 6.3 6.3 0 1 1 24 25z' fill='none' stroke='white' stroke-width='1.2'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.weather-surface .weather-condition {
+  margin: 0;
+  font-weight: 285;
+  font-size: clamp(1rem,4.35cqi,1.2rem);
+  letter-spacing: -.021em;
+}
+.weather-surface .weather-metrics,
+.weather-surface.weather-station .station-grid {
+  margin: 24px clamp(-14px,-3cqi,-4px) clamp(-14px,-3cqi,-4px);
+  padding: 16px 6px;
+  gap: 14px 0;
+}
+.weather-surface .weather-metrics > div {
+  position: relative;
+  flex: 1 1 5.6rem;
+  align-items: center;
+  padding: 0 4px;
+}
+.weather-surface .weather-metrics dt {
+  font-size: clamp(.88rem,4cqi,1.125rem);
+  font-weight: 300;
+  letter-spacing: -.02em;
+  text-align: center;
+}
+.weather-surface .weather-metrics dd {
+  justify-content: center;
+  font-size: clamp(1.36rem,7.8cqi,2rem);
+  font-weight: 213;
+  letter-spacing: -.022em;
+}
+.weather-surface .weather-metrics dd small { font-size: .57em; font-weight: 275; }
+.weather-surface.weather-station .station-grid { padding-top: 21px; }
+.weather-surface.weather-station .station-reading { font-weight: 240; font-size: clamp(1.1rem,5cqi,1.45rem); }
+.weather-surface.weather-station .station-metric > ha-icon { color: inherit; }
+.weather-surface.weather-station .station-unit { font-weight: 330; font-size: .84rem; }
+.forecast-content .tabs,
+.forecast-content .forecast-results li {
+  background: var(--nd-control);
+  border: 1px solid var(--nd-line);
+}
+.forecast-content .tabs button[aria-pressed=true] { color: #131413; font-weight: 430; background: #f3f4f1; }
+.forecast-content .forecast-date strong { font-weight: 335; }
+.forecast-content .forecast-temperature { font-weight: 235; letter-spacing: -.025em; }
+
+/* The host records the renderer template, so these changes do not alter
+   unrelated uses of .state (climate, appliance progress, security, etc.). */
+:host(:is([data-nd-template=md_sensor_card],[data-nd-template=md_base_card],
+          [data-nd-template=md_battery_card],[data-nd-template=md_entity_group_card],
+          [data-nd-template=md_graph_card],[data-nd-template=md_toggle_graph_card]))
+  ha-card:not([data-problem]) .body:not(.icon-only) {
+  padding: clamp(12px,5.6cqi,22px);
+  gap: 7px 8px;
+  min-height: 0;
+}
+:host(:is([data-nd-template=md_sensor_card],[data-nd-template=md_base_card],
+          [data-nd-template=md_battery_card],[data-nd-template=md_entity_group_card],
+          [data-nd-template=md_graph_card],[data-nd-template=md_toggle_graph_card]))
+  .body:not(.icon-only,.has-problem) .title {
+  font-size: clamp(1rem, 5.1cqi, 1.32rem);
+  font-weight: 290;
+  letter-spacing: -.025em;
+}
+:host(:is([data-nd-template=md_sensor_card],[data-nd-template=md_base_card],
+          [data-nd-template=md_battery_card],[data-nd-template=md_graph_card],
+          [data-nd-template=md_toggle_graph_card]))
+  .body:not(.icon-only,.has-problem) .state:not(.placeholder,[role=status]) {
+  height: auto;
+  min-height: 0;
+  white-space: normal;
+  font-size: clamp(1.42rem, 11.6cqi, 3.125rem);
+  font-weight: 208;
+  line-height: 1.15;
+  letter-spacing: -.036em;
+  font-variant-numeric: normal;
+}
+:host([data-nd-template=md_entity_group_card]) .body.navigation-card .state:not(.placeholder) {
+  height: auto;
+  white-space: normal;
+  font-size: clamp(1.05rem,6.6cqi,1.58rem);
+  font-weight: 265;
+  letter-spacing: -.022em;
+}
+/* Use the same SVG and thresholds as the runtime. Isolate the trace below
+   the reading on dedicated graphs without changing other graph overlays. */
+:host(:is([data-nd-template=md_graph_card],[data-nd-template=md_toggle_graph_card]))
+  ha-card:not([data-problem]) > .graph-background:not(:empty) {
+  order: 2;
+  position: relative;
+  inset: auto;
+  align-self: center;
+  width: 90%;
+  height: clamp(72px,29cqi,132px);
+  margin: 0 0 5cqi;
+  opacity: .9;
+  background: repeating-linear-gradient(to bottom,#ffffff1e 0 1px,transparent 1px 25%);
+  border-bottom: 1px solid var(--nd-line);
+}
+ha-card > .graph-background .line {
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+ha-card > .graph-background .fill { opacity: .1; }
+@container marao-card (max-width: 226px) {
+  :host(:is([data-nd-template=md_sensor_card],[data-nd-template=md_base_card],
+            [data-nd-template=md_battery_card],[data-nd-template=md_entity_group_card],
+            [data-nd-template=md_graph_card],[data-nd-template=md_toggle_graph_card]))
+    ha-card:not([data-problem]) .body:not(.icon-only,.standard-control) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: 'icon' 'title' 'state' 'climate' 'control';
+    grid-template-rows: auto;
+    row-gap: 5px;
+  }
+  .body.formatted-reading:not(.standard-control) > .formatted-values { grid-area: state; }
+  .body.formatted-reading:not(.standard-control) > .icon { margin-inline-start: 0; }
+}
+
+/* Real daily/monthly consumption and cost summaries, including the sticky
+   date switch in the expanded chart. Long dates and currency amounts wrap. */
+.surface[data-history-state]:has(> .period):not([data-problem]) {
+  position: relative;
+  gap: 7px;
+  border: 1px solid var(--nd-line);
+  border-radius: var(--nd-radius);
+  background: linear-gradient(140deg,#1b1b1b,#151515 62%,#181818);
+  box-shadow: inset 0 1px 0 #ffffff0a;
+  padding: clamp(12px,5.8cqi,24px);
+}
+.surface[data-history-state] > h2 {
+  font-size: clamp(1rem,5.3cqi,1.35rem);
+  font-weight: 300;
+  letter-spacing: -.03em;
+}
+.surface[data-history-state] > .value,
+.surface[data-history-state] > .period {
+  white-space: normal;
+  height: auto;
+  letter-spacing: -.022em;
+  line-height: 1.16;
+}
+.surface[data-history-state] > .value {
+  font-size: clamp(1.45rem,12.4cqi,3.55rem);
+  font-weight: 200;
+}
+.surface[data-history-state] > .period {
+  font-size: clamp(.94rem,4.2cqi,1.125rem);
+  font-weight: 300;
+}
+.surface[data-history-state] > .period-nav {
+  border-radius: var(--nd-radius);
+  padding: 6px;
+  box-sizing: border-box;
+  background: #1e201fef;
+  border: 1px solid var(--nd-line);
+  margin-bottom: 12px;
+}
+.surface .period-nav strong { font-weight: 325; }
+.surface .period-nav button {
+  background: var(--nd-control);
+  border: 1px solid var(--nd-line);
+}
+.marao-group-scope .marao-group-actions button {
+  font-weight: 340;
+  font-size: clamp(1rem, 4.4cqi, 1.16rem);
+  background: var(--nd-control);
+  color: var(--primary-text-color);
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--nd-line);
+}
+.marao-group-scope .marao-group-actions button:disabled { color: var(--disabled-text-color); }
+.marao-group-scope .marao-group-action-icon { background: transparent; }
+.marao-group-actions [data-group-action=on]:enabled .marao-group-action-icon { color: var(--color-green); }
+.marao-group-actions [data-group-action=off]:enabled .marao-group-action-icon { color: var(--color-red); }

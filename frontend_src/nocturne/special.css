@@ -1,0 +1,312 @@
+/* Specialty surfaces, including children mounted inside detail sheets. */
+.people h2,
+.cycle-sheet h3,
+.marao-activity h3,
+:host(marao-plex-watch-card) .shelf-heading h3,
+:host(marao-state-timeline-card-renderer) header h2,
+:host(marao-schedules-runtime-renderer) h2,
+:host(marao-floor-plan-card-renderer) header h2,
+:host(marao-camera-events-card-renderer) .heading h2,
+ha-card[data-camera-card] .body.camera-card > .title {
+  font-size: max(1.12rem, 4.9 * var(--nd-unit));
+  line-height: 1.25;
+  font-weight: 295;
+  letter-spacing: -.033em;
+}
+.people .person-icon,
+.cycle-sheet .cycle-symbol,
+.marao-activity .event-icon,
+:host(marao-camera-events-card-renderer) .event-icon,
+:host(marao-plex-watch-card) .shelf-heading button,
+:host(marao-schedules-runtime-renderer) :is(.modal-close,.add-button),
+:host(marao-floor-plan-card-renderer) [data-lights],
+.body.scene-card .scene-options > button,
+.body .history-control[data-dishwasher-open] {
+  background: var(--nd-control);
+  color: var(--primary-text-color);
+  box-shadow: inset 0 0 0 1px var(--nd-line), inset 0 1px 1px #ffffff0f;
+  font-weight: 325;
+  letter-spacing: -.025em;
+}
+
+/* On media cards the programme is the reading. Retain the supplied artwork
+   and give the foreground text its own contrast even over a white cover. */
+.media-artwork::after {
+  background: linear-gradient(110deg, #090909e8, #0d0e0ec7 53%, #10111286),
+    linear-gradient(0deg, #0b0c0dc9, transparent 80%);
+}
+:host([data-nd-template="md_media_card"]) .body:not(.icon-only) {
+  row-gap: 7px;
+  padding: clamp(14px, 5cqi, 23px);
+}
+:host([data-nd-template="md_media_card"]) .body > .climate:not(.placeholder) {
+  font-size: clamp(1.2rem, 6.35cqi, 1.75rem);
+  font-weight: 255;
+  line-height: 1.22;
+  letter-spacing: -.034em;
+}
+.media-artwork ~ .body :is(.title,.state,.climate) {
+  color: #fafafa;
+  text-shadow: 0 1px 6px #0008;
+}
+.media-artwork ~ .body > .icon {
+  background: #22232770;
+  box-shadow: inset 0 0 0 1px #ffffff3b;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+:host ha-card:has(.media-app-card) {
+  overflow: hidden;
+  border-radius: 22px;
+  box-shadow: inset 0 1px 1px #fff3, 0 5px 15px #0003;
+}
+.body.media-app-card > .icon {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Plex keeps its native horizontal shelves, poster geometry and app artwork. */
+:host(marao-plex-watch-card) .compact .summary {
+  background: radial-gradient(ellipse at 86% 0%, #e9c99723, transparent 68%),
+    linear-gradient(135deg, #242525, #151515 75%);
+  color: var(--primary-text-color);
+  box-shadow: inset 0 1px 1px #fff2;
+}
+:host(marao-plex-watch-card) .summary-title {
+  font-size: max(1.36rem, 6 * var(--nd-unit));
+  font-weight: 260;
+  letter-spacing: -.037em;
+}
+:host(marao-plex-watch-card) .summary-art .poster {
+  border-color: #363637;
+  box-shadow: 0 8px 18px #0006;
+}
+:host(marao-plex-watch-card) .shelf-heading button { border-radius: 50%; }
+:host(marao-plex-watch-card) .items > .item {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  gap: 12px;
+}
+:host(marao-plex-watch-card) .item .poster:not([data-problem]) {
+  border-radius: 16px;
+  background: var(--nd-control);
+  box-shadow: 0 0 0 1px var(--nd-line), 0 3px 8px #0004;
+}
+:host(marao-plex-watch-card) :is(.item span:last-child,.target-name) {
+  font-weight: 345;
+  letter-spacing: -.023em;
+  line-height: 1.34;
+}
+
+/* Cameras keep their full image, native controls and feedback in view. */
+ha-card[data-camera-card] .body.camera-card > .title { padding: 15px 18px; }
+ha-card[data-camera-card] .camera-feedback {
+  background: #121313ce;
+  color: #fff;
+  border-radius: 15px;
+  font-size: max(.88rem, 3.8 * var(--nd-unit));
+  font-weight: 345;
+  letter-spacing: -.014em;
+  line-height: 1.34;
+  padding: 10px 13px;
+  box-shadow: inset 0 0 0 1px var(--nd-line);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+:host(marao-camera-events-card-renderer) ha-card > header {
+  border-radius: var(--nd-radius) var(--nd-radius) 0 0;
+  background: linear-gradient(170deg, #222323, #161616);
+  border-bottom: 1px solid var(--nd-line);
+}
+:host(marao-camera-events-card-renderer) ha-card > main { padding-block-start: 16px; }
+:host(marao-camera-events-card-renderer) .event-row > .event {
+  background: #171718;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--nd-line);
+}
+:host(marao-camera-events-card-renderer) :is(.meta,.detail-meta strong),
+.marao-activity article .event-title {
+  font-size: max(1rem, 4.2 * var(--nd-unit));
+  font-weight: 360;
+  letter-spacing: -.024em;
+  line-height: 1.32;
+}
+.marao-activity article:not(:last-child) .event-rail::after,
+:host(marao-camera-events-card-renderer) .event-row:not(:last-child) .event-rail::after {
+  width: 1px;
+  background: linear-gradient(#ffffff47,#ffffff17);
+}
+.marao-activity .event-time,
+:host(marao-camera-events-card-renderer) .event-time {
+  font-weight: 310;
+  letter-spacing: .01em;
+}
+.marao-activity article .event-body {
+  padding: 4px 0 22px;
+  font-weight: 315;
+  line-height: 1.4;
+}
+
+/* A slim trace leaves the full 48px scrub target intact. */
+:host(marao-state-timeline-card-renderer) ha-card[data-binary="true"]:not([data-problem]) {
+  background: radial-gradient(ellipse at 22% 0%, #c3d6e721, transparent 65%),
+    linear-gradient(145deg, #292e32, #191919);
+  color: var(--primary-text-color);
+  --subtext-color: var(--secondary-text-color);
+}
+:host(marao-state-timeline-card-renderer) .plot {
+  border-color: transparent;
+  background: transparent;
+}
+:host(marao-state-timeline-card-renderer) .plot .segments {
+  inset-block: 10px;
+  border-radius: 9px;
+  background: #ffffff10;
+  box-shadow: inset 0 0 0 1px var(--nd-line);
+}
+:host(marao-state-timeline-card-renderer) .tick i { border-inline-start: 1px dashed #ffffff47; }
+:host(marao-state-timeline-card-renderer) .tick b { font-weight: 270; }
+:host(marao-state-timeline-card-renderer) .plot .cursor { width: 1px; }
+:host(marao-state-timeline-card-renderer) .plot .tooltip {
+  background: #eeeeec;
+  color: #161616;
+  border: 0;
+  border-radius: 14px;
+  font-weight: 385;
+  box-shadow: 0 6px 12px #0004;
+}
+
+/* Household controls. Keep the wash cycle's ring and live values paired. */
+:host([data-nd-template="md_washing_machine_card"]) .body > .state,
+:host([data-nd-template="md_vacuum_card"]) .body > .state,
+:host([data-nd-template="md_dishwasher_card"]) .body > .state,
+.cycle-sheet .cycle-status {
+  font-size: clamp(1.25rem, 6.5cqi, 1.85rem);
+  font-weight: 245;
+  letter-spacing: -.032em;
+  line-height: 1.25;
+}
+.body .dishwasher-readings, .cycle-sheet .dishwasher-readings {
+  gap: 10px;
+  padding-block: 14px;
+  margin-block: 8px;
+  border-block: 1px solid var(--nd-line);
+}
+.dishwasher-stat .dishwasher-indicator {
+  background: var(--nd-control);
+  box-shadow: inset 0 1px 1px #fff1;
+}
+.dishwasher-indicator .dishwasher-ring { stroke-width: 3; }
+.dishwasher-indicator .ring-track { stroke: #ffffff23; }
+.dishwasher-indicator .dishwasher-stat-value, .cycle-sheet .machine-status dd {
+  font-size: max(1.08rem, 4.8 * var(--nd-unit));
+  font-weight: 300;
+  letter-spacing: -.023em;
+}
+.cycle-sheet .cycle-symbol { border-radius: 50%; }
+.cycle-sheet .machine-status div + div {
+  padding-block-start: 8px;
+  border-top: 1px solid var(--nd-line);
+}
+.cycle-sheet .disclosure { font-weight: 365; }
+.cycle-sheet .start:enabled {
+  background: linear-gradient(115deg, #fafafa, #dadbd9);
+  color: #131313;
+  font-weight: 425;
+  border-radius: var(--nd-radius);
+}
+.body .history-control[data-dishwasher-open] {
+  border-radius: var(--nd-radius);
+  margin-block-start: 8px;
+}
+.body .vacuum-actions {
+  margin-block-start: 12px;
+  gap: 5px;
+  padding: 6px;
+  background: #0c0c0c8c;
+  box-shadow: inset 0 0 0 1px var(--nd-line);
+  border-radius: 30px;
+}
+.body .vacuum-actions button[data-vacuum-action] {
+  display: grid;
+  place-items: center;
+  background: var(--nd-control);
+  color: var(--primary-text-color);
+  box-shadow: inset 0 0 0 1px var(--nd-line);
+  border-radius: 24px;
+}
+
+/* People and scene controls share the glass detail language without changing
+   the chosen number of columns or relying on colour to label presence. */
+.people .person-icon { border-radius: 50%; }
+.people .copy { display: grid; gap: 4px; }
+.people .copy strong { font-weight: 345; letter-spacing: -.024em; }
+.people li:not(.person-problem) .copy div {
+  color: var(--secondary-text-color);
+  font-weight: 285;
+  line-height: 1.25;
+}
+.people ul { padding-block-start: 15px; border-top: 1px solid var(--nd-line); }
+.body.scene-card .scene-options > button {
+  border-radius: var(--nd-radius);
+  padding-inline: 16px;
+}
+.body.scene-card:not(.icon-only) > .icon {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The floor plan itself is user artwork. Keep marker position and active
+   lamp colour, including the renderer's explicit contrasting foreground. */
+:host(marao-floor-plan-card-renderer) .canvas {
+  border-radius: 16px;
+  background: linear-gradient(150deg,#242527,#131414);
+}
+:host(marao-floor-plan-card-renderer) .canvas .marker {
+  box-shadow: 0 4px 16px #0006;
+  font-weight: 355;
+}
+:host(marao-floor-plan-card-renderer) .marker:not([aria-pressed="true"]):enabled {
+  background: #161718ed;
+  border: 1px dashed #ffffff86;
+  color: #fff;
+}
+
+/* Schedules use the same frosted panel for new and existing timers. */
+:host(marao-schedules-runtime-renderer) :is(.group,.timer-row,.add-group-section) {
+  border-color: var(--nd-line);
+}
+:host(marao-schedules-runtime-renderer) :is(.group-title,.group-active,.timer) {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+:host(marao-schedules-runtime-renderer) :is(.group-title,.timer-copy) strong {
+  font-size: max(1rem,4.35 * var(--nd-unit));
+  font-weight: 360;
+  letter-spacing: -.024em;
+}
+:host(marao-schedules-runtime-renderer) .group-active[aria-checked="true"] > span:first-child {
+  background: #abdd85;
+}
+:host(marao-schedules-runtime-renderer) dialog {
+  background: var(--nd-glass);
+  color: var(--primary-text-color);
+  box-shadow: inset 0 1px 1px #ffffff6e, 0 12px 42px #0006;
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+}
+:host(marao-schedules-runtime-renderer) dialog::backdrop {
+  background: #0005;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+:host(marao-schedules-runtime-renderer) dialog :is(input:not([type="checkbox"]),select) {
+  background: var(--nd-control);
+  font-weight: 340;
+  box-shadow: inset 0 0 0 1px var(--nd-line);
+  border-radius: 16px;
+}

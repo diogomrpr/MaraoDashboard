@@ -7,9 +7,11 @@ Marao provides coordinated light and dark appearances, Montserrat typography and
 
 ## Choose a dashboard appearance
 
-**Original** is the default. **Marão Nocturne** uses a graphite background, lighter numbers, and a pale navigation indicator in dark mode. Its light palette uses soft green surfaces and a dark navigation indicator. The indicator marks the current page. Device status still comes from Home Assistant.
+**Original** is the default. To try **Marão Nocturne**, sign in as an administrator, hold the floating navbar for two seconds, then open **Marao settings**. Under **Appearance**, select **Marão Nocturne** and save. Choose **Original** the same way to switch back.
 
-As an administrator, hold the floating navbar for two seconds. Open **Marao settings**, choose **Appearance**, select **Marão Nocturne**, and save. Switch back to **Original** the same way. The selection applies to this dashboard, including group details, popups and charts. Both appearances follow Home Assistant's light or dark mode.
+The selection covers every Marao card on this dashboard, including group details, popups, charts and the navbar. You don't need to edit individual cards. Other dashboards keep their own appearance.
+
+Both appearances follow Home Assistant's mode on each device. In dark mode, Nocturne uses graphite surfaces, fine borders and lighter numbers. Room cards pick up a glow from lighting and climate activity, and weather cards use a forest backdrop. In light mode, Nocturne uses soft green surfaces. The current page has a pale navigation indicator in dark mode and a dark one in light mode.
 
 To compare them before saving, open the [Climate example](../../cards/climate/) or the [Climate group example](../../cards/entity-group/). Choose **Appearance** in the playground and switch **Mode** with the same example selected. The playground uses fictional data and leaves your dashboard untouched.
 

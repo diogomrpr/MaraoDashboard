@@ -8,6 +8,7 @@ const [locationModule, refreshModule, updatesModule, themeModule, pressModule, {
 ].map(loadCore));
 const {locationError,locationLabel,locationPreferenceKey,deviceRoomPreferenceKey,readRoomPreference,forgetDeviceRoomPreference,resolveLocation} = locationModule;
 export { locationError };
+export const {syncNocturne, releaseNocturne, watchNocturne} = themeModule;
 const { bindNavbarRefresh, refreshFrontend } = refreshModule;
 const {bindPressFeedback,pressStyles,pressTarget,enterContent,stopContentMotion}=pressModule;
 const routeGlideEase = 'cubic-bezier(.25,.46,.45,.94)';
@@ -279,6 +280,7 @@ export class MaraoNavbarCard extends BaseElement {
   connectedCallback() {
     if (!this._isSurface && !this.preview && ownerRoot(this)) { claimNavigation(this); return; }
     registerFullscreen(this); this._render();
+    if (this._navigationRecord) this._stopNocturne = watchNocturne(this, this._navigationRecord.root);
     this._observer = new ResizeObserver(this._scheduleLayout);
     for (const node of [this, this._view(), this.shadowRoot.querySelector('.bounds'), this.shadowRoot.querySelector('.nav')]) if (node) this._observer.observe(node);
     for (const event of ['location-changed', 'popstate', 'hashchange']) window.addEventListener(event, this._locationChanged);
@@ -303,6 +305,7 @@ export class MaraoNavbarCard extends BaseElement {
     this._pagePress?.destroy();this._pagePress=null;this._press?.destroy();this._press=null;
     this._pageRefresh?.remove();
     if (this._surface) { queueMicrotask(() => syncNavigation(this._surface._navigationRecord)); return; }
+    this._stopNocturne?.(); this._stopNocturne = null;
     if (this._navigationRecord && !this._navigationRecord.root.isConnected) releaseNavigation(this._navigationRecord);
     this._refreshGesture?.destroy();
     this._closeOverflow(false); this._clearDismissGesture(); this._observer?.disconnect(); cancelAnimationFrame(this._frame); this._frame = null;

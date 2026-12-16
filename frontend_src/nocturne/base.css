@@ -1,0 +1,75 @@
+/* Adopted only on Marão-owned surfaces when Nocturne and dark mode are active. */
+:host, .marao-popup-overlay {
+  color-scheme:dark;
+  --nd-unit:min(1vw,4.6px);
+  --nd-line:#ffffff22;
+  --nd-radius:22px;
+  --nd-surface:linear-gradient(145deg,#1b1b1b,#151515 77%,#171717);
+  --nd-control:linear-gradient(145deg,#fff1,#ffffff09),#ffffff05;
+  --nd-glass:radial-gradient(ellipse at 22% -4%,#b4d7d343,transparent 42%),radial-gradient(ellipse at 77% 13%,#81905a36,transparent 58%),linear-gradient(138deg,#242928f5,#202219f0 45%,#151815f9 83%,#1e2118fa);
+  --nd-edge:var(--marao-surface-shadow);
+  font-family:var(--primary-font-family);
+  font-weight:300;
+  letter-spacing:-.025em;
+}
+ha-card{
+  border-radius:var(--nd-radius);
+  box-shadow:var(--nd-edge);
+  letter-spacing:-.026em;
+  font-weight:300;
+}
+ha-card:where(:not([data-climate-detail-surface],.weather-surface):not(:has(.fault-surface,.has-problem,.media-app-card,.title-card))){
+  --marao-card-text-color:#f7f7f6!important;
+  --marao-state-color:#d2d3d0!important;
+  --marao-icon-background:transparent!important;
+  --marao-icon-color:var(--nd-tint,#f6f7f4)!important;
+  background:var(--nd-surface);
+  color:#fafaf8;
+}
+:host([data-nd-active=true]) ha-card:where(:not(.weather-surface,[data-climate-detail-surface]):not(:has(.fault-surface,.has-problem,.media-app-card,.title-card))){
+  --nd-tint:var(--marao-card-background,#f4f4f3);
+  background:radial-gradient(ellipse at 6% -16%,color-mix(in srgb,var(--nd-tint) 14%,transparent),transparent 66%),var(--nd-surface);
+}
+ha-card .title,.body.standard-control .title,.body.cover-card .title,.body.access-close-action>.title{
+  font-size:clamp(1.05rem,5.25cqi,1.42rem);font-weight:303;letter-spacing:-.038em;line-height:1.25;
+}
+ha-card .state,ha-card .climate{font-size:clamp(.94rem,4.25cqi,1.14rem);font-weight:277;line-height:1.32}
+ha-card .icon:not([role="button"]){border-radius:16px;background:transparent}
+ha-card .icon:is(button,[role=button]){border-radius:50%;box-shadow:inset 0 0 0 1px var(--nd-line);background:#ffffff08}
+ha-card .icon :is(ha-icon,ha-state-icon){--mdc-icon-size:clamp(25px,8.7cqi,35px)}
+.body.standard-control,.body.number-card,.body.wallbox-card{padding:clamp(14px,4.7cqi,22px);gap:clamp(10px,4cqi,20px)}
+.body.standard-control .compact-copy {gap:6px;align-self:center}
+.body.standard-control .compact-header{align-items:center}
+.body.standard-control .compact-header>.icon{align-self:center}
+.body:is(.number-card,.wallbox-card) .number-stepper,.number-control .number-stepper:not(.climate-stepper){
+  background:linear-gradient(145deg,#ffffff10,transparent),#1d1e1e;
+  color:#fff;box-shadow:inset 0 0 0 1px #ffffff23;
+}
+.number-stepper:not(.climate-stepper) .number-value{
+  color:inherit;opacity:1;font-size:clamp(1.2rem,7.4cqi,2rem);font-weight:225;letter-spacing:-.025em;
+}
+.number-stepper button{color:inherit}
+.number-stepper :disabled{opacity:.42}
+.body .wallbox-shortcuts button:not([aria-pressed=true]),.body .exhaust-actions button:not(:disabled), .body .cover-actions button:not(:disabled),.alarm-action:not([aria-pressed=true]):not(:disabled), .alarm-body input{
+  background:var(--nd-control);box-shadow:var(--nd-edge);font-weight:320;color:var(--primary-text-color);border-radius:16px;
+}
+.body .wallbox-shortcuts button:disabled,.body .exhaust-actions button:disabled,.body .cover-actions button:disabled,.alarm-action:disabled{opacity:.58}
+.alarm-body .alarm-action button{font-weight:320;letter-spacing:-.024em}
+.body .access-action-caption,.body .access-action-icon{font-weight:285}
+.body .slider-state{font-weight:430;letter-spacing:-.02em}
+.body .slider-thumb{filter:drop-shadow(0 1px 4px #0003)}
+.fault-layout .fault-copy strong{font-weight:340;letter-spacing:-.034em}
+.fault-layout .fault-reason{font-weight:315}
+.marao-popup-overlay{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);background:#05060662}
+.marao-popup-overlay .marao-popup-sheet:not(.weather-surface){
+  border-radius:clamp(24px,8vw,42px) clamp(24px,8vw,42px) 0 0;
+  background:var(--nd-glass)!important;box-shadow:inset 0 1px 1px #fff6,0 -10px 60px #0002;
+  color:#f8f8f6!important;backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);
+}
+.marao-popup-overlay .marao-popup-head h2{color:inherit;font-weight:272;font-size:clamp(1.5rem,6.6vw,2.1rem);letter-spacing:-.042em}
+.marao-popup-overlay .marao-popup-head[data-sheet-grip]::before{height:5px;width:50px;border-radius:4px;opacity:.5}
+.marao-popup-overlay .marao-popup-close{border:1px solid #fff3;background:#ffffff0b;color:inherit;font-weight:250}
+.marao-popup-overlay .marao-popup-content{font-weight:300}
+.nav.surface,.overflow.surface{background:linear-gradient(140deg,#ffffff08,transparent),#171817d9;box-shadow:inset 0 0 0 1px #ffffff24,0 8px 24px #0004}
+.nav.surface[data-indicator]::before{box-shadow:inset 0 1px 2px #ffffffe0,0 3px 8px #0004}
+.nav.surface ha-icon{--mdc-icon-size:25px}

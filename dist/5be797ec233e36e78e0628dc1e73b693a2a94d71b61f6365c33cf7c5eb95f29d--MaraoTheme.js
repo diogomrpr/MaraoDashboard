@@ -1,0 +1,10 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./5be797ec233e36e78e0628dc1e73b693a2a94d71b61f6365c33cf7c5eb95f29d--MaraoCore.js')).core;
+if (core.identity !== '5be797ec233e36e78e0628dc1e73b693a2a94d71b61f6365c33cf7c5eb95f29d') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoTheme.js");
+const binding0 = module["applyTheme"];
+const binding1 = module["releaseNocturne"];
+const binding2 = module["releaseTheme"];
+const binding3 = module["setDashboardTheme"];
+const binding4 = module["syncNocturne"];
+const binding5 = module["watchNocturne"];
+export {binding0 as applyTheme, binding1 as releaseNocturne, binding2 as releaseTheme, binding3 as setDashboardTheme, binding4 as syncNocturne, binding5 as watchNocturne};
