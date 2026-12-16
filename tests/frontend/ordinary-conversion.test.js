@@ -173,3 +173,13 @@ test('recovery integrity works on local HTTP without SubtleCrypto', async () => 
     if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor); else delete globalThis.crypto;
   }
 });
+
+test('ordinary conversion retains the optional dashboard appearance through a saved round trip',()=>{
+  for (const appearance of [undefined,'original','nocturne']) {
+    const input=appearance ? {...source,appearance} : structuredClone(source);
+    const {document}=convert(input);
+    assert.equal(Object.hasOwn(document.marao,'appearance'),!!appearance);
+    assert.equal(document.marao.appearance,appearance);
+    assert.deepEqual(convert(document).document,document);
+  }
+});

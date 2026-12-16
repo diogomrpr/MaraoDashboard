@@ -5,6 +5,16 @@ description: Understand Marao's appearance, language and state feedback.
 
 Marao provides coordinated light and dark appearances, Montserrat typography and touch-first controls. Its cards retain their own appearance on ordinary Home Assistant dashboards. Dashboard-wide shell changes apply only when [Marao settings](../../start/dashboard/) are enabled, and the normal Home Assistant shell returns when you leave.
 
+## Choose a dashboard appearance
+
+**Original** is the default. **Marão Nocturne** uses a graphite background, lighter numbers, and a pale navigation indicator in dark mode. Its light palette uses soft green surfaces and a dark navigation indicator. The indicator marks the current page. Device status still comes from Home Assistant.
+
+As an administrator, hold the floating navbar for two seconds. Open **Marao settings**, choose **Appearance**, select **Marão Nocturne**, and save. Switch back to **Original** the same way. The selection applies to this dashboard, including group details, popups and charts. Both appearances follow Home Assistant's light or dark mode.
+
+To compare them before saving, open the [Climate example](../../cards/climate/) or the [Climate group example](../../cards/entity-group/). Choose **Appearance** in the playground and switch **Mode** with the same example selected. The playground uses fictional data and leaves your dashboard untouched.
+
+## Language
+
 Set **Language** in your Home Assistant profile to use Marao in English or Portuguese (Portugal). Other languages use English for Marao's own interface text. Dates and numbers follow your Home Assistant formatting preferences. Saved card names, custom labels, and names supplied by integrations retain their original spelling.
 
 ## State feedback

@@ -4,8 +4,46 @@ import {createSimulation} from '../../docs/playground/simulation.js';
 import {browserEnvironment,cameraImage,safePreviewData} from '../../docs/playground/preview-assets.js';
 import {fixtureStates} from '../../docs/examples/fixtures.js';
 import {ScheduleSession} from '../../frontend_src/schedule-api.js';
-import {getExample} from '../../docs/examples/manifest.js';
+import {getExample,getScenario} from '../../docs/examples/manifest.js';
 import {browsePlex,plexHome,plexLaunchProblem,plexTarget} from '../../custom_components/marao_dashboard/frontend/MaraoPlexModel.js';
+
+for (const [slug, id] of [['climate', 'countdown'], ['entity-group', 'climates']]) {
+  test(`${slug} countdowns report remaining time, cancel independently and expire on the bound thermostat`, async t => {
+    t.mock.timers.enable({apis:['Date','setTimeout'], now:Date.parse('2026-12-15T12:00:00Z')});
+    const scenario = getScenario(slug, id);
+    const thermostat = slug === 'entity-group' ? scenario.config.entities[0] : scenario.config;
+    const climate = thermostat.entity_id;
+    const {on_timer_entity:on, off_timer_entity:off} = thermostat.variables;
+    const powerRequests = [];
+    const demo = createSimulation({...scenario, onService: call => {
+      if (call.domain === 'climate') powerRequests.push([call.service, call.data.entity_id]);
+    }});
+    t.after(() => demo.dispose());
+    const remaining = helper => (Date.parse(demo.hass.states[helper].attributes.finishes_at) - Date.now()) / 1000;
+
+    await demo.hass.callService('timer', 'start', {entity_id:on, duration:60});
+    await demo.hass.callService('timer', 'start', {entity_id:off, duration:120});
+    assert.equal(demo.hass.states[on].state, 'active');
+    assert.equal(demo.hass.states[off].state, 'active');
+    assert.equal(remaining(on), 60);
+    assert.equal(remaining(off), 120);
+    t.mock.timers.tick(1000);
+    assert.equal(remaining(on), 59);
+
+    await demo.hass.callService('timer', 'cancel', {entity_id:on});
+    assert.equal(demo.hass.states[on].state, 'idle');
+    assert.equal(demo.hass.states[on].attributes.finishes_at, null);
+    assert.equal(demo.hass.states[off].state, 'active');
+    assert.equal(remaining(off), 119);
+    t.mock.timers.tick(119000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(demo.hass.states[on].state, 'idle');
+    assert.equal(demo.hass.states[off].state, 'idle');
+    assert.equal(demo.hass.states[off].attributes.finishes_at, null);
+    assert.equal(demo.hass.states[climate].state, 'off');
+    assert.deepEqual(powerRequests, [['turn_off', climate]]);
+  });
+}
 
 test('Plex galleries use real browse contracts, fictional artwork and visible partial failures',async()=>{
   const example=getExample('plex-library'),source=structuredClone(example.config);

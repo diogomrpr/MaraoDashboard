@@ -43,7 +43,7 @@ Choose **Humidity sensor** to show that sensor's reported percentage on the card
 
 ## Countdown timers
 
-Turn on **Enable countdown timers** to place **On timer** and **Off timer** side by side below the mode button. The temperature selector sits on the right. Tap either idle timer button to expand its hours and minutes wheels from that button to fill the popup below the header. Scroll the wheels or tap a visible value, then tap **Start timer** to start that countdown. Back returns to the thermostat, and × closes the popup. Both discard an unconfirmed time. Each button initially offers 30 minutes and remembers its own last confirmed duration while these details are open.
+Turn on **Enable countdown timers** to place **On timer** and **Off timer** side by side below the mode button. The temperature selector sits on the right. Tap either idle timer button to open the duration picker. It grows from that button’s rounded shape, widening at the top first until it fills the area below the header. Scroll the wheels or tap a visible value, then tap **Start timer** to start the countdown immediately. **Start timer**, Back, and Escape shrink the picker into the button that opened it. Back and Escape discard an unconfirmed time. The header × discards an unconfirmed time and closes the entire popup. With Reduce Motion enabled, the picker opens and returns immediately. Focus returns to the timer button when it is visible and enabled, or to Close otherwise. Each button initially offers 30 minutes and remembers its own last confirmed duration while these details are open.
 
 A running button shows a timer icon and its remaining time. Tap it to cancel that timer immediately. The other timer continues independently. Closing the popup leaves the countdown running in Home Assistant.
 
@@ -114,7 +114,7 @@ Select **Open playground**, then choose a scenario to inspect its configuration 
 | Scenario | What it demonstrates |
 | --- | --- |
 | Default | Try the configured card with fictional devices. |
-| Countdown timers | Tap On timer or Off timer to expand its wheels below the header. Use Back to return or Start timer to confirm. |
+| Countdown timers | Open On timer or Off timer. Try Escape while the picker expands, or use Back once it opens. The picker shrinks into the same button. Start timer begins the countdown immediately and plays the same return animation. |
 | No temperature reading | The measured temperature shows two dashes. Use the switch in place of the target selector to turn the fictional heating on or off. |
 | Partial heating response | An unavailable output never becomes a confirmed success; Off remains accessible. |
 | Heat and off | Idle heat shows an orange border. |

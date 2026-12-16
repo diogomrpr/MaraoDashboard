@@ -1,5 +1,5 @@
 import { languageCode } from '../custom_components/marao_dashboard/frontend/MaraoLocale.js';
-import {findNativeHost,nativeDashboardConfig,nativeEditing} from '../custom_components/marao_dashboard/frontend/MaraoNativeContext.js';
+import {DASHBOARD_THEME_CHANGED,findNativeHost,nativeDashboardConfig,nativeEditing} from '../custom_components/marao_dashboard/frontend/MaraoNativeContext.js';
 import { energyUnits, nativeCardEntries } from './native-card-data.js';
 import { uid } from './schedule-model.js';
 import { composeNativeCard, nativeCardDescriptor, nativeCardType, validateNativeCardConfig } from './card-composition.js';
@@ -219,13 +219,21 @@ export class MaraoNativeCard extends HTMLElementBase {
     if (this._host === host) return;
     this._unbindHost(); this._host = host;
     if (host?.addController && host?.removeController) {
+      this._themeChanged = () => {
+        if (this.isConnected && nativeHost(this) === host) this._theme?.applyTheme(this, this._hass);
+      };
+      host.addEventListener?.(DASHBOARD_THEME_CHANGED, this._themeChanged);
       this._controller = { hostUpdated: () => this._refresh(), hostDisconnected: () => this._forward() };
       host.addController(this._controller);
     }
   }
 
   _unbindHost() {
-    if (this._controller) this._host?.removeController?.(this._controller);
+    if (this._controller) {
+      this._host?.removeController?.(this._controller);
+      this._host?.removeEventListener?.(DASHBOARD_THEME_CHANGED, this._themeChanged);
+    }
+    this._themeChanged = null;
     this._controller = null; this._host = null;
   }
 
@@ -233,6 +241,9 @@ export class MaraoNativeCard extends HTMLElementBase {
     if (this.isConnected) this._theme?.applyTheme(this, this._hass);
     const preview = this.preview;
     this._content.inert = preview;
+    if (this.constructor.template === 'md_climate_card' && this._children[0]) {
+      this._children[0].climateTimerSheet = this._climateTimerSheet;
+    }
     for (const child of this._children) {
       child.climateDetail = this._climateDetail;
       child.nativeOwner = this;
@@ -250,8 +261,11 @@ export class MaraoNativeCard extends HTMLElementBase {
       ? globalThis.window?.MaraoNativeBootstrap?.findHost?.(dashboardRoot) : undefined;
     const dashboard=nativeDashboardConfig((this._host || editorHost)?.lovelace);
     let viewHost=this;while(viewHost&&viewHost.localName!=='hui-view')viewHost=viewHost.parentNode||viewHost.host||viewHost.getRootNode?.()?.host;
-    const currentView=dashboard?.views?.[viewHost?.index ?? this._host?.lovelace?.current_view];
-    this._climateDetail=currentView?.marao_popup?.family==='md_climate_card' && currentView.marao_popup.settings.entity_id===(this._config.entity_id||this._config.entity);
+    const currentView = dashboard?.views?.[viewHost?.index ?? this._host?.lovelace?.current_view];
+    this._climateDetail = currentView?.marao_popup?.family === 'md_climate_card'
+      && currentView.marao_popup.settings?.entity_id === (this._config.entity_id || this._config.entity);
+    this._climateTimerSheet = this._climateDetail && this.constructor.template === 'md_climate_card' && this._config.variables?.enable_timers === true
+      ? viewHost?.closest?.('.marao-popup-sheet') ?? null : null;
     const roomLights = resolveRoomPageLights(this._config.light_source_pages, dashboard);
     let keyEntities, source;
     if (!roomLights && this._config.popup_view) {

@@ -1,6 +1,7 @@
 import {catalog} from './native-model.js';
 import {NATIVE_CARD_TYPES} from './card-composition.js';
 import {nativeCardDefaults} from './native-cards.js';
+import {DASHBOARD_APPEARANCES} from './dashboard-settings-validation.js';
 import {legacyTemplates} from '../custom_components/marao_dashboard/frontend/MaraoNames.js';
 import {cards as documentedCards} from '../docs/examples/manifest.js';
 
@@ -66,7 +67,7 @@ export function buildAuthoringMetadata(packageVersion) {
   for(const type of ['custom:marao-popup-card','custom:marao-summary-actions','custom:marao-control-grid','custom:marao-power-history-card','custom:marao-state-timeline-card','custom:marao-energy-period-card','custom:marao-frigate-events-card','custom:marao-slide-to-open'])cards.push({type,title:'Runtime component',internal:true,notes:['Preserve existing configuration. Managed functional controls belong to their parent.'],schema:{type:'object',required:['type'],properties:{type:{const:type}},additionalProperties:true}});
   const navbar=cards.find(card=>card.type==='custom:marao-navbar-card').schema;
   const settings={type:'object',required:['version','navbar'],properties:{
-    version:{const:1},navbar:{...navbar,required:['routes'],properties:{routes:navbar.properties.routes,current_room:currentRoom}},
+    version:{const:1},appearance:{enum:DASHBOARD_APPEARANCES},navbar:{...navbar,required:['routes'],properties:{routes:navbar.properties.routes,current_room:currentRoom}},
     show_cache_reset:{type:'boolean',description:'Set to true to show the cache reset button on the main page.'},
     show_editor_button:{type:'boolean',description:'Set to true to show the editor button on the main page for administrators with editor access.'},
   },additionalProperties:true};

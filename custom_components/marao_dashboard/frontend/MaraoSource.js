@@ -405,6 +405,9 @@ export function adaptNativeDashboard(source, context = {}) {
   };
   const lights = new Map([...allCards].map(([path, cards]) => [path, cards.flatMap((card,index) => { const binding = context.nativeBindings?.[path]?.[index] ?? card?.entity; return card?.type === 'custom:marao-entity-card' && domain(binding) === 'light' ? [binding] : []; })]));
   const converted = { ...copy(source), config_version: LEGACY_NATIVE_TARGET_VERSION, name: source.title, landing_page: paths[0], navigation: [], pages: [], legacy_storage_dashboard: copy(source) };
+  if (!own(converted, 'appearance') && object(source.marao) && own(source.marao, 'appearance')) {
+    converted.appearance = source.marao.appearance;
+  }
   delete converted.title; delete converted.views;
   for (const view of source.views) {
     const page = { id: view.path, path: view.path, name: view.title || view.path, sections: [], ...Object.fromEntries(['icon', 'theme', 'subview'].filter(key => own(view, key)).map(key => [key, copy(view[key])])) };

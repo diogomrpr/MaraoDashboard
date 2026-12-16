@@ -1,3 +1,4 @@
+import {dashboardShortcutKeys, SETTINGS_VERSION} from './dashboard-settings-validation.js';
 import { MAIN_PAGE_BUTTONS } from './editor-model.js';
 import { copy, domain, object } from '../custom_components/marao_dashboard/frontend/MaraoSource.js';
 import { catalog, normalizeSource, validateSource } from './native-model.js';
@@ -71,7 +72,8 @@ export function compileDashboard(input, { entities = [], areas = [], roomEntitie
     validatePopupLinks(page, [...cards, ...sheets]);
     cards.push(...sheets, copy(navbar));
     const full = page._sections.flatMap(section => section.ordered_cards).find(card => card.template === 'md_floor_plan_card' && card.variables.full_page);
-    return { title: name(page), path: page.path, ...(full ? {type:'panel',cards:[{type:'vertical-stack',cards:[pageCard(full), ...sheets, copy(navbar)]}]} : {cards}), ...pick(page, ['icon', 'subview']), theme: page.theme || config.theme };
+    const theme = page.theme || config.theme;
+    return { title: name(page), path: page.path, ...(full ? {type:'panel',cards:[{type:'vertical-stack',cards:[pageCard(full), ...sheets, copy(navbar)]}]} : {cards}), ...pick(page, ['icon', 'subview']), ...(config.appearance === 'nocturne' && theme === 'Marao Dashboard' ? {} : {theme}) };
   });
   const rewrite = value => {
     if (rawCards.has(value)) return copy(value);
@@ -81,6 +83,9 @@ export function compileDashboard(input, { entities = [], areas = [], roomEntitie
     return Object.fromEntries(Object.entries(value).map(([key,item]) => [key,key === 'type' && typeof item === 'string' ? aliases[item] || item : rewrite(item)]));
   };
   const result = rewrite({ title: config.name, views });
+  if (own(config, 'appearance')) {
+    result.marao = {version: SETTINGS_VERSION, appearance: config.appearance, navbar: {routes: copy(routes)}, ...pick(config, dashboardShortcutKeys)};
+  }
   for (const view of result.views) validatePopupLinks(config.pages.find(page => page.path === view.path),view.cards);
   const assets = (value,path = '$') => {
     if (typeof value === 'string') return rewriteOwnedAssets(value,path,assetBaseURL);

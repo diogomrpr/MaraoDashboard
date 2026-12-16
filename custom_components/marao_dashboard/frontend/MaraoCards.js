@@ -1,12 +1,14 @@
 const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
   ?? (file => import(new URL(`./${file}${new URL(import.meta.url).search}`, import.meta.url)));
-const [rendering, navigationModule, pressModule, cameraOptions, connection] = await Promise.all([
-  'MaraoCardRendering.js', 'MaraoNavigation.js', 'MaraoPressFeedback.js', 'MaraoCameraOptions.js', 'MaraoConnection.js',
+const [rendering, navigationModule, pressModule, cameraOptions, connection, nativeContext] = await Promise.all([
+  'MaraoCardRendering.js', 'MaraoNavigation.js', 'MaraoPressFeedback.js', 'MaraoCameraOptions.js', 'MaraoConnection.js', 'MaraoNativeContext.js',
 ].map(loadCore));
+const {DASHBOARD_THEME_CHANGED, findNativeHost, reconcileThemeProperties} = nativeContext;
 const {
   popupContentError,
   weatherMarkup, styleWeatherPopup,
   climateConfigError, climateHumidity, climateManualState, pausedClimateCountdown, openClimateDurationPicker, openClimateModeView, climatePickerStyles,
+  prepareClimateDurationExit,
   activityTimestamp, activitySources, hasActivity,
   accessPopupTarget, registerPopupActions,
   popupViewError, popupGroupFromView, popupLabel,
@@ -1421,6 +1423,14 @@ function cardStyles() {
     .graph-background .fill { fill:var(--marao-graph-color,var(--marao-card-text-color,var(--marao-accent-color,var(--primary-color)))); opacity:.16; }
     .graph-background .line { fill:none; stroke:var(--marao-graph-color,var(--marao-card-text-color,var(--marao-accent-color,var(--primary-color)))); stroke-width:2.25; vector-effect:non-scaling-stroke; }
     .graph-card .state { font-size:calc(var(--font-size-primary,1.125rem) * 1.12); font-weight:var(--font-weight-primary,700); }
+    .graph-card .state, .climate-card .current-temperature, .reading dd {
+      font-weight:var(--marao-reading-weight,var(--font-weight-primary,700));
+      font-variant-numeric:var(--marao-reading-numerals,normal);
+    }
+    .formatted-values {font-variant-numeric:var(--marao-reading-numerals,normal);}
+    @media (prefers-contrast:more) {
+      .graph-card .state, .climate-card .current-temperature, .reading dd {font-weight:var(--font-weight-primary,700);}
+    }
     .graph-status { grid-column:1/-1; font-size:var(--font-size-caption,.9375rem); overflow-wrap:anywhere; }
     button.graph-status { font-family:var(--primary-font-family); font-size:var(--font-size-secondary,1rem); font-weight:var(--font-weight-secondary,500); }
     .vacuum-actions { grid-column:1/-1; z-index:3; display:grid; grid-template-columns:repeat(auto-fit,minmax(48px,1fr)); gap:8px; pointer-events:auto; }
@@ -1501,21 +1511,23 @@ function cardStyles() {
     ha-card[data-climate-detail-surface] :is(.climate-stepper,.climate-power-switch) {width:100%;}
     ha-card[data-climate-detail-surface] .climate-stepper {grid-template-columns:minmax(0,1fr);}
     ha-card[data-climate-detail-surface] .climate-stepper .number-value {min-width:0;overflow-wrap:anywhere;}
-    .body.climate-card:not(:has(.climate-timers))>.climate-number-control {align-self:start;}
-    .body.climate-detail:has(.climate-timers)>.climate-number-control {align-self:end;}
+    .body.climate-card:not(.with-climate-timers)>.climate-number-control {align-self:start;}
+    .body.climate-detail.with-climate-timers>.climate-number-control {align-self:end;}
     @container marao-card (width > 190px) {
       .body.climate-card.climate-detail {
         grid-template-areas:'title target' 'climate target' 'state target' 'modes target';
         grid-template-rows:auto 1fr auto auto;
       }
-      .body.climate-card.climate-detail:has(.climate-timers) {
-        grid-template-areas:'title target' 'climate target' 'state target' 'modes target' 'timers target';
-        grid-template-rows:auto 1fr auto auto auto;
-      }
+    }
+    /* Always reserve a timer row, even when the host has no active size query. */
+    .body.climate-card.climate-detail.with-climate-timers {
+      grid-template-areas:'title target' 'climate target' 'state target' 'modes target' 'timers target';
+      grid-template-rows:auto 1fr auto auto auto;
     }
     .climate-detail .climate-mode-picker {align-self:start;}
     .climate-timers {grid-area:timers;display:grid;margin-block-start:6px;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;justify-self:stretch;min-width:0;gap:6px;position:relative;z-index:3;pointer-events:auto;font:inherit;}
     .climate-timers button {box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;min-width:48px;min-height:48px;padding:4px 6px;border:0;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font:inherit;line-height:1.15;text-align:start;overflow-wrap:anywhere;}
+    .climate-timers button[aria-expanded="true"] {visibility:hidden;}
     .climate-timers button[data-timer-command="cancel"] {font-variant-numeric:tabular-nums;font-weight:600;background:var(--marao-icon-background,var(--primary-color));color:var(--marao-icon-color,var(--primary-text-color));}
     .climate-timers button>ha-icon {--mdc-icon-size:36px;}
     .climate-timers [role="timer"] ha-icon {--mdc-icon-size:16px;vertical-align:middle;margin-inline-end:2px;}
@@ -1527,7 +1539,7 @@ function cardStyles() {
     @container marao-card (max-width:190px) {
       .body.climate-card {grid-template-columns:minmax(0,1fr);grid-template-areas:'title' 'climate' 'state' 'target' 'modes';}
       .body.climate-card.climate-detail {grid-template-areas:'title' 'climate' 'state' 'modes' 'target';}
-      .body.climate-card.climate-detail:has(.climate-timers) {grid-template-areas:'title' 'climate' 'state' 'modes' 'timers' 'target';}
+      .body.climate-card.climate-detail.with-climate-timers {grid-template-areas:'title' 'climate' 'state' 'modes' 'timers' 'target';}
     }
     .body.number-card {grid-template-columns:minmax(0,1fr) 60px;grid-template-rows:auto auto;grid-template-areas:'title title' 'value target';gap:8px;padding:12px;min-height:0;}
     .body.number-card>.title {grid-area:title;min-width:0;}
@@ -1748,6 +1760,16 @@ export class MaraoCard extends BaseElement {
     this._cancelSliderGesture();this._sliderControl?.settle?.();
     if (historyIdentity(this._config) !== historyIdentity(config)) { this._graphRequests.clear(); this._graphHistory.clear(); this._graphErrors.clear(); this._graphOffline = null; this._graphData = null; this._ownedGraphRecords = null; } this._config = { ...config }; if (previousGraph !== this._graphEntity()) this._activeHistoryPopup?._invalidateHistory(); this._actionError = ""; this._mediaError = ""; this._mediaURL = ""; this._actionRequest = (this._actionRequest || 0) + 1; this._subscribeClimate(); this._observeGraph(); this._render();this._syncGenericPopup(); }
   connectedCallback() {
+    this._graphTheme?.abort();
+    const themeHost = findNativeHost(this);
+    this._graphTheme = themeHost ? new AbortController() : null;
+    themeHost?.addEventListener?.(DASHBOARD_THEME_CHANGED, () => {
+      queueMicrotask(() => {
+        if (!this.isConnected || findNativeHost(this) !== themeHost) return;
+        const card = this.shadowRoot?.querySelector('ha-card');
+        if (card) this._syncGraphColor(card, this._config?.variables || {});
+      });
+    }, {signal:this._graphTheme.signal});
     this._stopConnection?.();
     this._stopConnection = observeDashboardConnection(() => this._hass, () => { this.hass = this._hass; });
     this._syncGenericPopup();
@@ -1842,6 +1864,7 @@ export class MaraoCard extends BaseElement {
   }
   get hass() { return this._hass; }
   disconnectedCallback() {
+    this._graphTheme?.abort(); this._graphTheme = null;
     this._stopConnection?.();
     if (this._config.template === 'md_light_card') {
       const surface = this.shadowRoot?.querySelector('ha-card');
@@ -2529,7 +2552,7 @@ export class MaraoCard extends BaseElement {
     const climateUpdating = manual?.fallback ? this._manualHeatPending?.size : requestedClimate?.pending;
     const climatePending = climateUpdating ? `<div class="climate-pending" role="status">${esc(localize("climate.updating", this._hass, {}, "Updating…"))}</div>` : "";
     const measuredTemperature = manual?.configured ? manual.temperature : climateNumber(climate?.current_temperature);
-    const currentTemperature = !manual?.missing && Number.isFinite(measuredTemperature) ? formatEnergyNumber(measuredTemperature, undefined, this._hass) : "";
+    const currentTemperature = !manual?.missing && Number.isFinite(measuredTemperature) ? formatEnergyNumber(measuredTemperature, undefined, this._hass) + "°" : "";
     const manualText = (en, pt) => languageCode(this._hass) === 'pt' ? pt : en;
     const climateReadingLabel = currentTemperature ? localize("climate.current_temperature", this._hass, { value: currentTemperature }, `Current ${currentTemperature}`) : manualText("No temperature reading", "Sem leitura de temperatura");
     const climateModes = Array.isArray(climate?.hvac_modes) ? climate.hvac_modes.filter(Boolean).map(text) : [];
@@ -2733,7 +2756,7 @@ export class MaraoCard extends BaseElement {
       ? prepareLightTint(this.shadowRoot.querySelector('ha-card'), config, appearance, !problem && serviceReady) : null;
     const surfaceState = problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem,null,!glance)}"`
       : climateOutline ? ` style="outline:4px solid ${climateOutline};outline-offset:-4px"` : "";
-    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div${fullFault ? ' inert style="visibility:hidden"' : ''} class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
+    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div${fullFault ? ' inert style="visibility:hidden"' : ''} class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${timerPanel ? " with-climate-timers" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
     for (const button of this.shadowRoot.querySelectorAll('[data-exhaust-action]')) button.addEventListener('click', event => {
       event.stopPropagation(); haptic('heavy'); this._coverAction(entity, button.dataset.exhaustAction);
     });
@@ -2782,7 +2805,7 @@ export class MaraoCard extends BaseElement {
     }
     if(card && kind === 'md_room_card' && roomHVAC.enabled && !problem)for(const property of ['--marao-card-text-color','--marao-state-color','--marao-icon-color'])card.style.setProperty(property,'var(--color-black)');
     this._syncSceneDropdown(entity, controlsDisabled);
-    if (this._climatePicker) this._climatePicker.sync(this.shadowRoot.querySelector(this._climatePicker.selector));
+    if (this._climatePicker) this._climatePicker.sync(this.shadowRoot.querySelector(this._climatePicker.selector), appearance);
     if (problem) bindFaultControls(this, problem);
     else this._faultSourceIds = [];
     if (contentChanged === false) {
@@ -2939,19 +2962,25 @@ export class MaraoCard extends BaseElement {
         }
         const options = {
           haptic, backLabel:localize('history.back', this._hass, {}, manualText('Back','Voltar')),
-          onClose: returnFocus => {
+          onClose: (returnFocus, timerTrigger) => {
             this._climatePicker = null;
             const trigger = this.shadowRoot.querySelector(selector);
             if (trigger?.hasAttribute('aria-haspopup')) trigger.setAttribute('aria-expanded', 'false');
             if (popup) popup._close(false, returnFocus);
             else if (returnFocus && sheet.isConnected) {
-              if (trigger && !trigger.disabled) restore();
+              if (action && timerTrigger?.isConnected && !timerTrigger.disabled) timerTrigger.focus({preventScroll:true});
+              else if (!action && trigger && !trigger.disabled) restore();
               else sheet.querySelector('.marao-popup-close')?.focus({preventScroll:true});
             }
           },
         };
         const picker = action ? openClimateDurationPicker(sheet, button, {
+          managedPalette: sheet === this.climateTimerSheet ? appearance : null,
           ...options, action, translate:manualText, minutes:this._timerDurations?.[action] ?? 30,
+          canReturnToSubmittedTimer: helper => {
+            const state = this._hass?.states?.[helper]?.state;
+            return ['active', 'paused'].includes(state) || state === 'idle' && this._timerRequests?.has(helper);
+          },
           onStart:minutes => this._requestClimateTimer(action, 'start', minutes),
         }) : openClimateModeView(sheet, button, {...options, onSelect:mode => this._setClimateMode(entity, mode)});
         this._climatePicker = {...picker, selector};
@@ -3775,16 +3804,21 @@ export class MaraoPopupCard extends BaseElement {
   }
   _syncTheme() {
     if (!this._overlay || !globalThis.getComputedStyle) return;
-    const style = getComputedStyle(this);
-    for (let index = 0; index < style.length; index++) {
+    // Automatic details can construct the popup without mounting its host.
+    // Sample the owning card in that case, including its local overrides.
+    const source = this.isConnected ? this : this.nativeOwner;
+    const overlayStyle = this._overlay.style;
+    const copied = this._copiedTheme ??= new Map();
+    const next = new Map();
+    const style = source?.isConnected ? getComputedStyle(source) : null;
+    for (let index = 0; index < (style?.length ?? 0); index++) {
       const property = style[index];
       if (!property.startsWith("--")) continue;
-      if (/^--(?:marao-|app-)?safe-area-/.test(property)) {
-        this._overlay.style.removeProperty(property);
-        continue;
-      }
-      this._overlay.style.setProperty(property, style.getPropertyValue(property));
+      if (/^--(?:marao-|app-)?safe-area-/.test(property)) continue;
+      const value = style.getPropertyValue(property);
+      if (value.trim()) next.set(property, value);
     }
+    reconcileThemeProperties(overlayStyle, copied, next);
   }
   _accessEntity() {
     return this._historyContext || this._message ? '' : accessPopupTarget(this);
@@ -3845,7 +3879,14 @@ export class MaraoPopupCard extends BaseElement {
     const closeLabel = localize("popup.close", this._hass, {}, "Close popup");
     const accessEntity = this._accessEntity();
     const overlay = document.createElement("div"); overlay.className = "marao-popup-overlay";
-    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 180ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};max-height:min(${esc(this._config.max_height)}, 100%);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 340ms cubic-bezier(.32,.72,0,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true"><ha-state-icon data-access-icon></ha-state-icon></span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
+    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+      .marao-popup-overlay .marao-popup-sheet:not([data-climate-surface]):not(.weather-surface) {
+        background:var(--marao-glass-surface,var(--ha-card-background,var(--card-background-color)));
+        -webkit-backdrop-filter:var(--marao-glass-filter,none);backdrop-filter:var(--marao-glass-filter,none);
+        box-shadow:var(--marao-surface-shadow,none);
+      }
+    }
+    @keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 180ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};--marao-popup-max-height:min(${esc(this._config.max_height)}, 100%);max-height:var(--marao-popup-max-height);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 340ms cubic-bezier(.32,.72,0,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true"><ha-state-icon data-access-icon></ha-state-icon></span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
     overlay.addEventListener("click", (event) => { if (event.target === overlay) this._dismiss(true); });
     overlay.querySelector(".marao-popup-close").addEventListener("click", () => { haptic("heavy"); this._dismiss(true); });
     overlay.addEventListener("keydown", (event) => {
@@ -3855,7 +3896,12 @@ export class MaraoPopupCard extends BaseElement {
     // Native HA controls consume context from the application host, including
     // entity icons. Keep popup children inside that provider boundary.
     const root = document.querySelector?.("home-assistant")?.shadowRoot || document.body;
+    overlay.nativeOwner = this;
     root.append(overlay);
+    this._themeListener = new AbortController();
+    findNativeHost(this)?.addEventListener?.(DASHBOARD_THEME_CHANGED, () => {
+      queueMicrotask(() => { if (this._overlay === overlay) this._syncTheme(); });
+    }, {signal:this._themeListener.signal});
     this._popupPress = bindPressFeedback(overlay);
     this._overlay = overlay;
     styleWeatherPopup(this);
@@ -4006,6 +4052,7 @@ export class MaraoPopupCard extends BaseElement {
   }
   _trapFocus(event) {
     const picker = this._overlay.querySelector('.marao-climate-picker');
+    if (picker?.inert) { event.preventDefault(); return; }
     const focusable = picker
       ? [...focusableElements(this._overlay.querySelector('.marao-popup-head')), ...focusableElements(picker)]
       : focusableElements(this._overlay);
@@ -4028,6 +4075,8 @@ export class MaraoPopupCard extends BaseElement {
   _cancelExit() {
     for (const animation of this._exitMotion || []) animation.cancel();
     this._exitMotion = null;
+    this._closeClimateDurationAfterExit?.();
+    this._closeClimateDurationAfterExit = null;
   }
   _dismiss(updateHash, dragOffset = 0) {
     if (!this._open || this._exitMotion) return;
@@ -4037,15 +4086,19 @@ export class MaraoPopupCard extends BaseElement {
       this._close(updateHash);
       return;
     }
+    const durationPicker = sheet.querySelector(':scope > .climate-duration-sheet');
+    if (durationPicker) this._closeClimateDurationAfterExit = prepareClimateDurationExit(durationPicker);
     // Start at the currently painted position when dismissed during entry.
-    const transform = getComputedStyle(sheet).transform;
+    const {transform, backgroundColor, color} = getComputedStyle(sheet);
+    // Keep an auto-height thermostat and its palette stable if the detail goes away during exit.
+    const frozenSheet = durationPicker ? {height:`${sheet.getBoundingClientRect().height}px`, backgroundColor, color} : {};
     const startTransform = dragOffset ? `translateY(${dragOffset}px) ${transform === 'none' ? '' : transform}` : transform;
     const opacity = getComputedStyle(overlay).opacity;
     overlay.querySelector('.marao-popup-scroll').inert = true;
     overlay.querySelector('.marao-popup-close').focus({preventScroll:true});
     const timing = {duration:220, easing:'cubic-bezier(.32,.72,0,1)', fill:'forwards'};
     const motion = [
-      sheet.animate([{transform:startTransform}, {transform:'translateY(calc(100% + 8px))'}], timing),
+      sheet.animate([{...frozenSheet, transform:startTransform}, {...frozenSheet, transform:'translateY(calc(100% + 8px))'}], timing),
       overlay.animate([{opacity}, {opacity:0}], {...timing, easing:'linear'}),
     ];
     this._exitMotion = motion;
@@ -4056,6 +4109,8 @@ export class MaraoPopupCard extends BaseElement {
   _close(updateHash, restoreFocus = true) {
     if (!this._open) return;
     this._cancelExit();
+    const durationPicker = this._overlay?.querySelector('.marao-popup-sheet')?.querySelector(':scope > .climate-duration-sheet');
+    if (durationPicker) prepareClimateDurationExit(durationPicker)?.();
     this._hideHistory(false);
     if (this._historyContext?.owner) this._historyContext.owner._activeHistoryPopup = null;
     if (updateHash || this._historyContext?.path !== window.location.pathname || !this._historyContext?.owner.isConnected) this._historyContext = null;
@@ -4068,7 +4123,15 @@ export class MaraoPopupCard extends BaseElement {
     this._columnObserver?.disconnect(); this._columnObserver = null;
     this._popupPress?.destroy(); this._popupPress = null;
     this._nativePopupView?.destroy();this._nativePopupView=null;
-    this._open = false; this._overlay?.remove(); this._overlay = null; this._restoreBackground();
+    this._themeListener?.abort(); this._themeListener = null;
+    this._open = false;
+    if (this._overlay) {
+      if (this._copiedTheme) reconcileThemeProperties(this._overlay.style, this._copiedTheme, new Map());
+      this._overlay.remove();
+      delete this._overlay.nativeOwner;
+    }
+    this._copiedTheme = null;
+    this._overlay = null; this._restoreBackground();
     if (this._inlineClimateMode) {
       this._inlineModePicker?.close(false);
       this._inlineModePicker = null;

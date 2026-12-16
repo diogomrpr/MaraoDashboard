@@ -24,13 +24,19 @@ test("ported sheets copy theme colors while viewport insets keep inheriting live
   const entries = { '--ha-card-background': '#fff', '--font-size-primary': '1.25rem',
     '--safe-area-inset-top': '47px', '--app-safe-area-inset-bottom': '34px', '--marao-safe-area-inset-left': '47px' };
   const computed = Object.assign(Object.keys(entries), { getPropertyValue: key => entries[key] });
-  const copied = new Map(Object.entries(entries));
+  const copied = new Map();
   globalThis.getComputedStyle = () => computed;
   try {
-    MaraoPopupCard.prototype._syncTheme.call({ _overlay: { style: {
+    const popup = {isConnected: true, _overlay: { style: {
+      getPropertyValue: key => copied.get(key) ?? '', getPropertyPriority: () => '',
       setProperty: (key, value) => copied.set(key, value), removeProperty: key => copied.delete(key),
-    } } });
+    } } };
+    MaraoPopupCard.prototype._syncTheme.call(popup);
     assert.deepEqual(Object.fromEntries(copied), { '--ha-card-background': '#fff', '--font-size-primary': '1.25rem' });
+    copied.set('--ha-card-background', '#123');
+    popup.isConnected = false;
+    MaraoPopupCard.prototype._syncTheme.call(popup);
+    assert.deepEqual(Object.fromEntries(copied), { '--ha-card-background': '#123' });
   } finally {
     if (previous === undefined) delete globalThis.getComputedStyle;
     else globalThis.getComputedStyle = previous;

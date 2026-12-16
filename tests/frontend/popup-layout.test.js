@@ -6,6 +6,8 @@ import {nativeCardFormData,patchNativeCard,MaraoCardEditor} from '../../frontend
 import {catalog} from '../../frontend_src/native-model.js';
 import {summaryAction} from '../../custom_components/marao_dashboard/frontend/MaraoCollections.js';
 import {mountPopupView,registerPopupActions} from '../../custom_components/marao_dashboard/frontend/MaraoPopupView.js';
+import {MaraoNativeCard} from '../../frontend_src/native-cards.js';
+import {popupTemplateCandidate} from '../../frontend_src/popup-content.js';
 const opener={type:'custom:marao-entity-group-card',id:'lights',entity_type:'light',entities:[{entity_id:'light.a',name:'Desk',unknown:{keep:[]}},'light.b'],summary_sections:[{id:'floor',name:'Floor',entities:['light.a']}],popup_filter:'active',grid_options:{columns:6,rows:3},unknown:{empty:[]}};
 const popup={title:'Lights',entity_group:{...opener,entities:['light.a','light.b'],members:opener.entities},cards:[]};
 const source=()=>({title:'Keep',marao:{unknown:[]},views:[{path:'home',unknown:1,sections:[{type:'grid',cards:[structuredClone(opener),{type:'markdown',content:'untouched',unknown:[]}]}]},{path:'empty',cards:[],unknown:{keep:true}}]});
@@ -99,6 +101,90 @@ test('native popup host forwards state without remounting or writes, handles mis
   const hass={states:{'light.a':{state:'on'}}};owner._hass=hass;bridge.update();assert.equal(host.children[0],view);assert.equal(view.hass,hass);assert.equal(writes,0);assert.throws(()=>view.lovelace.saveConfig({}),/linked/);
   root.lovelace={config:{views:[]}};bridge.update();assert.equal(host.children[0].localName,'p');assert.match(host.children[0].textContent,/missing/);assert.ok(view.removed);
   root.lovelace={config:document};bridge.update();assert.equal(host.children[0].localName,'hui-view');bridge.destroy();assert.equal(controllers.size,0);assert.equal(disconnected,true);
+});
+
+for (const [openerTimers, detailTimers] of [[true, true], [false, true], [true, false]]) {
+  test(`managed Climate timer ownership follows detail timers (${detailTimers}) with opener timers ${openerTimers}`, t => {
+    const previous = {document:globalThis.document, customElements:globalThis.customElements, ResizeObserver:globalThis.ResizeObserver};
+    t.after(() => Object.assign(globalThis, previous));
+    const sheet = {dataset:{}, style:{}};
+    const closest = selector => selector === '.marao-popup-sheet' ? sheet : null;
+    globalThis.document = {createElement: localName => ({localName, closest, style:{}, addEventListener() {}, remove() {}})};
+    globalThis.customElements = {get: () => true};
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+    const climate = {type:'custom:marao-climate-card', entity:'climate.test', grid_options:{columns:8, rows:3}, variables:{enable_timers:detailTimers}};
+    const other = {type:'custom:marao-climate-card', entity_id:'climate.other', variables:{enable_timers:true}};
+    const layout = {
+      path:'saved-climate', type:'sections', sections:[{type:'grid', cards:[{type:'heading', heading:'Authored'}, other, climate]}],
+      marao_popup:{version:1, family:'md_climate_card', settings:{entity_id:climate.entity, variables:{enable_timers:openerTimers}}, slots:{}, retained:{}, suppressed:[]},
+    };
+    const before = structuredClone(layout);
+    const root = {localName:'hui-root', lovelace:{config:{views:[layout]}}};
+    const host = {clientWidth:320, closest, replaceChildren(view) { this.view = view; }};
+    const hass = {states:{}};
+    const bridge = mountPopupView({nativeOwner:root, _config:{popup_view:layout.path}, _hass:hass}, host);
+    assert.equal(sheet.dataset.climateSurface, undefined);
+    class Climate extends MaraoNativeCard { static template = 'md_climate_card'; }
+    const child = {}, detail = Object.assign(Object.create(Climate.prototype), {
+      parentNode:host.view, isConnected:true, _config:climate, _content:{}, _children:[child], _hass:hass,
+      _mount() { this._forward(); },
+    });
+    detail._refresh();
+    assert.equal(child.climateDetail, true);
+    assert.equal(child.climateTimerSheet, detailTimers ? sheet : null);
+    assert.equal(child.climateDetailSheet, undefined);
+    assert.equal(child.hass, hass);
+    detail._config = other;
+    detail._refresh();
+    assert.equal(child.climateTimerSheet, null);
+    assert.equal(child.climateDetail, false);
+    assert.deepEqual(layout, before);
+    bridge.destroy();
+    assert.equal(sheet.dataset.climateSurface, undefined);
+  });
+}
+
+test('a saved embedded Climate template retains its timer bindings and existing detail eligibility', t => {
+  const previous = {document:globalThis.document, customElements:globalThis.customElements, ResizeObserver:globalThis.ResizeObserver};
+  t.after(() => Object.assign(globalThis, previous));
+  const sheet = {};
+  const closest = selector => selector === '.marao-popup-sheet' ? sheet : null;
+  globalThis.document = {createElement: localName => ({localName, closest, style:{}, addEventListener() {}, remove() {}})};
+  globalThis.customElements = {get: () => true};
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  class Climate extends MaraoNativeCard { static template = 'md_climate_card'; }
+  const variables = {enable_timers:true, on_timer_entity:'timer.on', off_timer_entity:'timer.off'};
+  const openerConfig = {type:'custom:marao-climate-card', entity_id:'climate.opener', variables};
+  const metadata = ['climate.opener', 'climate.saved', 'timer.on', 'timer.off'].map(entity_id => ({entity_id, name:entity_id}));
+  const content = popupTemplateCandidate(openerConfig, 'climate', {entities:['climate.saved']}, {entities:metadata});
+  const editor = Object.assign(Object.create(MaraoCardEditor.prototype), {
+    _config:openerConfig, _containerModel:{entities:[openerConfig]},
+    dispatchEvent(event) { this.saved = JSON.parse(JSON.stringify(event.detail.config)); },
+  });
+  editor._commitDescriptor({...openerConfig, popup_content:content});
+  const saved = editor.saved;
+  assert.equal(saved.popup_content.layout.marao_popup, undefined);
+  const {popups:[config]} = composeNativeCard(saved, {instanceId:'saved-climate', entities:metadata});
+  const root = {localName:'hui-root', lovelace:{config:{views:[]}}};
+  const host = {clientWidth:320, replaceChildren(view) { this.view = view; }};
+  const nativeOwner = Object.assign(Object.create(Climate.prototype), {parentNode:root, _config:saved});
+  const hass = {states:{}};
+  const bridge = mountPopupView({nativeOwner, _config:config, _hass:hass}, host);
+  t.after(() => bridge.destroy());
+  const [detailConfig] = host.view.lovelace.config.views.at(-1).sections[0].cards;
+  assert.equal(detailConfig.entity, 'climate.saved');
+  const {card} = composeNativeCard(detailConfig, {instanceId:'saved-detail', entities:metadata});
+  assert.equal(card.variables.enable_timers, true);
+  assert.equal(card.variables.on_timer_entity, 'timer.on');
+  assert.equal(card.variables.off_timer_entity, 'timer.off');
+  const child = {}, detail = Object.assign(Object.create(Climate.prototype), {
+    parentNode:host.view, isConnected:true, _config:detailConfig, _content:{}, _children:[child], _hass:hass,
+    _mount() { this._forward(); },
+  });
+  detail._refresh();
+  assert.equal(child.climateTimerSheet, null);
+  assert.equal(child.climateDetail, false);
+  assert.deepEqual(root.lovelace.config.views, []);
 });
 
 test('HTTP hosts without randomUUID can create a collision-checked native view',async t=>{

@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Climate mode and target controls
-Climate SHALL separate reported temperature/activity, requested mode and numeric target, using unitless temperatures and mode-aware colors. Controls SHALL honor graph/mode/setpoint options. Multiple modes SHALL open enabled climate details; single-mode activation SHALL retain direct on behavior. Requests SHALL appear by the next frame and remain pending until reconciled, without inventing reported measurements or activity.
+Climate SHALL separate reported temperature/activity, requested mode and numeric target, using a degree symbol for measured temperature, unitless targets and mode-aware colors. Controls SHALL honor graph/mode/setpoint options. Multiple modes SHALL open enabled climate details; single-mode activation SHALL retain direct on behavior. Requests SHALL appear by the next frame and remain pending until reconciled, without inventing reported measurements or activity.
 
 #### Scenario: A multi-mode climate card is activated
 - **WHEN** an available climate entity exposes multiple supported modes and its built-in popup is enabled
@@ -67,7 +67,7 @@ Built-in Climate details SHALL use one surface in the thermostat’s mode color 
 #### Scenario: Built-in climate details open
 - **WHEN** a user opens built-in Climate details, including from a group member
 - **THEN** the thermostat name appears once, vertically centered beside Close, and can wrap
-- **AND** the unitless measured temperature sits directly below on the same left edge, with the controls aligned to the same 16px inset
+- **AND** the measured temperature with a degree symbol sits directly below on the same left edge, with the controls aligned to the same 16px inset
 - **AND** Close and the scalar target, range target or missing-reading switch share a vertical centerline
 - **AND** readings and controls sit directly on the sheet without an inner border or shadow
 - **AND** the header and body follow mode changes, Off, manual output and availability using the card’s existing palette
@@ -123,19 +123,36 @@ Climate details SHALL offer optional On timer and Off timer countdowns backed by
 
 #### Scenario: An idle timer is tapped
 - **WHEN** the user taps either idle timer
-- **THEN** that button expands into hours and minutes wheels filling the popup body below its header, opening immediately with reduced motion
+- **THEN** the picker grows from that button’s rounded bounds through a curved taper, widening along the upper edge first and settling flush with the popup body below its header
+- **AND** when a wrapped title moves the header over a scrolled timer, the full outline starts at the button’s original screen position and its upper edge lifts before settling below the taller header
+- **AND** the originating button stays hidden in its layout slot while the picker is open, including after a state update replaces the button
+- **AND** the wheels retain their final geometry throughout, and reduced motion opens the picker immediately
 - **AND** the header shows Back on the left, the selected timer’s name and Close on the right, with both buttons aligned
+- **AND** in managed Climate details the duration picker uses the thermostat’s mode-colored sheet and the same scrollable body, preserving the authored card layout
+- **AND** Back and Close retain readable contrast on the duration picker’s mode-colored header, including in the dark theme
+- **AND** opening focuses Hours without scrolling or dispatching a service, and routine state updates preserve the draft and focus without replaying the entrance
 - **AND** each timer initially offers 30 minutes and remembers its own last confirmed duration while details remain open
+
+#### Scenario: A managed Climate detail overrides the opener’s countdown setting
+- **WHEN** a managed layout enables countdowns on the matching thermostat detail while the opener disables them
+- **THEN** opening a timer applies the mode-colored sheet and grows the scrollable picker body within the sheet’s configured maximum height
+- **AND** the managed thermostat and its Mode chooser retain their usual sheet and header styling regardless of either countdown setting
 
 #### Scenario: A duration is confirmed
 - **WHEN** the user chooses a positive duration and taps Start timer
-- **THEN** exactly one start request goes to that timer helper with the duration in seconds
+- **THEN** exactly one start request goes immediately to that timer helper with the duration in seconds
+- **AND** the picker contracts into the originating timer button
 - **AND** a zero duration cannot be started
 
 #### Scenario: A draft is dismissed
 - **WHEN** the user presses Back or Escape before confirming
-- **THEN** the draft is discarded and focus returns to the originating timer button without starting either helper
+- **THEN** the draft is discarded without starting either helper and the picker contracts from its visible shape into the originating timer button
+- **AND** focus returns to that button when usable or to Close otherwise
+- **AND** reduced motion returns immediately
 - **AND** Close discards the draft and dismisses the entire thermostat popup
+- **AND** if the thermostat begins its exit during the picker transition, the currently visible picker frame remains fixed and its controls become inert
+- **AND** the underlying popup content stays inert until exit completes or is cancelled, even if the Climate card is removed first
+- **AND** dismissal, removal or loss of the idle timer control cancels any in-progress picker transition
 
 #### Scenario: A countdown is active or paused
 - **WHEN** a helper reports a running or paused countdown

@@ -210,6 +210,18 @@ test('explicit external sheets remain authored while automatic nested group shee
   assert.equal(compose({ ...group, variables: { popup_hash: null } }).popups.length, 2, 'Historical null hashes keep automatic defaults');
 });
 
+test('the Climate group example opens member details with two idle countdown helpers', () => {
+  const group = documentedCards.find(card => card.id === 'md_entity_group_card');
+  const scenario = group.scenarios.find(example => example.id === 'climates');
+  const {popups:[summary, detail]} = compose(scenario.config);
+  assert.equal(summary.cards[0].variables.mode_selector_hash, detail.hash);
+  const {variables} = detail.cards[0];
+  assert.equal(variables.enable_timers, true);
+  assert.notEqual(variables.on_timer_entity, variables.off_timer_entity);
+  assert.equal(scenario.states[variables.on_timer_entity].state, 'idle');
+  assert.equal(scenario.states[variables.off_timer_entity].state, 'idle');
+});
+
 test('standalone composition shares compiler details for floor plans, inline media and graph units', () => {
   const floor = config('md_floor_plan_card', { name: 'Room', variables: { image_id: 'a'.repeat(32), full_page: true, lights: [
     { id: 'strip', entity_id: 'light.test', x: 10, y: 20, strip: { points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], width: 8 } },

@@ -26,6 +26,16 @@ export const unsupported=operation=>new Error(`Not available in the website prev
 export function createSimulation({states={},config={},scenario={},language='en',theme='light',dashboard={},onChange=()=>{},onService}={}) {
   const flags=scenario.simulation||{}, store=clone(safePreviewData(states)), records=new Map(),helpers={input_select:[],timer:[]},subscriptions=new Set();let helperCount=0,disposed=false;
   const climateTimeouts = new Map();
+  const climateMembers = config.entity_type === 'climate' && Array.isArray(config.entities) ? config.entities : [];
+  const climateCountdowns = new Map();
+  for (const card of [config, ...climateMembers]) {
+    const climate = card?.entity_id || card?.entity;
+    if (typeof climate !== 'string' || !climate.startsWith('climate.') || !store[climate]) continue;
+    for (const action of ['on', 'off']) {
+      const helper = card.variables?.[action + '_timer_entity'];
+      if (helper && !climateCountdowns.has(helper)) climateCountdowns.set(helper, {climate, action});
+    }
+  }
   const now=()=>new Date().toISOString();
   const cycleFinish='sensor.demo_dishwasher_finish';
   const finishIn=minutes=>new Date(Date.now()+minutes*60_000).toISOString();
@@ -153,9 +163,8 @@ export function createSimulation({states={},config={},scenario={},language='en',
       if(domain==='vacuum'){value=({start:'cleaning',pause:'paused',stop:'idle',return_to_base:'docked',send_command:'cleaning'})[service]||value;if(service==='set_fan_speed')next.fan_speed=data.fan_speed;}
       if(domain==='timer') {
         value=service==='start'?'active':'idle';
-        const climate = config.entity_id || config.entity;
-        const action = ['on','off'].find(choice => config.variables?.[choice + '_timer_entity'] === id);
-        if (action && climate?.startsWith('climate.')) {
+        const countdown = climateCountdowns.get(id);
+        if (countdown) {
           clearTimeout(climateTimeouts.get(id));
           climateTimeouts.delete(id);
           next.finishes_at = null;
@@ -166,7 +175,7 @@ export function createSimulation({states={},config={},scenario={},language='en',
             next.finishes_at = new Date(end).toISOString();
             scheduleClimateExpiry(id, end);
           } else if (service === 'finish' && state.state === 'active') {
-            await callService('climate','turn_' + action,{entity_id:climate});
+            await callService('climate','turn_' + countdown.action,{entity_id:countdown.climate});
           }
         }
       }

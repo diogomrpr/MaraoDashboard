@@ -2,6 +2,10 @@
 
 Marao is an ordinary Home Assistant storage dashboard. An agent can read and save it through [homeassistant-ai/ha-mcp](https://github.com/homeassistant-ai/ha-mcp). Marao's portable authoring tools describe the installed version and plan coherent popup edits locally. They do not connect to Home Assistant or save anything. The client needs local **Node 24 or newer** alongside ha-mcp; installing Marao does not add MCP tools or make ha-mcp invoke this planner automatically.
 
+## Dashboard appearance
+
+The optional version-1 `marao.appearance` field accepts `original` or `nocturne`. Its absence keeps Original. Preserve an omitted field when changing unrelated settings. Keep the existing navbar, unknown keys, and any named Home Assistant view themes. A change to this field affects only this dashboard. Prefer **Marao settings → Appearance** for an administrator's own edits.
+
 ## Discover the installed contract
 
 Read the registered Marao resource's adjacent `MaraoFrontend.release.json`. Resolve its `authoring` index relative to that resource directory. The stable `MaraoAuthoring.json` index names the installed package version, authoring contract version, metadata, JSON Schema, guide, module and standalone CLI. Check the referenced files against the release manifest's SHA-256 hashes. Use these installed assets rather than the latest website's definitions for an older installation.

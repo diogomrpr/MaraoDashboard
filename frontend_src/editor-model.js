@@ -1,3 +1,4 @@
+import {DASHBOARD_APPEARANCES, validateDashboardAppearance} from './dashboard-settings-validation.js';
 import {climateConfigError} from '../custom_components/marao_dashboard/frontend/MaraoClimate.js';
 import {cameraOptionsError} from '../custom_components/marao_dashboard/frontend/MaraoCameraOptions.js';
 import {peopleError,sectionsError} from '../custom_components/marao_dashboard/frontend/MaraoCollections.js';
@@ -518,6 +519,8 @@ export function validateConfig(config, configVersion = 1, entities, units = {}, 
   if (!Number.isInteger(version) || version < 0) errors.push("config_version must be a nonnegative integer.");
   else if (version > configVersion) errors.push("Unsupported dashboard format. Update Marao before editing this configuration.");
   if (errors.length) return errors;
+  try { validateDashboardAppearance(config); }
+  catch (error) { errors.push(error.message); }
   if (!String(config.name || "").trim()) errors.push("Dashboard name is required.");
   for (const [key, label] of MAIN_PAGE_BUTTONS) if (Object.hasOwn(config, key) && typeof config[key] !== 'boolean') errors.push(`${label} must be a boolean.`);
   if (version === 2) errors.push(...validatePages(config, catalog, entities));
@@ -961,6 +964,7 @@ export function buildJsonSchema(catalog, entities, draft = {}, dashboardPath = '
       name: { type: "string", minLength: 1, description: "Dashboard title." },
       slug: { type: "string", description: "URL-safe dashboard identifier." },
       theme: { type: "string" },
+      appearance: { enum: DASHBOARD_APPEARANCES },
       icon: { type: "string" },
       ...Object.fromEntries(MAIN_PAGE_BUTTONS.map(([key, label]) => [key, { type: "boolean", description: `${label} on the main page when explicitly enabled.` }])),
       navigation: {
