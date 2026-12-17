@@ -195,16 +195,60 @@ inventing actions for informational-only content.
 - **AND** configured actions, family-specific controls and popups, and problem-detail controls retain their existing behavior
 
 ### Requirement: Header, glance and forecast detail
-Headers SHALL retain localized date in HA's time zone plus optional person and
+Saved Header cards SHALL remain compatible, while Header SHALL be hidden from new-card pickers and documentation. Headers SHALL retain localized date in HA's time zone plus optional person and
 air-quality readings. Glance SHALL support one through three independently named
 and icon-configured readings, preserving usable readings when another is unavailable.
-Weather SHALL display available temperature/unit and up to five valid forecast
-entries from entity attributes, with localized dates/conditions and `show_forecast`.
-These cards SHALL NOT imply a new forecast subscription or polling service.
 
 #### Scenario: A glance contains an unavailable secondary reading
 - **WHEN** the card renders its configured readings
 - **THEN** the unavailable reading is explicit and other readings remain visible
+
+### Requirement: Compact glance tile layout
+Glance SHALL use the selected Compact presentation: separate equal-width rounded tiles, centered name above circular icon above emphasized value/unit, tight internal spacing, 8px tile gaps and a transparent enclosing group. Responsive reflow, icon hiding, availability and existing Activity/action semantics SHALL be preserved.
+
+#### Scenario: Three readings use the selected compact design
+- **WHEN** a full-width glance group has 282px usable width at ordinary normal or bold 18px primary text and contains Temperature, Humidity and House power
+- **THEN** three equal-width tiles appear in configured order with two 8px gaps
+- **AND** each tile shows its wrapping name first, a 48px circular icon area second and its emphasized value/unit last
+- **AND** the group background remains transparent, with its optional title separately above the tiles
+
+#### Scenario: Only some reading positions are configured
+- **WHEN** one reading or only the first and third readings are configured
+- **THEN** the existing readings fill the available columns in configured order without placeholders for omitted slots
+
+#### Scenario: Icon visibility is disabled
+- **WHEN** the configured icon-visibility option is false
+- **THEN** visible names appear directly above values without an empty icon row
+- **AND** if names are also hidden, only values and required availability feedback remain visually present
+
+#### Scenario: Long names or enlarged text need more room
+- **WHEN** a long localized name, value, unit, enlarged text or narrower host exceeds the available tile width
+- **THEN** essential text wraps, tiles grow or the group reduces its column count without clipping, shrinking fonts or horizontal scrolling
+- **AND** icons and values within the same tile row stay aligned despite differing name lengths, and Activity targets remain at least 48 by 48 CSS pixels
+
+#### Scenario: An Activity icon is activated
+- **WHEN** an available reading's existing Activity icon is activated
+- **THEN** its entity-specific Activity opens once with its localized semantic name
+- **AND** the activation does not also trigger a card action or introduce an operating action
+
+#### Scenario: Availability changes after layout
+- **WHEN** one reading becomes missing, unknown, unavailable or disconnected
+- **THEN** its existing localized neutral feedback remains readable in its tile while usable readings stay visible
+- **AND** existing disabled-action guards and diagnostic access remain intact with names shown or hidden
+
+### Requirement: Compact glance name visibility
+Glance names SHALL default to visible; `variables.show_reading_names: false` SHALL remove their visible row and space while retaining semantic names, saved configuration and the independent group title.
+
+#### Scenario: Names are hidden and restored
+- **WHEN** the author sets `variables.show_reading_names` to false in the editor or YAML
+- **THEN** each tile shows only its configured visible icon and value/unit without an empty name row
+- **AND** the group title, semantic entity names and Activity button names remain available
+- **AND** restoring true shows the original custom names or entity-name fallbacks without editing them
+
+#### Scenario: Names use the existing default
+- **WHEN** a supported saved card omits `variables.show_reading_names`
+- **THEN** the compact layout shows its names above the icons without a save, migration or regenerated dashboard
+- **AND** explicit false, hidden titles/icons, reading selections, ordering and unrelated fields remain preserved
 
 ### Requirement: Room-wide lighting presentation
 Room lighting SHALL derive from every configured light, not an unrelated or first entity. In normal available states, any on light SHALL select the active background; all off or no lights SHALL use the inactive surface. A separate normal on/off/All off row SHALL be omitted, while localized accessible lighting state and explicit abnormal/availability information remain. Problem presentation SHALL take precedence over normal highlighting without claiming unknown lights are off.
@@ -675,3 +719,134 @@ A visible control on the Dishwasher card SHALL open its own bottom sheet. The sh
 #### Scenario: Monitoring-only configuration
 - **WHEN** a dashboard has only the existing operation and reading bindings
 - **THEN** the card and sheet show the reported readings, and those bindings authorize no appliance commands
+
+### Requirement: Glance reading presentation
+Glance SHALL present each configured reading as a separate rounded tile with a centered circular icon above an emphasized value/unit and optional quieter name. Tiles SHALL have equal widths, an 8px gap and existing theme/typography tokens. The enclosing group SHALL have no visible card background, border or shadow. An optional title SHALL appear above the tiles. Unused reading positions SHALL reserve no content.
+
+#### Scenario: Three readings are configured
+- **WHEN** a glance card renders three configured readings at ordinary phone text settings with sufficient host width
+- **THEN** it shows three equal-width tiles in one row in configured order with their respective names, values, units and icons
+- **AND** dashboard background remains visible between their individual rounded surfaces
+- **AND** the visual tiles introduce no new per-reading operating actions or independently editable HA child cards
+
+#### Scenario: A single reading has no card title
+- **WHEN** only one reading is configured and no card name is supplied
+- **THEN** one tile fills the available group width without an empty heading or unused reading cells
+- **AND** its configured icon or existing native icon fallback remains visible unless icons are explicitly hidden
+
+#### Scenario: A card has a custom title or reading labels
+- **WHEN** the author supplies a title, reading names or icons
+- **THEN** that content is retained, and the title remains separate above the tiles
+- **AND** explicitly hidden titles or icons stay hidden without empty icon slots
+
+#### Scenario: Two nonadjacent reading slots are configured
+- **WHEN** only the first and third entity slots are configured
+- **THEN** two equal-width tiles fill the available group width in their configured order without a placeholder for the second slot
+
+#### Scenario: Existing actions and Activity controls are configured
+- **WHEN** a glance contains an existing Activity icon or explicit card action
+- **THEN** it preserves the original action target, guards and localized semantic name
+- **AND** activating an Activity icon opens that entity's Activity once without also dispatching a card action
+- **AND** ordinary informational tile content invents no service or popup action
+
+### Requirement: Glance reading reflow
+Glance SHALL fit three tiles across a full-width 320px phone layout with ordinary margins and normal/bold text. Names, values and units SHALL wrap without shrinking fonts, clipping essential content or horizontal scrolling. Enlarged text/zoom or narrower hosts SHALL reduce columns when necessary, preserving order, equal tile sizing and controls of at least 48 by 48 CSS pixels. Icon space SHALL remain reserved while symbols load. Both themes SHALL use existing semantic colors.
+
+#### Scenario: Three readings appear on a narrow phone
+- **WHEN** a full-width glance group has 282px of usable width at normal or bold 18px primary text, with Temperature, Humidity and House power readings
+- **THEN** its three equal-width tiles occupy one row with two 8px gaps
+- **AND** values, units and wrapping names remain readable and any Activity target remains at least 48 by 48 CSS pixels
+
+#### Scenario: A reading has long text or a long value
+- **WHEN** a localized name, value or unit exceeds its tile's inline width
+- **THEN** text wraps and tiles grow to the necessary common height while retaining each name/value association
+- **AND** icons do not cover text, controls keep their minimum size, and no nested scroller or horizontal page overflow is introduced
+
+#### Scenario: Enlarged text or a constrained host needs fewer columns
+- **WHEN** supported 200% text, 200% zoom, bold plus 200% text, or a narrower HA column cannot contain three usable tiles
+- **THEN** the group uses two or one column as necessary without changing saved configuration or entity order
+- **AND** an incomplete final row retains the same column width as preceding tiles
+- **AND** restoring sufficient width/text settings restores the preferred configured-reading count
+
+#### Scenario: A symbol loads after the text
+- **WHEN** the native entity icon becomes ready after its reading renders
+- **THEN** its reserved circular area retains its dimensions without collapsing the tile
+
+#### Scenario: One reading loses availability
+- **WHEN** a configured reading becomes unknown, missing or unavailable at unchanged width/text settings
+- **THEN** its localized status replaces the value within the tile's stable footprint while other measurements remain visible
+- **AND** existing aggregate neutral warning semantics and diagnostic access remain available across the separate tile surfaces without an enclosing warning card or an overlay hiding healthy readings
+
+### Requirement: Glance availability remains local to each reading
+An unknown, missing or unavailable glance reading SHALL show explicit localized neutral feedback in its own row while healthy readings stay visibly readable. Complete loss or disconnection SHALL retain existing neutral/problem treatment and action guards. A warning SHALL NOT cover usable reading content, and reported errors SHALL remain accessible.
+
+#### Scenario: One of three readings is unavailable
+- **WHEN** two readings have usable reported values and the third is missing, unknown or unavailable
+- **THEN** the two healthy names, values, units and icons remain visible
+- **AND** the affected row shows its own neutral reason without a whole-list warning overlay
+- **AND** existing whole-card partial-warning treatment and readable diagnostic access remain available without covering the healthy rows
+
+#### Scenario: A reading recovers
+- **WHEN** an unavailable reading reports a usable state again
+- **THEN** only its row's status changes back to the authoritative value while configured order and labels remain intact
+- **AND** rendering sends no service action or navigation
+
+#### Scenario: The connection or all reading states are lost
+- **WHEN** HA disconnects or no configured reading remains usable
+- **THEN** the card retains readable neutral status and existing disabled-action behavior without fabricating values
+- **AND** recovery restores the same configured readings without modifying saved configuration
+
+### Requirement: Optional glance reading labels
+Glance reading labels SHALL be visible by default and independently hidden through the boolean `variables.show_reading_names` option in the card editor or YAML. Hiding them SHALL retain saved names, values, units, icon/Activity accessibility and the separately configured group title, without reserving visible label space. Existing cards without the option SHALL retain their presentation.
+
+#### Scenario: Existing cards omit the option
+- **WHEN** a glance card omits the option or sets it to true
+- **THEN** its reading labels remain visible using custom names or the existing entity-name fallback
+
+#### Scenario: Labels are hidden
+- **WHEN** an author sets the option to false
+- **THEN** reading labels are visually hidden while their accessible names, values, units, icons, Activity controls and separate group title remain available
+- **AND** enabling the option again restores the original names without editing them
+
+#### Scenario: Edit the option without losing configuration
+- **WHEN** the author changes the localized boolean field in the native card editor
+- **THEN** it preserves reading order, custom names, unknown options and HA layout fields
+- **AND** a nonboolean value is rejected without replacing the preceding configuration
+
+### Requirement: Weather forecast detail
+Weather SHALL show a large current temperature, localized condition and available wind, humidity and pressure directly on static condition scenery, without a top-right weather icon. Its shared popup SHALL show supported hourly and up-to-seven-day daily forecasts through native subscriptions, with localized values, explicit errors and lifecycle cleanup.
+
+#### Scenario: Weather supports hourly and daily forecasts
+- **WHEN** the forecast popup is opened
+- **THEN** the user can choose hourly and seven-day views supported by the entity
+- **AND** subscriptions are released when the popup closes
+
+### Requirement: Weather forecast settings and default action
+`show_forecast: false` SHALL suppress forecast entry; missing data SHALL NOT be invented. Current and forecast readings SHALL display whole numbers without mutating reported data; optional current metrics SHALL wrap naturally without empty slots. With no explicit custom action, tapping the card SHALL open a forecast popup using matching condition scenery and native subscription capabilities.
+
+#### Scenario: Forecast entry is suppressed, values are whole numbers and the default tap opens the forecast
+- **WHEN** `show_forecast: false` is set, forecast data is missing, or the user taps a Weather card that has no explicit custom action
+- **THEN** forecast entry is suppressed and missing data is not invented, current and forecast readings display whole numbers without mutating reported data, optional current metrics wrap naturally without empty slots, and the default tap opens a forecast popup using matching condition scenery and native subscription capabilities
+
+### Requirement: Dishwasher reading presentation
+Dishwasher SHALL show circular reported progress, integrated remaining-time and program indicators and a program-specific icon. Remaining time SHALL use an hourglass icon. The optional Show reading labels setting SHALL hide captions visually while preserving values, semantic names and warnings; omission SHALL preserve labels.
+
+#### Scenario: Labels are disabled
+- **WHEN** show_reading_names is false
+- **THEN** indicator values, icons and semantic names remain without visible captions
+- **AND** invalid progress remains neutral rather than becoming a false zero
+
+### Requirement: Alarm mode presentation
+Alarm Controls SHALL offer only Dropdown and Grid layouts, with omitted layout rendering Dropdown without rewriting configuration. Each mode SHALL have its own icon and the selected mode SHALL show color plus a non-color selection cue. Existing authorization, PIN, availability and dispatch guards SHALL remain.
+
+#### Scenario: An existing configuration omits layout
+- **WHEN** it renders
+- **THEN** Dropdown is shown and the saved configuration is unchanged
+
+### Requirement: Camera event timeline filters
+Camera Events SHALL use one chronological timeline with smaller times below event icons. Filter headings SHALL use camera, event-type and clock icons, retaining selected values and semantic names. Routine archive-scope and per-source-count notices SHALL be omitted; actual loading failures and empty results SHALL remain readable.
+
+#### Scenario: Filtering loaded events
+- **WHEN** a filter changes
+- **THEN** the selected values remain visible and apply to the loaded event set
+- **AND** provider errors are not concealed by removing routine notices
