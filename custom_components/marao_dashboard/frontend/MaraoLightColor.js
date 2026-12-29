@@ -118,7 +118,8 @@ export function createLightColorPicker(host, initialOptions) {
     const request = brightnessRequest = { target };
     request.timer = setTimeout(() => {
       if (request !== brightnessRequest) return;
-      markUnconfirmed();
+      // A timeout starts a readback. The same service can still reject later.
+      request.uncertain = true;
       refresh();
     }, brightnessTimeout);
     return request;

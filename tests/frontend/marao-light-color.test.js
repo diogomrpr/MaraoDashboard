@@ -300,6 +300,21 @@ test('brightness timeout rechecks once, reconciles the reported value and never 
   t.mock.timers.tick(10000); assert.equal(checks, 1); assert.equal(calls.length, 1);
 });
 
+test('a rejection after the brightness timeout still reports the current service error', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let reject;
+  const { drag, input, status, calls, options } = brightnessFixture(t,
+    () => new Promise((_,fail) => { reject = fail; }));
+  options.hass.callWS = async () => [{...light({brightness:51}), entity_id:'light.fixture'}];
+  drag(75);
+  t.mock.timers.tick(6000); await tick();
+  assert.equal(status.textContent, 'Brightness not confirmed.');
+  reject(new Error('Light is busy')); await tick();
+  assert.equal(status.textContent, 'Light is busy');
+  assert.equal(input.value, '20');
+  assert.equal(calls.length, 1);
+});
+
 test('a different timeout reading is shown until a new action replaces unconfirmed feedback', async t => {
   t.mock.timers.enable({apis:['setTimeout']});
   const replies = [];

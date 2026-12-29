@@ -39,6 +39,18 @@ test('whole-summary targets include hidden inactive members; unsupported and acc
   assert.equal(summaryAction({entity_type:'cover'},covers,true,{states,connected:false},isAccessCover).batches.length,0);
 });
 
+test('group actions skip saved readings until individual lights are ready', t => {
+  const previous = globalThis.window;
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+  globalThis.window = {__dashboardEntityReady:id => id === 'light.a'};
+  const hass = {states:{'light.a':{state:'on'}, 'light.b':{state:'off'}}};
+  const plan = ids => summaryAction({entity_type:'light'},ids,true,hass,isAccessCover);
+  const mixed = plan(['light.a','light.b']);
+  assert.deepEqual(mixed.batches[0].entities,['light.a']);
+  assert.deepEqual(mixed.skipped,[['light.b','Unavailable']]);
+  assert.deepEqual(plan(['light.b']).batches,[]);
+});
+
 test('people columns validate and compose without changing saved membership or layout',()=>{
   for(const columns of [1,2,6]){const source={...base,columns};const before=structuredClone(source);assert.equal(peopleError(source),undefined);assert.equal(composeNativeCard(source,{instanceId:'test'}).card.columns,columns);assert.deepEqual(source,before);}
   for(const columns of [null,'2',true,1.5,0,7])assert.ok(peopleError({...base,columns}));
