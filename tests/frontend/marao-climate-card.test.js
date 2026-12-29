@@ -76,6 +76,17 @@ test("switch requests retain the confirmed state and ignore late responses after
   assert.equal(calls.length, 2);
 });
 
+test("switch confirmation and stale reads respect timestamps within one millisecond", async t => {
+  const entity = "input_boolean.test";
+  const first = {state:"off", attributes:{}, last_updated:"2026-10-10T12:00:00.123100Z"};
+  const {card, calls, report, toggle, markup} = controlFixture(t, "md_switch_card", entity, first);
+  const action = toggle(); calls[0].resolve(); await action;
+  report({...first, state:"on", last_updated:"2026-10-10T12:00:00.123900Z"});
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  report(first);
+  assert.equal(card.hass.states[entity].state, "on");
+});
+
 test("switch timeout, rejection, disconnect and removal end feedback without retrying", async t => {
   t.mock.timers.enable({apis:["setTimeout"]});
   const {card, calls, notifications, toggle, markup} = controlFixture(t, "md_switch_card", "input_boolean.test", {state:"on",attributes:{}});

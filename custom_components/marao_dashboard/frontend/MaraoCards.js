@@ -683,10 +683,21 @@ function trackSetting(record, key, value, source, timeout, expired) {
   return request;
 }
 
+// HA reports can differ by microseconds. Date.parse alone drops the
+// last three digits, so use them to order reports in the same millisecond.
+function compareReports(state, previous) {
+  const current = state?.last_updated, prior = previous?.last_updated;
+  if (!current || !prior) return NaN;
+  const delta = Date.parse(current) - Date.parse(prior);
+  if (delta !== 0 || current === prior) return delta;
+  const micros = stamp => Number((/\.(\d+)/.exec(stamp)?.[1] || "").padEnd(6, "0").slice(3, 6));
+  return micros(current) - micros(prior);
+}
+
 function freshReport(state, source) {
   if (!state || state === source) return false;
-  const current = Date.parse(state.last_updated), previous = Date.parse(source?.last_updated);
-  return !Number.isFinite(previous) || !Number.isFinite(current) || current > previous;
+  const order = compareReports(state, source);
+  return Number.isNaN(order) || order > 0;
 }
 
 function notifyUnconfirmed(hass, entity) {
@@ -1980,7 +1991,7 @@ export class MaraoCard extends BaseElement {
     const control = ["md_switch_card", "md_cover_card", "md_climate_card"].includes(this._config.template);
     const changedSession = previous && (previous.connection !== value?.connection || previous.user?.id !== value?.user?.id);
     if (control && previousState?.last_updated && !changedSession && previousState !== value?.states?.[entity]
-      && Date.parse(value?.states?.[entity]?.last_updated) < Date.parse(previousState?.last_updated)
+      && compareReports(value?.states?.[entity], previousState) < 0
       && !isAccessCover(entity, previousState) && !isAccessCover(entity, value.states[entity])
       && serviceConnectionReady(value) && serviceTargetReady(value, entity) && serviceTargetReady(previous, entity)) {
       // Protect this control from an out-of-order report without dropping
