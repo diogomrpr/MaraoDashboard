@@ -75,7 +75,8 @@
     "behavior": "family-rendering",
     "file": "custom_components/marao_dashboard/frontend/MaraoCards.js",
     "anchors": [
-      "function cardStyles()"
+      "function cardStyles(",
+      "function controlCSS()"
     ],
     "consumers": [
       "md_title_card",
