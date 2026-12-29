@@ -201,6 +201,33 @@ test('wheel cancellation and removal never dispatch, including stale gesture eve
   assert.equal(calls.length, 0);
 });
 
+test('wheel paints the latest sample per frame, commits the release and discards cancelled moves', t => {
+  const {picker, wheel, calls} = setup();
+  const queued = new Map();
+  let id = 0;
+  const before = globalThis.requestAnimationFrame, cancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = callback => { queued.set(++id, callback); return id; };
+  globalThis.cancelAnimationFrame = token => queued.delete(token);
+  t.after(() => {
+    picker.destroy();
+    if (before) globalThis.requestAnimationFrame = before; else delete globalThis.requestAnimationFrame;
+    if (cancel) globalThis.cancelAnimationFrame = cancel; else delete globalThis.cancelAnimationFrame;
+  });
+  fire(wheel, 'pointerdown');
+  fire(wheel, 'pointermove', {clientX:236});
+  fire(wheel, 'pointermove', {clientY:236});
+  assert.equal(queued.size, 1);
+  const [frame] = queued.values(); queued.clear(); frame();
+  assert.equal(wheel.getAttribute('aria-valuenow'), '90');
+  fire(wheel, 'pointermove', {clientX:24});
+  fire(wheel, 'pointerup', {clientY:24});
+  assert.equal(queued.size, 0);
+  assert.deepEqual(calls.map(call => call.hs_color), [[270, 100]]);
+  fire(wheel, 'pointerdown'); fire(wheel, 'pointermove'); fire(wheel, 'pointercancel');
+  assert.equal(queued.size, 0);
+  assert.equal(calls.length, 1);
+});
+
 test('wheel keyboard interaction commits once at key release and Escape cancels', () => {
   const { picker, wheel, calls } = setup();
   fire(wheel, 'keydown', { key:'ArrowRight' }); fire(wheel, 'keydown', { key:'ArrowRight', repeat:true });

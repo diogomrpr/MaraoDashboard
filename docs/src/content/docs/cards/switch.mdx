@@ -35,6 +35,8 @@ A native switch/helper toggles; a scene runs scene.turn_on rather than being tre
 
 An optional power entity supplies the reading and history independently from the controlled entity.
 
+When you tap a switch or toggle helper, the card shows the reported and requested states together. Off → On… means the switch has yet to confirm turning on. Its icon and power reading still follow Home Assistant. After five seconds without confirmation, the card returns to the latest report and tells you the change is unconfirmed. It never repeats the command.
+
 ## Settings
 
 The table lists the shared catalog fields and this card’s structured options. **Not set** means the example does not impose a value; Home Assistant and Marao use the entity’s capabilities and the card’s normal behavior. Structured values remain editable as YAML.

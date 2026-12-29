@@ -37,6 +37,133 @@ function displayedTarget(card) {
   return card.shadowRoot.innerHTML.match(/class="number-value"[^>]*>([^<]*)</)?.[1];
 }
 
+function controlFixture(t, template, entity, initial) {
+  const calls = [], notifications = [], target = new EventTarget(), previous = globalThis.document;
+  target.addEventListener("hass-notification", event => notifications.push(event.detail.message));
+  globalThis.document = { querySelector: () => target };
+  const card = new MaraoCard();
+  const hass = { states: { [entity]: initial }, callService: (domain, service, data) =>
+    new Promise((resolve, reject) => calls.push({domain, service, data, resolve, reject})) };
+  card.setConfig({ template, entity });
+  card.hass = hass;
+  card.connectedCallback();
+  t.after(() => { card.disconnectedCallback(); globalThis.document = previous; });
+  const report = state => { card.hass = { ...hass, states: { [entity]: state } }; };
+  const toggle = () => card._performAction({action:"toggle"}, entity);
+  const markup = () => card.shadowRoot.innerHTML.split("</style>").at(-1);
+  return { card, calls, notifications, report, toggle, markup };
+}
+
+const updated = second => `2026-10-10T12:00:0${second}Z`;
+
+test("switch requests retain the confirmed state and ignore late responses after a reversal", async t => {
+  const state = (state, time) => ({state, attributes:{}, last_updated:updated(time)});
+  const {card, calls, notifications, report, toggle, markup} = controlFixture(t, "md_switch_card", "switch.test", state("off", 1));
+  const first = toggle();
+  assert.match(markup(), /role="status" aria-label="Reported Off. Requested On. Awaiting confirmation."/);
+  assert.match(markup(), /Off → On…/);
+  assert.equal(card.hass.states["switch.test"].state, "off");
+  const second = toggle();
+  assert.deepEqual(calls.map(call => call.service), ["toggle", "toggle"]);
+  calls[1].resolve(); calls[0].reject(new Error("Earlier request")); await Promise.all([first,second]);
+  assert.deepEqual(notifications, []);
+  report(state("off", 1)); // Same timestamp, even though the object was copied.
+  assert.match(markup(), /Off → Off…/);
+  report(state("on", 3)); report(state("off", 2));
+  assert.match(markup(), /On → Off…/);
+  report(state("off", 4));
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  assert.equal(calls.length, 2);
+});
+
+test("switch confirmation and stale reads respect timestamps within one millisecond", async t => {
+  const entity = "input_boolean.test";
+  const first = {state:"off", attributes:{}, last_updated:"2026-10-10T12:00:00.123100Z"};
+  const {card, calls, report, toggle, markup} = controlFixture(t, "md_switch_card", entity, first);
+  const action = toggle(); calls[0].resolve(); await action;
+  report({...first, state:"on", last_updated:"2026-10-10T12:00:00.123900Z"});
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  report(first);
+  assert.equal(card.hass.states[entity].state, "on");
+});
+
+test("switch timeout, rejection, disconnect and removal end feedback without retrying", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const {card, calls, notifications, toggle, markup} = controlFixture(t, "md_switch_card", "input_boolean.test", {state:"on",attributes:{}});
+  const first = toggle();
+  t.mock.timers.tick(5000);
+  assert.deepEqual(notifications, ["Change not confirmed: input_boolean.test"]);
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  calls[0].reject(new Error("Offline device")); await first;
+  assert.match(markup(), /Offline device/);
+  const second = toggle();
+  calls[1].reject(new Error("Rejected switch")); await second;
+  assert.match(markup(), /Rejected switch/);
+  const third = toggle();
+  assert.match(markup(), /On → Off…/);
+  card.hass = {...card.hass, connected:false};
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  calls[2].reject(new Error("Old connection")); await third;
+  card.hass = {...card.hass, connected:true};
+  const fourth = toggle(); calls[3].resolve(); await fourth;
+  card.disconnectedCallback(); t.mock.timers.tick(5000);
+  assert.deepEqual(notifications, ["Change not confirmed: input_boolean.test", "Action failed: Offline device", "Action failed: Rejected switch"]);
+  assert.equal(calls.length, 4);
+});
+
+test("blind fill follows real positions while the pending thumb reconciles, expires or rolls back", async t => {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const blind = (position, time) => ({state:"open", last_updated:updated(time), attributes:{current_position:position,supported_features:7}});
+  const {card, calls, notifications, report, markup} = controlFixture(t, "md_cover_card", "cover.blind", blind(30, 1));
+  const move = position => card._setRange("cover.blind", "md_cover_card", position);
+  const first = move(50), second = move(80);
+  calls[1].resolve(); calls[0].reject(new Error("Old position")); await Promise.all([first,second]);
+  report(blind(45, 3)); report(blind(80, 2));
+  assert.match(markup(), /data-slider-current="45"[^>]*value="80"/);
+  assert.match(markup(), /aria-description="45% → 80%…"/);
+  report(blind(80, 4));
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  const third = move(60);
+  calls[2].reject(new Error("Blind unavailable")); await third;
+  assert.match(markup(), /data-slider-current="80"[^>]*value="80"/);
+  const last = move(20);
+  calls[3].resolve(); await last;
+  report(blind(65, 5)); t.mock.timers.tick(30000);
+  assert.match(markup(), /data-slider-current="65"[^>]*value="65"/);
+  assert.deepEqual(notifications, ["Action failed: Blind unavailable", "Change not confirmed: cover.blind"]);
+  assert.deepEqual(calls.map(call => call.data.position), [50,80,60,20]);
+});
+
+test("an open-only blind previews its endpoint but access covers retain their strict slide", async t => {
+  const {calls, report, toggle, markup} = controlFixture(t, "md_cover_card", "cover.blind", {state:"closed",attributes:{supported_features:3}});
+  const first = toggle();
+  assert.match(markup(), /Closed → Open…/);
+  calls[0].resolve(); await first;
+  report({state:"open",attributes:{supported_features:3}});
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  report({state:"closed",attributes:{device_class:"garage",supported_features:3}});
+  await toggle();
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  assert.equal(calls.length, 1);
+});
+
+test("climate compares the last real target and mode with only the still pending settings", async t => {
+  const state = (mode, temperature, time) => ({...reportedClimate(mode, {temperature}),last_updated:updated(time)});
+  const {card, calls, notifications, report, markup} = controlFixture(t, "md_climate_card", climateEntity, state("heat", 21, 1));
+  const mode = card._setClimateMode(climateEntity, "cool");
+  const first = card._adjustNumber(climateEntity, "md_climate_card", 1);
+  const second = card._adjustNumber(climateEntity, "md_climate_card", 1);
+  assert.match(markup(), /Heat 21 → Cool 22/);
+  calls[0].resolve(); calls[1].reject(new Error("Older target")); calls[2].resolve();
+  await Promise.all([mode, first, second]);
+  report(state("cool", 21.5, 3)); report(state("cool", 22, 2));
+  assert.match(markup(), /Updating… 21.5 → 22/);
+  assert.match(markup(), /class="climate current-temperature"[^>]*>20°</);
+  report(state("cool", 22, 4));
+  assert.doesNotMatch(markup(), /Awaiting confirmation/);
+  assert.deepEqual(notifications, []);
+});
+
 test("mode feedback is immediate across cards, without changing measurements or confirming on acknowledgement", async t => {
   let acknowledge;
   const state = reportedClimate("off");
