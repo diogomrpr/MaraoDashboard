@@ -49,3 +49,22 @@ Picker controls SHALL follow Home Assistant's reported state after adjustment. M
 #### Scenario: A service rejects an adjustment
 - **WHEN** Home Assistant reports an error for the completed adjustment
 - **THEN** the user sees a readable error and the displayed light state follows the authoritative report
+
+### Requirement: Pending brightness in the light picker
+The detail slider SHALL retain the newest requested brightness separately from the reported value. Only a fresh reading of that light that rounds to the requested whole percent confirms it. Color, white temperature and inline sliders keep their existing behavior.
+
+#### Scenario: An earlier request or reading arrives late
+- **WHEN** a second drag completes before the first request settles
+- **THEN** the thumb stays at the latest target, the label shows the latest reported value, and an older reply cannot settle the newer request
+- **AND** a superseded brightness failure cannot trigger a card error or Home Assistant notification
+- **AND** cancelling a drag issues no command and restores any prior pending target
+
+#### Scenario: Confirmation fails
+- **WHEN** Home Assistant rejects a request
+- **THEN** the picker restores the reported brightness and displays the error
+- **WHEN** five seconds elapse without confirmation or the connection drops
+- **THEN** the picker marks the change unconfirmed and rechecks the reading when connected without resending the command
+
+#### Scenario: A group opens a nested light picker
+- **WHEN** a card opens light details in its existing sheet
+- **THEN** the sheet retains its original owner and Back restores the list, focus and scroll position

@@ -210,6 +210,45 @@ test('native sync installs a complete graph without changing source, fixtures or
   assertNativeInstallation(f);
 });
 
+test('opted-in YAML registration follows the build, preserves unrelated data and rolls back a failed reload',async t=>{
+  const f=await nativeFixture(t,{ordinary:true}), {api,connect}=f.dependencies;
+  const entry='/hacsfiles/MaraoFrontend/MaraoFrontend.js';
+  const registered=entry+'?hacstag=1';
+  const other={url:'/local/other.js',type:'module'};
+  const config=f.remote+'/configuration.yaml';
+  const yaml='lovelace:\n  resource_mode: yaml\n  resources:\n    - url: /local/other.js\n      type: module\n    - url: '+registered+'\n      type: module\n# preserve formatting and unrelated settings\n';
+  fs.writeFileSync(config,yaml);
+  let live=registered,reloads=0,fail=true;
+  f.dependencies.connect=async()=> {
+    const ws=await connect();
+    return {...ws,call:async message=>message.type==='lovelace/resources'
+      ? [other,{url:live,type:'module'}] : ws.call(message)};
+  };
+  f.dependencies.api=async(configArg,method,endpoint,...args)=>{
+    if(method==='POST' && endpoint==='/api/services/lovelace/reload_resources'){
+      reloads++;
+      live=fs.readFileSync(config,'utf8').match(/\/hacsfiles\/[^\s]+/)[0];
+      if(fail){fail=false;throw new Error('test reload failed');}
+      return [];
+    }
+    return api(configArg,method,endpoint.split('?')[0],...args);
+  };
+  const enabled={...f.dependencies,versionResource:true};
+  await assert.rejects(prepareFrontend(f.config,enabled),/test reload failed; restored previous resource/);
+  assert.equal(live,registered);
+  assert.equal(fs.readFileSync(config,'utf8'),yaml);
+  await prepareFrontend(f.config,enabled);
+  const next=entry+'?hacstag='+BigInt('0xbbbbbbbbbbbbbbbb');
+  assert.equal(live,next);
+  assert.equal(fs.readFileSync(config,'utf8'),yaml.replace(registered,next));
+  await prepareFrontend(f.config,f.dependencies);
+  assert.equal(reloads,3,'no resource reload when reusing the same verified build');
+  live=entry+'?hacstag=999';
+  await assert.rejects(prepareFrontend(f.config,f.dependencies),/changed outside the test installer/);
+  assert.equal(reloads,3);
+  assert.equal(fs.readFileSync(config,'utf8'),yaml.replace(registered,next));
+});
+
 test('native stale serving retains installed candidate and recovery copy without claiming readiness',async t=>{
   const f=await nativeFixture(t), api=f.dependencies.api;
   f.dependencies.api=(config,method,endpoint,...args)=>endpoint.includes('/hacsfiles/')?'stale':api(config,method,endpoint,...args);

@@ -190,15 +190,84 @@ async function loadingChecks(browser) {
     await exercise('.light-color-wheel','hs_color');
     await exercise('.light-temperature input','color_temp_kelvin');
     await exercise('.light-brightness input','brightness_pct');
+    const brightness = page.locator('.light-brightness input');
+    const confirmed = page.locator('.light-brightness .light-color-value');
+    const feedback = page.locator('.light-color-status');
+    const target = Number(await brightness.inputValue());
+    assert.ok(target > 50);
+    assert.equal(await feedback.textContent(), `Pending ${target}%`, 'Cancelled second drag restores the first pending request');
+    assert.equal(await confirmed.textContent(), '0%', 'The synthetic light is still off');
+    await page.evaluate(target => {
+      const state = hass.states['light.synthetic'];
+      card.hass = {...hass, states:{...hass.states, 'light.synthetic':{
+        ...state, state:'on', attributes:{...state.attributes, brightness:Math.round(target * 255 / 100)}
+      }}};
+    }, target);
+    assert.equal(await confirmed.textContent(), `${target}%`);
+    assert.equal((await feedback.textContent()).trim(), '');
+    assert.equal(await brightness.inputValue(), String(target));
+    await page.evaluate(() => {
+      window.__dashboardConnection = 'connecting';
+      window.__dashboardEntityReady = id => id === 'light.other';
+      dispatchEvent(new CustomEvent('dashboard-connection-changed',{detail:'connecting'}));
+      window.__dashboardConnection = 'online';
+      dispatchEvent(new CustomEvent('dashboard-connection-changed',{detail:'online'}));
+    });
+    assert.equal(await brightness.isDisabled(), true, 'A different light becoming fresh is insufficient');
+    await page.evaluate(() => {
+      window.__dashboardConnection = 'connecting';
+      dispatchEvent(new CustomEvent('dashboard-connection-changed',{detail:'connecting'}));
+      window.__dashboardEntityReady = id => id === 'light.synthetic';
+      window.__dashboardConnection = 'online';
+      dispatchEvent(new CustomEvent('dashboard-connection-changed',{detail:'online'}));
+      delete window.__dashboardEntityReady;
+      delete window.__dashboardConnection;
+    });
+    assert.equal(await brightness.isDisabled(), false, 'A new connection with the same reading enables the light');
+    assert.deepEqual(await services(), [], 'Reconnecting does not repeat the brightness command');
+    await page.evaluate(() => {
+      window.replies = [];
+      window.toasts = [];
+      document.addEventListener('hass-notification', event => toasts.push(event.detail.message));
+      window.activeLight = card.hass.states['light.synthetic'];
+      window.reportBrightness = pct => {
+        card.hass = {...hass, states:{...hass.states, 'light.synthetic':{
+          ...activeLight, attributes:{...activeLight.attributes, brightness:Math.round(pct * 255 / 100)}
+        }}, callService:() => new Promise((resolve,reject) => replies.push({resolve,reject}))};
+      };
+      reportBrightness(50);
+    });
+    await brightness.press('ArrowRight');
+    await brightness.press('ArrowRight');
+    assert.equal(await feedback.textContent(), 'Pending 52%');
+    await page.evaluate(() => { replies[1].resolve(); replies[0].reject(Error('Late error')); reportBrightness(51); });
+    assert.deepEqual(await page.evaluate(() => toasts), [], 'A superseded brightness failure must not trigger a toast');
+    assert.equal(await confirmed.textContent(), '51%');
+    assert.equal(await brightness.inputValue(), '52');
+    assert.equal(await feedback.textContent(), 'Pending 52%');
+    await page.evaluate(() => reportBrightness(52));
+    assert.equal((await feedback.textContent()).trim(), '');
+    await brightness.press('ArrowRight');
+    await page.evaluate(() => replies[2].reject(Error('Light rejected the brightness')));
+    assert.equal(await page.evaluate(() => toasts.length), 1);
+    assert.match(await page.evaluate(() => toasts[0]), /Light rejected the brightness/);
+    assert.equal(await feedback.textContent(), 'Light rejected the brightness');
+    assert.equal(await brightness.inputValue(), '52');
+    await brightness.press('ArrowRight');
     const retainedWheel=await wheel.elementHandle();
     await page.evaluate(()=>{ card.hass={...hass,connected:false}; });
+    assert.equal(await feedback.textContent(), 'Brightness not confirmed.');
+    await page.evaluate(() => replies[3].reject(Error('Stale connection')));
+    assert.equal(await page.evaluate(() => toasts.length), 1, 'A dropped connection invalidates old errors');
+    assert.equal(await feedback.textContent(), 'Brightness not confirmed.');
     assert.equal(await wheel.evaluate((element,retained)=>element===retained,retainedWheel),true,'Availability changes retain the picker');
     assert.equal(await wheel.isDisabled(),true);
     assert.equal(await page.locator('.light-temperature input').isDisabled(),true);
     assert.equal(await page.locator('.light-brightness input').isDisabled(),true);
     await page.evaluate(()=>{ card.hass=hass; window.failService=true; });
     await wheel.tap({position:{x:190,y:110}});
-    await page.getByRole('alert').filter({hasText:'Synthetic light rejected the update'}).waitFor();
+    assert.match(await page.evaluate(() => toasts.at(-1)), /Synthetic light rejected the update/);
+    await page.locator('.light-color-picker').getByRole('alert').filter({hasText:'Synthetic light rejected the update'}).waitFor();
     await page.evaluate(()=>{ window.failService=false; }); await close();
 
     await page.evaluate(()=>{
@@ -214,16 +283,19 @@ async function loadingChecks(browser) {
       window.retainedList=parentPopup._overlay.querySelector('.marao-popup-content');
       window.child=retainedList.querySelector('marao-card');
       window.invoker=child.shadowRoot.querySelector('[data-light-color]'); invoker.focus({preventScroll:true});
-      window.savedScroll=parentPopup._overlay.querySelector('.marao-popup-sheet').scrollTop;
+      const scroll=parentPopup._overlay.querySelector('.marao-popup-scroll');
+      scroll.scrollTop=100; window.savedScroll=scroll.scrollTop;
     });
+    assert.ok(await page.evaluate(()=>savedScroll>0), 'Check Back from a real scroll offset');
     await childIcon.tap(); await wheel.waitFor({state:'visible'});
     assert.equal(await page.locator('.marao-popup-overlay').count(),1,'Group detail uses one modal sheet');
     assert.equal(await page.locator('.marao-popup-head h2').textContent(),'Safe color light');
     assert.deepEqual(await page.evaluate(()=>({retained:retainedList===parentPopup._overlay.querySelector('.marao-popup-content'),connected:child.isConnected,hidden:retainedList.hidden,inert:retainedList.inert})),{retained:true,connected:true,hidden:true,inert:true});
     await page.getByRole('button',{name:'Back',exact:true}).tap(); await wheel.waitFor({state:'detached'});
-    assert.deepEqual(await page.evaluate(()=>({retained:retainedList===parentPopup._overlay.querySelector('.marao-popup-content'),connected:child.isConnected,hidden:retainedList.hidden,inert:retainedList.inert,title:parentPopup._overlay.querySelector('h2').textContent,scroll:Math.abs(parentPopup._overlay.querySelector('.marao-popup-sheet').scrollTop-savedScroll)<1,focus:child.shadowRoot.activeElement===invoker})),{retained:true,connected:true,hidden:false,inert:false,title:'Safe group',scroll:true,focus:true});
+    assert.deepEqual(await page.evaluate(()=>({retained:retainedList===parentPopup._overlay.querySelector('.marao-popup-content'),connected:child.isConnected,hidden:retainedList.hidden,inert:retainedList.inert,title:parentPopup._overlay.querySelector('h2').textContent,scroll:Math.abs(parentPopup._overlay.querySelector('.marao-popup-scroll').scrollTop-savedScroll)<1,focus:child.shadowRoot.activeElement===invoker})),{retained:true,connected:true,hidden:false,inert:false,title:'Safe group',scroll:true,focus:true});
     await page.getByRole('button',{name:'Close popup',exact:true}).tap();
 
+    await page.locator('.marao-popup-overlay').waitFor({state:'detached'});
     await page.evaluate(()=>{
       parentPopup.setConfig({hash:'#active-lights',title:'Active lights',entity_group:{entity_type:'light',entities:['light.synthetic'],popup_filter:'active'},cards:[config]});
       window.activeHass={...hass,states:{...hass.states,'light.synthetic':{...hass.states['light.synthetic'],state:'on'}}};

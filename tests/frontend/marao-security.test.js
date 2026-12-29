@@ -409,6 +409,8 @@ test('downloaded dashboard gates device actions on backend status and restores c
   }
   const light = new MaraoCard();
   const lightId = 'light.fixture';
+  let fresh = new Set();
+  target.__dashboardEntityReady = id => fresh.has(id);
   light.setConfig({template:'md_light_card', entity:lightId});
   light.hass = {...hass, states:{[lightId]:{state:'on',attributes:{supported_color_modes:['hs'],hs_color:[40,50]}}}};
   let opened = false;
@@ -423,6 +425,13 @@ test('downloaded dashboard gates device actions on backend status and restores c
   dishwasher.hass = {...hass, states:{'sensor.fixture':{state:'run',attributes:{}}}};
   assert.match(dishwasher.shadowRoot.innerHTML, /data-dishwasher-open aria-haspopup="dialog">/);
 
+  setBackend('online');
+  await send();
+  assert.equal(calls, 0, 'A saved target should stay disabled after a different device refreshes');
+  assert.match(card.shadowRoot.innerHTML, /data-scene-select[^>]* disabled/);
+  assert.equal(runtime.serviceTargetReady(light.hass, lightId), false);
+  setBackend('connecting');
+  fresh.add(entity);
   setBackend('online');
   assert.doesNotMatch(card.shadowRoot.innerHTML, /data-scene-select[^>]* disabled/);
   const pending = send();

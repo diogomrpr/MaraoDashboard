@@ -85,8 +85,69 @@ async function nativeState(config,connect=client.connect) {
     assert.equal(owned[0].type,'module','The native resource must be a JavaScript module');
     const folder=owned[0].url.split('/')[2];
     assert.match(folder,/^[a-zA-Z0-9_-]+$/,'Unsafe native resource folder');
-    return {dashboard,folder,authoring:ordinary?'ordinary':'strategy'};
+    return {dashboard,folder,resource:owned[0],resources,authoring:ordinary?'ordinary':'strategy'};
   } finally {connection.close();}
+}
+
+// The disposable YAML resource is opt-in. The browser may cache a HACS
+// entry for a month even after the underlying package has been replaced.
+// Keep user-managed resources, storage-mode registrations and dashboards intact.
+async function versionNativeResource(config, state, version, digest, {ssh,api,connect,guard}) {
+  const {resource, resources} = state;
+  assert.ok(!resource.id, 'Only the disposable YAML resource can be versioned');
+  assert.match(version,/^[a-f0-9]{64}$/);
+  const url = '/hacsfiles/'+state.folder+'/MaraoFrontend.js?hacstag='+BigInt('0x'+version.slice(0,16));
+  const verify = async () => {
+    const text = await api(config,'GET',url,undefined,{text:true});
+    assert.equal(hash(text),digest,'Registered frontend entry is stale');
+  };
+  await verify();
+  if (resource.url === url) return url;
+  // Never bring configuration.yaml (which may contain secrets) onto the Mac.
+  // Change only a single literal URL under the inline lovelace.resources list.
+  const backup = config.remoteConfigPath+'/.marao-resource-'+crypto.randomUUID();
+  const setup = 'set -e\numask 077\ncd '+quote(config.remoteConfigPath)+'\ntest -f configuration.yaml && test ! -L configuration.yaml || exit 1\nwork='+quote(backup)+'\n';
+  const replace = (from,to) => `awk -v old=${quote(from)} -v target=${quote(to)} '
+    /^[^[:space:]#]/ { section=($0=="lovelace:"); list=0 }
+    section && /^  [^[:space:]#]/ { list=($0=="  resources:") }
+    section && $0=="  resource_mode: yaml" { yaml=1 }
+    list && $0=="    - url: " old { $0="    - url: " target; found++ }
+    { print }
+    END { if (!yaml || found!=1) exit 1 }
+  '`;
+  const reload = async expected => {
+    await api(config,'POST','/api/services/lovelace/reload_resources',{});
+    const actual = await nativeState(config,connect);
+    assert.ok(actual && JSON.stringify(actual.resources)===JSON.stringify(expected),'Unexpected resource list after reload');
+    assert.ok(JSON.stringify(actual.dashboard)===JSON.stringify(state.dashboard),'Dashboard changed during resource reload');
+  };
+  guard();
+  ssh(config,setup+`mkdir "$work"
+cp -p configuration.yaml "$work/before"
+cp -p "$work/before" "$work/next"
+${replace(resource.url,url)} "$work/before" > "$work/next"
+${replace(url,resource.url)} "$work/next" > "$work/check"
+cmp -s "$work/before" "$work/check"
+cp -p "$work/next" "$work/swap"
+cmp -s configuration.yaml "$work/before"
+mv "$work/swap" configuration.yaml`);
+  try {
+    await reload(resources.map(entry=>entry===resource ? {...entry,url} : entry));
+    await verify();
+  } catch (error) {
+    try {
+      guard();
+      ssh(config,setup+`cmp -s configuration.yaml "$work/next"
+cp -p "$work/before" "$work/restore"
+mv "$work/restore" configuration.yaml`);
+      await reload(resources);
+    } catch (recovery) {
+      throw new Error(error.message+'; rollback failed: '+recovery.message+'; recovery retained at '+backup);
+    }
+    throw new Error(error.message+'; restored previous resource; recovery retained at '+backup);
+  }
+  ssh(config,setup+'rm "$work/before" "$work/next" "$work/check" && rmdir "$work"');
+  return url;
 }
 
 async function prepareNativeFrontend(config,state,dependencies={}) {
@@ -157,16 +218,22 @@ trap - 0 1 2 15`,{allowFailure:true});
       assert.equal(hash(text),assets[name],'Served native asset is stale: '+name);
     }
     const current=await nativeState(config,dependencies.connect || client.connect);
-    assert.ok(current && current.folder===state.folder,'Native registration changed during preparation');
+    assert.ok(current && JSON.stringify(current.resources)===JSON.stringify(state.resources),'Native registration changed during preparation');
     assert.ok(JSON.stringify(current.dashboard)===documentBefore,'Native source changed during preparation');
     assert.ok(sameHashes(frontendHashes(config,destination,ssh),reusable ? installed : expected),'Installed native assets changed during verification');
     assert.ok(sameHashes(localHashes(frontendRoot),assets),'Local native assets changed during verification');
     assert.equal(client.fingerprint(path.join(root,'frontend_src')),editorIdentity,'Editor source changed during native preparation');
     assert.equal(client.fingerprint(path.join(root,'custom_components/marao_dashboard/frontend')),runtimeIdentity,'Runtime source changed during native preparation');
-    // Native sync owns no fixture or configuration content; retain previous receipt fields.
+    // Version only a resource explicitly enrolled on this disposable installation.
     const previous=ssh(config,'cat '+quote(receipt),{allowFailure:true});
     let saved={};if(previous.status===0) saved=JSON.parse(previous.stdout);
     const updated={...saved,target:require('./prepare').targetKey(config),mode:'native',frontend:version};
+    if (dependencies.versionResource || saved.versionedResource) {
+      assert.ok(!saved.versionedResource || (saved.target===updated.target && saved.versionedResource===current.resource.url),
+        'Managed Marão resource has been changed outside the test installer');
+      updated.versionedResource=await versionNativeResource(config,current,version,assets['MaraoFrontend.js'],
+        {ssh,api,connect:dependencies.connect || client.connect,guard});
+    }
     if(JSON.stringify(saved)!==JSON.stringify(updated)) {
       const pending=base+'/.marao-native-receipt-'+crypto.randomUUID();
       guard();ssh(config,'umask 077 && cat > '+quote(pending),{input:JSON.stringify(updated)+'\n'});ssh(config,'mv '+quote(pending)+' '+quote(receipt));

@@ -40,7 +40,7 @@ function setup(value = light(), service = () => Promise.resolve()) {
 function fire(element, type, props = {}) {
   const event = new Event(type, { cancelable:true }); Object.assign(event, { pointerId:1, button:0, isPrimary:true, clientX:130, clientY:130, ...props }); element.dispatchEvent(event); return event;
 }
-const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('capabilities follow HA color modes and validated reported Kelvin limits', () => {
   for (const mode of ['hs','xy','rgb','rgbw','rgbww']) {
@@ -225,17 +225,144 @@ test('unavailable/disconnected or removed capability cancels and disables contro
   }
 });
 
-test('shared brightness and Kelvin controls commit once and retain HA values after release', () => {
-  const { picker, host, calls } = setup();
+test('brightness keeps the target while its reading stays authoritative, Kelvin retains the reported value', async () => {
+  const { picker, host, calls, status, options } = setup();
   const brightness = host.querySelector('.light-brightness').querySelector('input');
   const temperature = host.querySelector('.light-temperature').querySelector('input');
   fire(brightness, 'pointerdown'); brightness.value = '75'; fire(brightness, 'input'); assert.equal(calls.length, 0);
   fire(brightness, 'pointerup'); fire(brightness, 'change'); assert.deepEqual(calls, [{ brightness_pct:75 }]);
-  assert.ok(Math.abs(Number(brightness.value) - 128 / 255 * 100) < 0.001);
+  await tick();
+  assert.equal(brightness.value, '75');
+  assert.equal(status.textContent, 'Pending 75%');
+  assert.equal(host.querySelector('.light-brightness').querySelector('.light-color-value').textContent, '50%');
+  assert.equal(Number(brightness.dataset.sliderCurrent), 128 / 255 * 100);
   fire(temperature, 'pointerdown'); temperature.value = '4200'; fire(temperature, 'input'); fire(temperature, 'pointerup'); fire(temperature, 'change');
   assert.deepEqual(calls[1], { color_temp_kelvin:4200 }); assert.equal(Number(temperature.value), 3000);
   fire(temperature, 'pointerdown'); temperature.value = '5500'; fire(temperature, 'input'); fire(temperature, 'pointercancel'); fire(temperature, 'change');
-  assert.equal(calls.length, 2); picker.destroy();
+  assert.equal(calls.length, 2);
+  picker.update({ hass:{...options.hass, states:{...options.hass.states, 'light.other':light({brightness:191})}} });
+  assert.equal(status.textContent, 'Pending 75%', 'Neither a service reply nor an unrelated light confirms the target');
+  picker.update({ hass:{...options.hass, states:{'light.fixture':light({brightness:191})}} });
+  assert.equal(status.textContent, '\u00a0');
+  assert.equal(host.querySelector('.light-brightness').querySelector('.light-color-value').textContent, '75%');
+  picker.destroy();
+});
+
+function brightnessFixture(t, service) {
+  const fixture = setup(light(), service);
+  const { host, picker, options } = fixture;
+  t.after(() => picker.destroy());
+  const section = host.querySelector('.light-brightness');
+  const input = section.querySelector('input'), output = section.querySelector('.light-color-value');
+  const drag = (target, cancel = false) => {
+    fire(input, 'pointerdown'); input.value = String(target); fire(input, 'input');
+    fire(input, cancel ? 'pointercancel' : 'pointerup'); fire(input, 'change');
+  };
+  const update = (brightness, seconds) => picker.update({ hass:{ ...options.hass,
+    states:{'light.fixture':{...light({brightness}), last_updated:`2026-12-01T10:00:0${seconds}Z`}} } });
+  return {...fixture, drag, update, input, output};
+}
+
+test('newest brightness wins over a prior rejection, a cancelled drag and out-of-order reports', async t => {
+  const replies = [];
+  const { drag, update, input, output, status, calls } = brightnessFixture(t, () => new Promise((resolve,reject) => replies.push({resolve,reject})));
+  drag(60); drag(75); drag(90, true);
+  assert.equal(calls.length, 2);
+  replies[1].resolve(); replies[0].reject(new Error('Old request')); await tick();
+  update(153, 2);
+  assert.equal(status.textContent, 'Pending 75%');
+  assert.equal(input.value, '75'); assert.equal(output.textContent, '60%');
+  update(191, 1);
+  assert.equal(status.textContent, 'Pending 75%', 'A stale matching report is not confirmation');
+  update(191, 3); update(153, 2);
+  assert.equal(status.textContent, '\u00a0'); assert.equal(output.textContent, '75%');
+  drag(88); update(204, 4);
+  replies[2].reject(new Error('Light is busy')); await tick();
+  assert.equal(input.value, '80'); assert.equal(status.textContent, 'Light is busy');
+  assert.equal(calls.length, 3);
+});
+
+test('brightness timeout rechecks once, reconciles the reported value and never retries the command', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { drag, input, output, status, calls, options } = brightnessFixture(t);
+  let checks = 0;
+  options.hass.callWS = async command => {
+    assert.deepEqual(command, {type:'get_states'}); checks++;
+    return [{...light({brightness:191}), entity_id:'light.fixture'}];
+  };
+  drag(75);
+  t.mock.timers.tick(4999); assert.equal(status.textContent, 'Pending 75%');
+  t.mock.timers.tick(1);
+  assert.equal(status.textContent, 'Brightness not confirmed.');
+  assert.equal(Math.round(Number(input.value)), 50);
+  await tick();
+  assert.equal(output.textContent, '75%'); assert.equal(status.textContent, '\u00a0');
+  t.mock.timers.tick(10000); assert.equal(checks, 1); assert.equal(calls.length, 1);
+});
+
+test('a rejection after the brightness timeout still reports the current service error', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let reject;
+  const { drag, input, status, calls, options } = brightnessFixture(t,
+    () => new Promise((_,fail) => { reject = fail; }));
+  options.hass.callWS = async () => [{...light({brightness:51}), entity_id:'light.fixture'}];
+  drag(75);
+  t.mock.timers.tick(6000); await tick();
+  assert.equal(status.textContent, 'Brightness not confirmed.');
+  reject(new Error('Light is busy')); await tick();
+  assert.equal(status.textContent, 'Light is busy');
+  assert.equal(input.value, '20');
+  assert.equal(calls.length, 1);
+});
+
+test('a different timeout reading is shown until a new action replaces unconfirmed feedback', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const replies = [];
+  const { drag, input, output, status, calls, options, update } = brightnessFixture(t,
+    () => new Promise((resolve,reject) => replies.push({resolve,reject})));
+  let checks = 0;
+  options.hass.callWS = async () => {
+    checks++;
+    return [{...light({brightness:51}), entity_id:'light.fixture', last_updated:'2026-12-01T10:00:02Z'}];
+  };
+  drag(75); t.mock.timers.tick(5000); await tick();
+  assert.equal(input.value, '20'); assert.equal(output.textContent, '20%');
+  assert.equal(status.textContent, 'Brightness not confirmed.');
+  drag(80);
+  assert.equal(status.textContent, 'Pending 80%');
+  replies[0].reject(new Error('Late error')); await tick();
+  assert.equal(status.textContent, 'Pending 80%');
+  assert.equal(input.value, '80'); assert.equal(output.textContent, '20%');
+  replies[1].resolve(); update(204, 3); await tick();
+  assert.equal(status.textContent, '\u00a0'); assert.equal(output.textContent, '80%');
+  assert.equal(calls.length, 2); assert.equal(checks, 1);
+});
+
+test('disconnect invalidates old readbacks, disables actions and keeps the saved light readable', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const original = globalThis.window;
+  let fresh = false;
+  globalThis.window = {__dashboardConnection:'online', __dashboardEntityReady:entity => fresh && entity === 'light.fixture'};
+  t.after(() => {globalThis.window = original;});
+  const { drag, input, output, status, calls, options, picker } = brightnessFixture(t);
+  const checks = [];
+  options.hass.callWS = () => new Promise(resolve => checks.push(resolve));
+  assert.equal(input.disabled, true); assert.equal(output.textContent, '50%');
+  fresh = true; picker.update({}); assert.equal(input.disabled, false);
+  drag(75); t.mock.timers.tick(5000);
+  window.__dashboardConnection = 'offline'; picker.update({});
+  assert.equal(input.disabled, true); assert.equal(status.textContent, 'Brightness not confirmed.');
+  window.__dashboardConnection = 'online'; picker.update({});
+  assert.equal(checks.length, 2);
+  checks[0]([{...light({brightness:191}), entity_id:'light.fixture'}]); await tick();
+  assert.equal(output.textContent, '50%'); assert.equal(status.textContent, 'Brightness not confirmed.');
+  checks[1]([{...light({brightness:51}), entity_id:'light.fixture'}]); await tick();
+  assert.equal(output.textContent, '20%'); assert.equal(calls.length, 1);
+  drag(65); window.__dashboardConnection = 'connecting'; picker.update({});
+  assert.equal(input.disabled, true); assert.equal(status.textContent, 'Brightness not confirmed.');
+  window.__dashboardConnection = 'online'; picker.update({});
+  assert.equal(calls.length, 2); assert.equal(checks.length, 3);
+  picker.destroy(); checks[2]([]); await tick();
 });
 
 test('reported Kelvin bound changes cancel the old drag and reframe the shared slider', () => {

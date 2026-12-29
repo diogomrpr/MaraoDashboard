@@ -28,7 +28,7 @@ export {mediaAppBrand, formatLocale, nativeEditing, bindNativeEditing, lightColo
   createHistoryPlaceholder, historySamples};
 const {bindPressFeedback, pressStyles, pressTarget, enterContent, stopContentMotion} = pressModule;
 const {cameraFeedbackStyles, cameraOptionsError, cameraPlaybackKey, cameraPoster} = cameraOptions;
-const {dashboardConnectionStatus, isDashboardOfflineError, localConnectionReady, observeDashboardConnection} = connection;
+const {dashboardConnectionStatus, dashboardEntityReady, isDashboardOfflineError, localConnectionReady, observeDashboardConnection} = connection;
 export {observeDashboardConnection};
 const { MaraoNavbarCard, safeArea, navbarBottomGap, navbarRouteCurrent, navbarPartition, bindSheetDismiss, sheetSwipeStyles, haptic, navigate, fullscreenUsers, findElements, focusRestorer, focusableElements, deepActiveElement, FOCUSABLE, beginFrontendInteraction } = navigationModule;
 export { MaraoNavbarCard, safeArea, navbarRouteCurrent, navbarPartition, haptic, focusRestorer };
@@ -152,7 +152,7 @@ function dishwasherReadings(variables, hass, operation) {
   const fields = [['progress_entity','Progress','Progresso'],['remaining_time_entity','Remaining','Tempo restante'],['active_program_entity','Program','Programa']];
   return fields.filter(([key]) => variables[key]).map(([key,en,ptLabel]) => {
     const entity = variables[key], state = stateOf(hass, entity);
-    const unavailable = !hass?.states || hass?.connected === false || hass?.connection?.connected === false || !serviceTargetReady(hass, entity);
+    const unavailable = !hass?.states || !localConnectionReady(hass) || !readingAvailable(hass, entity);
     const timestamp = key === 'remaining_time_entity' && state.attributes?.device_class === 'timestamp';
     const label = timestamp ? localize('dishwasher.finishes_at', hass, {}, 'Finishes at') : localize(`dishwasher.${key.replace('_entity','')}`, hass, {}, pt ? ptLabel : en);
     const raw = text(state.state), percent = raw && Number(raw);
@@ -181,10 +181,14 @@ export function serviceConnectionReady(hass) {
   return Boolean(hass?.callService) && dashboardConnectionStatus(hass) === 'online';
 }
 
-export function serviceTargetReady(hass, target) {
+function readingAvailable(hass, target) {
   if (!hass?.states) return true;
   const targets = target == null ? [] : Array.isArray(target) ? target : [target];
   return targets.every((entity) => entity === "all" || !["unknown", "unavailable"].includes(text(hass.states[entity]?.state, "unknown")));
+}
+
+export function serviceTargetReady(hass, target) {
+  return readingAvailable(hass, target) && (Array.isArray(target) ? target.every(dashboardEntityReady) : dashboardEntityReady(target));
 }
 
 function activityReadReady(hass) {
@@ -795,6 +799,7 @@ export async function callServiceWithNotification(hass, domain, service, data, o
   } catch (error) {
     finishLightToggle?.();
     rejectClimateRequest(requests);
+    if (intent.isCurrent?.() === false) return;
     // Native provider errors can echo submitted service data. Never surface a PIN.
     if (domain === "alarm_control_panel" && data?.code) {
       const code = String(data.code);
@@ -2404,7 +2409,7 @@ export class MaraoCard extends BaseElement {
 
   _openLightColor(opener) {
     const state = stateOf(this._hass, this._config.entity), capability = lightColorCapabilities(state);
-    if (this.preview || !localConnectionReady(this._hass) || !serviceTargetReady(this._hass, this._config.entity) || !(capability.color || capability.temperature)) return;
+    if (this.preview || !localConnectionReady(this._hass) || !readingAvailable(this._hass, this._config.entity) || !(capability.color || capability.temperature)) return;
     haptic('heavy');
     this._detailPopup(this._label(this._config.entity, this._config, state)).openLightColor(this, opener);
   }
@@ -2412,14 +2417,14 @@ export class MaraoCard extends BaseElement {
   _lightColorOptions() {
     const entity = this._config.entity;
     return { entity, hass: this._hass, localize: (key, placeholders, fallback) => localize(key, this._hass, placeholders, fallback), haptic,
-      callService: async data => {
+      callService: async (data, isCurrent) => {
         if (this.preview || entity !== this._config.entity) return;
         const outcome = serviceOutcome(this);
         let failure;
         await callServiceWithNotification(this._hass, 'light', 'turn_on', { ...data, entity_id: entity }, (status, error) => {
           outcome(status, error);
           if (status === 'error') failure = error;
-        });
+        }, undefined, {isCurrent});
         if (failure) throw failure;
       },
     };
@@ -2500,7 +2505,7 @@ export class MaraoCard extends BaseElement {
     const interactionState = toggleEntity ? stateOf(this._hass, toggleEntity) : state;
     const binary = entityGroup || kind === "md_room_card" && !roomLights.length ? null : binaryState(summary ? "binary_sensor.marao_summary" : toggleEntity || entity, interactionState, kind);
     const binaryLayout = binary !== null || binaryState(summary ? 'binary_sensor.marao_summary' : toggleEntity || entity, { state: domainOf(entity) === 'lock' ? 'locked' : kind === 'md_washing_machine_card' ? 'idle' : 'off' }, kind) !== null;
-    const redundantState = kind !== "md_access_card" && binary !== null && (!toggleEntity || toggleEntity === entity) && (!summary || summary.state === 'off' && serviceTargetReady(this._hass, variables.summary_entities));
+    const redundantState = kind !== "md_access_card" && binary !== null && (!toggleEntity || toggleEntity === entity) && (!summary || summary.state === 'off' && readingAvailable(this._hass, variables.summary_entities));
     const pictureURL = ["md_camera_card", "md_media_card"].includes(kind) && state.state !== "off" ? text(state.attributes?.entity_picture) : "";
     if (pictureURL !== this._mediaURL) { this._mediaURL = pictureURL; this._mediaError = ""; }
     const formatting = energyFormatting(variables);
@@ -2532,7 +2537,7 @@ export class MaraoCard extends BaseElement {
     const stateDisabled = loading || entityGroup && (this._hass?.connected === false || this._hass?.connection?.connected === false)
       || Boolean(entity || toggleEntity || entityGroup) && (toggleEntity ? interactionUnavailable : appearance.unavailable);
     const serviceReady = serviceConnectionReady(this._hass);
-    const controlsDisabled = !serviceReady || interactionUnavailable || unsafeExhaust;
+    const controlsDisabled = !serviceReady || !dashboardEntityReady(toggleEntity || entity) || interactionUnavailable || unsafeExhaust;
     const stateIcon = kind === "md_sensor_card" && value === "off" ? variables.off_icon
       : ["md_sensor_card", "md_battery_card"].includes(kind) ? variables.on_icon : kind === "md_vacuum_card" ? variables.icon : "";
     const icon = text(config.icon || stateIcon || state.attributes?.icon || (exhaust ? 'mdi:air-filter' : kind === 'md_dishwasher_card' ? 'mdi:dishwasher' : ''));
@@ -2809,7 +2814,7 @@ export class MaraoCard extends BaseElement {
     }));
     this.shadowRoot.querySelector('[data-dishwasher-open]')?.addEventListener('click', event => {
       event.stopPropagation();
-      if (this.preview || !localConnectionReady(this._hass) || !serviceTargetReady(this._hass, entity)) return;
+      if (this.preview || !localConnectionReady(this._hass) || !readingAvailable(this._hass, entity)) return;
       haptic('heavy');
       this._detailsPopup?._close(false);
       const popup = new MaraoPopupCard();
@@ -3680,7 +3685,9 @@ export class MaraoPopupCard extends BaseElement {
   openHistory(owner, opener, kind = 'history') {
     if (this.preview || owner.preview || nativeEditing(owner) || !owner.isConnected) return;
     this._hideHistory(false);
-    this.nativeOwner = owner;
+    // A nested card already belongs to this sheet. Pointing back to the
+    // card would make their preview getters recurse into one another.
+    if (this._transientHistory) this.nativeOwner = owner;
     this._historyContext = { owner, kind, restoreFocus: focusRestorer(opener), id: `${Date.now()}-${++historyEntryId}`, path: window.location.pathname, hash: window.location.hash, account: owner._hass?.user?.id, config: owner._config, source: kind === 'activity' ? JSON.stringify(owner._activityOptions().sources) : kind === 'light-color' ? owner._config.entity : owner._graphEntity?.() };
     owner._activeHistoryPopup = this;
     this._openSheet(this._historyContext.restoreFocus);
