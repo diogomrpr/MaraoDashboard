@@ -1,0 +1,12 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./7f588be8df8e1034f3e2898b58a4fb9aa191f6f293cb56c6766b6b7b0e6f8ac8--MaraoCore.js')).core;
+if (core.identity !== '7f588be8df8e1034f3e2898b58a4fb9aa191f6f293cb56c6766b6b7b0e6f8ac8') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoCameraOptions.js");
+const binding0 = module["CAMERA_QUALITIES"];
+const binding1 = module["cameraFeedbackStyles"];
+const binding2 = module["cameraOptionLabels"];
+const binding3 = module["cameraOptions"];
+const binding4 = module["cameraOptionsError"];
+const binding5 = module["cameraPlaybackKey"];
+const binding6 = module["cameraPoster"];
+const binding7 = module["validFrigateStream"];
+export {binding0 as CAMERA_QUALITIES, binding1 as cameraFeedbackStyles, binding2 as cameraOptionLabels, binding3 as cameraOptions, binding4 as cameraOptionsError, binding5 as cameraPlaybackKey, binding6 as cameraPoster, binding7 as validFrigateStream};
