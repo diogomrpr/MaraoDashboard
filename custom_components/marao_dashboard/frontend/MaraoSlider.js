@@ -41,14 +41,14 @@ export function bindSlider(input, { haptic, onInput, onStart, onCommit, onEnd, o
   let frame, drawn, endpoint, lastReport, segment;
   const track = input.parentElement;
   const stateLabel = track?.querySelector?.('.slider-state');
-  let labelTarget = fraction(Number(input.value)), labelAnimation;
+  let labelTarget = fraction(Number(input.value)), labelAnimation, labelText;
   const stopLabel = () => { labelAnimation?.cancel(); labelAnimation = null; };
   const placeLabel = (animate = false) => {
     if (!stateLabel || destroyed) return;
+    labelText = stateLabel.textContent;
     const available = Math.max(0, track.clientWidth - 48);
     if (!available) return;
     const previousSide = track.dataset.stateSide;
-    const previousLeft = stateLabel.getBoundingClientRect().left;
     const previousMax = stateLabel.style.maxWidth;
     stateLabel.style.maxWidth = 'none';
     const needed = stateLabel.getBoundingClientRect().width;
@@ -58,10 +58,12 @@ export function bindSlider(input, { haptic, onInput, onStart, onCommit, onEnd, o
     const useLeft = left >= needed || right < needed && left >= right;
     const side = useLeft ? 'left' : 'right';
     const changed = previousSide && previousSide !== side;
+    const animateSide = changed && animate && !input.disabled && !motion?.matches && !globalThis.document?.hidden && stateLabel.animate;
+    const previousLeft = animateSide ? stateLabel.getBoundingClientRect().left : 0;
     if (changed) stopLabel();
     track.dataset.stateSide = side;
     track.style.setProperty('--marao-slider-label-fraction', String(useLeft ? labelTarget : 1 - labelTarget));
-    if (changed && animate && !input.disabled && !motion?.matches && !globalThis.document?.hidden && stateLabel.animate) {
+    if (animateSide) {
       const box = stateLabel.getBoundingClientRect(), rail = track.getBoundingClientRect();
       const exit = useLeft ? rail.right : rail.left - box.width;
       const entry = useLeft ? rail.left - box.width : rail.right;
@@ -88,7 +90,9 @@ export function bindSlider(input, { haptic, onInput, onStart, onCommit, onEnd, o
     const nextTarget = fraction(target);
     const moved = nextTarget !== labelTarget;
     labelTarget = nextTarget;
-    placeLabel(moved);
+    // The label follows the target thumb, not the animated fill. Geometry
+    // and font changes are covered by ResizeObserver and loadingdone above.
+    if (moved || stateLabel && (labelText !== stateLabel.textContent || !track.dataset.stateSide)) placeLabel(moved);
   };
   const now = () => globalThis.performance?.now() ?? Date.now();
   const tick = time => {

@@ -652,9 +652,48 @@ export function notifyActionError(hass, error) {
 
 const climateRequests = new Map();
 
-function clearClimateSetting(record, key) {
+function clearSetting(record, key) {
   clearTimeout(record[key]?.timer);
   delete record[key];
+}
+
+function activeSetting(request) {
+  return request?.expired ? undefined : request;
+}
+
+function acceptSetting(record, key, request) {
+  if (record[key] !== request) return;
+  if (request.expired) clearSetting(record, key);
+  else request.accepted = true;
+}
+
+// Only a new report confirms a setting. Service acknowledgements and unrelated
+// hass updates do not restart this deadline or move the confirmed reading.
+function trackSetting(record, key, value, source, timeout, expired) {
+  clearSetting(record, key);
+  const request = record[key] = { value, source };
+  request.timer = setTimeout(() => {
+    if (record[key] !== request) return;
+    // End the preview, but keep the identity until the service settles.
+    // Its eventual error still matters unless a newer action replaced it.
+    if (request.accepted) clearSetting(record, key);
+    else { request.expired = true; delete request.timer; }
+    expired();
+  }, timeout);
+  return request;
+}
+
+function freshReport(state, source) {
+  if (!state || state === source) return false;
+  const current = Date.parse(state.last_updated), previous = Date.parse(source?.last_updated);
+  return !Number.isFinite(previous) || !Number.isFinite(current) || current > previous;
+}
+
+function notifyUnconfirmed(hass, entity) {
+  const name = stateOf(hass, entity).attributes?.friendly_name || entity;
+  const message = localize("climate.not_confirmed", hass, { name }, `Change not confirmed: ${name}`);
+  const target = globalThis.document?.querySelector?.("home-assistant") || globalThis.document;
+  target?.dispatchEvent?.(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message } }));
 }
 
 function publishClimate(record) {
@@ -663,7 +702,8 @@ function publishClimate(record) {
 
 function climateSettings(entity, state) {
   const record = climateRequests.get(entity);
-  return { mode: record?.mode?.value || text(state.state), attributes: { ...state.attributes, ...record?.target?.value }, pending: Boolean(record?.mode || record?.target) };
+  const mode = activeSetting(record?.mode), target = activeSetting(record?.target);
+  return { mode: mode?.value || text(state.state), attributes: { ...state.attributes, ...target?.value }, pending: Boolean(mode || target) };
 }
 
 function climateSettingMatches(state, key, value) {
@@ -683,11 +723,11 @@ function reconcileClimate(entity, hass, confirm = true) {
     const request = record[key];
     if (!request) continue;
     const unavailable = !serviceConnectionReady(hass) || !serviceTargetReady(hass, entity);
-    const mode = record.mode?.value || text(state.state);
+    const mode = activeSetting(record.mode)?.value || text(state.state);
     const incompatible = key === "mode" ? !state.attributes?.hvac_modes?.includes(request.value)
       : (mode === "heat_cool") !== (request.value.target_temp_low != null);
-    const matched = confirm && climateSettingMatches(state, key, request.value);
-    if (unavailable || incompatible || matched) { clearClimateSetting(record, key); changed = true; }
+    const matched = confirm && freshReport(state, request.source) && climateSettingMatches(state, key, request.value);
+    if (unavailable || incompatible || matched) { clearSetting(record, key); changed = true; }
   }
   if (changed) publishClimate(record);
 }
@@ -722,40 +762,129 @@ function prepareClimateRequest(hass, service, data) {
 
 function previewClimateRequest(hass, requests) {
   for (const { entity, record, values, pending } of requests) {
-    if (values.mode && record.target && (values.mode === "heat_cool") !== (record.target.value.target_temp_low != null)) clearClimateSetting(record, "target");
+    if (values.mode && record.target && (values.mode === "heat_cool") !== (record.target.value.target_temp_low != null)) clearSetting(record, "target");
     for (const [key, value] of Object.entries(values)) {
-      if (!record[key] && climateSettingMatches(stateOf(hass, entity), key, value)) continue;
-      clearClimateSetting(record, key);
-      const request = { value };
-      record[key] = pending[key] = request;
-      request.timer = setTimeout(() => {
-        if (record[key] !== request) return;
-        clearClimateSetting(record, key);
+      if (!activeSetting(record[key]) && climateSettingMatches(stateOf(hass, entity), key, value)) {
+        clearSetting(record, key);
+        continue;
+      }
+      pending[key] = trackSetting(record, key, value, stateOf(hass, entity), 30000, () => {
         const current = record.cards.values().next().value?._hass;
         if (current) reconcileClimate(entity, current, false);
         publishClimate(record);
-        const name = stateOf(hass, entity).attributes?.friendly_name || entity;
-        const message = localize("climate.not_confirmed", hass, { name }, `Change not confirmed: ${name}`);
-        const target = globalThis.document?.querySelector?.("home-assistant") || globalThis.document;
-        target?.dispatchEvent?.(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message } }));
-      }, 30000);
+        notifyUnconfirmed(current || hass, entity);
+      });
     }
     publishClimate(record);
   }
 }
 
 function rejectClimateRequest(requests) {
+  let relevant = !requests.length;
   for (const { entity, record, pending } of requests) {
-    for (const [key, request] of Object.entries(pending)) if (record[key] === request) clearClimateSetting(record, key);
+    const keys = Object.keys(pending);
+    if (keys.length && !keys.some(key => record[key] === pending[key])) continue;
+    relevant = true;
+    for (const key of keys) if (record[key] === pending[key]) clearSetting(record, key);
     const current = record.cards.values().next().value?._hass;
     if (current) reconcileClimate(entity, current, false);
     publishClimate(record);
   }
+  return relevant;
 }
 
 export function isAccessCover(entity, state = {}) {
   return domainOf(entity) === 'cover' && (['door', 'garage', 'gate'].includes(text(state.attributes?.device_class || state.device_class).toLowerCase())
     || /door|garage|gate/.test(`${entity} ${state.attributes?.friendly_name || state.name || ''}`.toLowerCase()));
+}
+
+function controlMatches(card, state, value) {
+  if (typeof value === "number") return card._sliderCurrent("md_cover_card", state.attributes) === value;
+  if (value === "stop") return ["closed", "open"].includes(state.state);
+  return state.state === value;
+}
+
+function settingFeedback(hass, reported, requested) {
+  const description = localize("controls.pending_change", hass, {reported, requested},
+    `Reported ${reported}. Requested ${requested}. Awaiting confirmation.`);
+  return { description, change: `${reported} → ${requested}` };
+}
+
+function cardFeedback(card, state) {
+  const value = card._pendingControl.value, hass = card._hass;
+  if (typeof value === "number") {
+    const position = card._sliderCurrent("md_cover_card", state.attributes);
+    return settingFeedback(hass, `${position}%`, `${value}%`);
+  }
+  const label = value => localize(`common.${value}`, hass, {}, value[0].toUpperCase() + value.slice(1));
+  return settingFeedback(hass, label(state.state), value === "stop" ? localize("controls.stop", hass, {}, "Stop") : label(value));
+}
+
+function climateFeedback(hass, entity, state, settings) {
+  const record = climateRequests.get(entity);
+  const reported = [], requested = [];
+  if (activeSetting(record?.mode)) {
+    reported.push(climateModeLabel(state.state, hass));
+    requested.push(climateModeLabel(settings.mode, hass));
+  }
+  if (activeSetting(record?.target)) {
+    reported.push(climateTarget(state.attributes || {}, state.state, hass));
+    requested.push(climateTarget(settings.attributes, settings.mode, hass));
+  }
+  return settingFeedback(hass, reported.join(" "), requested.join(" "));
+}
+
+// Keep previews local to the originating control. A scene, an area action or
+// an access opener does not have a predictable on/off or position target.
+function beginCardSetting(card, domain, service, data) {
+  // Only connected cards own timers. A detached native host can still
+  // complete an action, but it no longer has a surface for feedback.
+  if (!card._actionLive) return;
+  const {template, entity} = card._config;
+  if (!entity || entity !== data?.entity_id || data.area_id || data.device_id || ![domainOf(entity), "homeassistant"].includes(domain)) return;
+  const state = stateOf(card._hass, entity);
+  const cover = template === "md_cover_card" && domainOf(entity) === "cover" && !isAccessCover(entity, state);
+  let value;
+  if (cover) {
+    const position = card._sliderCurrent(template, state.attributes);
+    if (service === "set_cover_position") {
+      if (position == null || !Number.isFinite(data.position) || data.position < 0 || data.position > 100) return;
+      value = data.position;
+    } else if (service === "stop_cover" || service === "toggle" && ["opening", "closing"].includes(state.state)) {
+      value = "stop";
+    } else if (["open_cover", "close_cover", "toggle"].includes(service)) {
+      const open = service === "open_cover" || service === "toggle" && state.state === "closed";
+      value = position == null ? open ? "open" : "closed" : open ? 100 : 0;
+    }
+  } else if (template === "md_switch_card" && ["switch", "input_boolean"].includes(domainOf(entity))
+    && ["on", "off"].includes(state.state)) {
+    const latest = activeSetting(card._pendingControl)?.value || state.state;
+    if (service === "toggle") value = latest === "on" ? "off" : "on";
+    else if (service === "turn_on" || service === "turn_off") value = service === "turn_on" ? "on" : "off";
+  }
+  if (value === undefined) return;
+  if (!activeSetting(card._pendingControl) && controlMatches(card, state, value)) {
+    clearSetting(card, "_pendingControl");
+    return;
+  }
+  const request = trackSetting(card, "_pendingControl", value, state, cover ? 30000 : 5000, () => {
+    card._render();
+    notifyUnconfirmed(card._hass, entity);
+  });
+  card._actionError = "";
+  card._render();
+  return request;
+}
+
+function reconcileCardSetting(card, hass) {
+  const {entity, template} = card._config, request = card._pendingControl;
+  const state = stateOf(hass, entity);
+  if (!state.state || !serviceConnectionReady(hass) || !serviceTargetReady(hass, entity)
+    || template === "md_cover_card" && (isAccessCover(entity, state)
+      || typeof request.value === "number" && card._sliderCurrent(template, state.attributes) == null)
+    || freshReport(state, request.source) && controlMatches(card, state, request.value)) {
+    clearSetting(card, "_pendingControl");
+  }
 }
 
 export function requiresAccessSlide(hass, domain, service, data, target) {
@@ -788,6 +917,8 @@ export async function callServiceWithNotification(hass, domain, service, data, o
   previewClimateRequest(hass, requests);
   if (!ready()) { rejectClimateRequest(requests); onOutcome?.("skipped"); return; }
   const targetLight = intent.lightToggle?.entity;
+  const control = intent.control;
+  const setting = control && !target && beginCardSetting(control, domain, service, data);
   const finishLightToggle = targetLight && !target && service === 'toggle' && ['light','homeassistant'].includes(domain)
     && data?.entity_id === targetLight && domainOf(targetLight) === 'light'
     ? beginLightToggle(intent.lightToggle.surface, hass.states?.[targetLight]) : undefined;
@@ -798,8 +929,12 @@ export async function callServiceWithNotification(hass, domain, service, data, o
     result = await hass.callService(domain, service, data, target, false);
   } catch (error) {
     finishLightToggle?.();
-    rejectClimateRequest(requests);
-    if (intent.isCurrent?.() === false) return;
+    if (!rejectClimateRequest(requests) || intent.isCurrent?.() === false) return;
+    if (setting) {
+      if (control._pendingControl !== setting) return;
+      clearSetting(control, "_pendingControl");
+      control._render();
+    }
     // Native provider errors can echo submitted service data. Never surface a PIN.
     if (domain === "alarm_control_panel" && data?.code) {
       const code = String(data.code);
@@ -813,7 +948,19 @@ export async function callServiceWithNotification(hass, domain, service, data, o
   } finally {
     settled();
   }
-  if (!serviceConnectionReady(hass)) { rejectClimateRequest(requests); onOutcome?.("skipped"); return; }
+  if (!serviceConnectionReady(hass)) {
+    rejectClimateRequest(requests);
+    if (setting && control._pendingControl === setting) {
+      clearSetting(control, "_pendingControl");
+      control._render();
+    }
+    onOutcome?.("skipped");
+    return;
+  }
+  if (setting) acceptSetting(control, "_pendingControl", setting);
+  for (const {record, pending} of requests) {
+    for (const [key, request] of Object.entries(pending)) acceptSetting(record, key, request);
+  }
   onOutcome?.("success");
   finishLightToggle?.(result);
   return result;
@@ -1206,7 +1353,31 @@ export function updateCardSurface(root, markup, selector = 'ha-card', updateCont
   }
 }
 
-function cardStyles() {
+// A room or a group can mount dozens of controls together. Parse the shared
+// rules once per document. Variants with additional, order-sensitive CSS
+// retain their inline sheet; reconfiguration must also detach our old sheet.
+const controlSheets = new WeakMap();
+function cardStyles(root, inline = false) {
+  const doc = root?.ownerDocument;
+  const Sheet = doc?.defaultView?.CSSStyleSheet;
+  if (!root?.adoptedStyleSheets || !Sheet?.prototype.replaceSync) return controlCSS();
+  let sheet = controlSheets.get(doc);
+  if (inline) {
+    if (sheet && root.adoptedStyleSheets.includes(sheet)) {
+      root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet);
+    }
+    return controlCSS();
+  }
+  if (!sheet) {
+    sheet = new Sheet();
+    sheet.replaceSync(controlCSS());
+    controlSheets.set(doc, sheet);
+  }
+  if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+  return '';
+}
+
+function controlCSS() {
   return `${dropdownStyles}
     ${lightRingStyles}
 
@@ -1383,7 +1554,9 @@ function cardStyles() {
     .control { grid-area:control; z-index:2; display:flex; gap:8px; align-items:center; pointer-events:auto; }
     button { min-width:48px; min-height:48px; border:0; border-radius:12px; padding:10px 12px; color:inherit; background:var(--secondary-background-color); font:inherit; cursor:pointer; pointer-events:auto; transition:transform .12s ease,filter .12s ease; }
     button:focus, input:focus { outline:none; }
-    .climate-pending { grid-area:state; font-size:var(--font-size-secondary,1rem); line-height:1.25; height:1.25em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .climate-pending { grid-area:state; font-size:var(--font-size-secondary,1rem); line-height:1.25; }
+    .climate-pending, .body .state.pending-change { min-width:0; height:auto; white-space:normal; overflow-wrap:anywhere; }
+    .body.icon-only:has(.pending-change) { flex-wrap:wrap; gap:4px; }
     .body.climate-card:has(.climate-pending)>.state { visibility:hidden; }
     .control.number-control { grid-area:icon; justify-self:end; }
     .exhaust-actions {grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;pointer-events:auto;}
@@ -1691,6 +1864,7 @@ export class MaraoCard extends BaseElement {
   get preview() { return Boolean(this._preview || this.nativeOwner?.preview || nativeEditing(this)); }
   set preview(value) {
     this._preview = Boolean(value);
+    if (this.preview && this._pendingControl) clearSetting(this, "_pendingControl");
     if (this.preview) { this._dishwasherRequest?.wake?.cancel(); this._cancelSliderGesture(); this._cancelHold(); this._disposeCamera(); this._clearAlarmPIN(); this._detailsPopup?._close(false); this._activeHistoryPopup?._close(false); }
     if (this._authoritativeHass) this.hass = this._authoritativeHass;
   }
@@ -1755,6 +1929,7 @@ export class MaraoCard extends BaseElement {
     this._alarmBusy = false;
     this._cancelHold();
     this._cancelSliderGesture();this._sliderControl?.settle?.();
+    if (this._pendingControl) clearSetting(this, "_pendingControl");
     if (historyIdentity(this._config) !== historyIdentity(config)) { this._graphRequests.clear(); this._graphHistory.clear(); this._graphErrors.clear(); this._graphOffline = null; this._graphData = null; this._ownedGraphRecords = null; } this._config = { ...config }; if (previousGraph !== this._graphEntity()) this._activeHistoryPopup?._invalidateHistory(); this._actionError = ""; this._mediaError = ""; this._mediaURL = ""; this._actionRequest = (this._actionRequest || 0) + 1; this._subscribeClimate(); this._observeGraph(); this._render();this._syncGenericPopup(); }
   connectedCallback() {
     this._graphTheme?.abort();
@@ -1801,9 +1976,19 @@ export class MaraoCard extends BaseElement {
     this._renderedPreview = this.preview;
     const entity = text(this._config.entity);
     const previous = this._hass;
+    const previousState = previous?.states?.[entity];
+    const control = ["md_switch_card", "md_cover_card", "md_climate_card"].includes(this._config.template);
+    const changedSession = previous && (previous.connection !== value?.connection || previous.user?.id !== value?.user?.id);
+    if (control && previousState?.last_updated && !changedSession && previousState !== value?.states?.[entity]
+      && Date.parse(value?.states?.[entity]?.last_updated) < Date.parse(previousState?.last_updated)
+      && !isAccessCover(entity, previousState) && !isAccessCover(entity, value.states[entity])
+      && serviceConnectionReady(value) && serviceTargetReady(value, entity) && serviceTargetReady(previous, entity)) {
+      // Protect this control from an out-of-order report without dropping
+      // changes to other entities or mutating Home Assistant's state object.
+      value = { ...value, states: { ...value.states, [entity]: previousState } };
+    }
     const previousReferences = this._stateReferences;
     this._stateReferences = this._stateEntities?.map(id => value?.states?.[id]);
-    const previousState = previous?.states?.[entity];
     const wasServiceReady = this._serviceReady;
     this._hass = value;
     this._serviceReady = serviceConnectionReady(value);
@@ -1815,7 +2000,12 @@ export class MaraoCard extends BaseElement {
       return;
     }
     this._subscribeClimate();
-    if (this._climateEntity) reconcileClimate(this._climateEntity, value, previousState !== value?.states?.[entity]);
+    const pending = this._pendingControl;
+    if (pending) {
+      if (changedSession) clearSetting(this, "_pendingControl");
+      else reconcileCardSetting(this, value);
+    }
+    if (this._climateEntity) reconcileClimate(this._climateEntity, changedSession ? null : value, previousState !== value?.states?.[entity]);
     const graphEntity = this._config.variables?.graph_entity || this._config.variables?.power_entity
       || (["md_graph_card", "md_toggle_graph_card"].includes(this._config.template) ? entity : "");
     const graphAvailability = this._graphAvailability(graphEntity, value);
@@ -1843,7 +2033,7 @@ export class MaraoCard extends BaseElement {
     const accessSlide = this.shadowRoot?.querySelector('marao-slide-to-open');
     // Keep the elements under a scrolling finger mounted when other entities update.
     if (!previewChanged && !graphOwnerChanged && !graphExpired && !graphReconnected && previous?.states && value?.states && this._config.template !== 'md_header_card'
-      && wasServiceReady === this._serviceReady
+      && wasServiceReady === this._serviceReady && pending === this._pendingControl
       && previous.connected === value.connected && previous.connection?.connected === value.connection?.connected
       && ["themes", "locale", "language", "localize", "entities", "services", "config", "callApi"].every(key => previous[key] === value[key])
       && previousReferences && this._stateReferences?.every((state, index) => previousReferences[index] === state)) {
@@ -1862,6 +2052,7 @@ export class MaraoCard extends BaseElement {
   get hass() { return this._hass; }
   disconnectedCallback() {
     this._graphTheme?.abort(); this._graphTheme = null;
+    if (this._pendingControl) clearSetting(this, "_pendingControl");
     this._stopConnection?.();
     if (this._config.template === 'md_light_card') {
       const surface = this.shadowRoot?.querySelector('ha-card');
@@ -2076,7 +2267,7 @@ export class MaraoCard extends BaseElement {
     this._sceneDropdown?.destroy(); this._sceneDropdown = null;
     this._cancelHold();
     const label = localize("alarm.code", this._hass, {}, "Alarm code");
-    this._setMarkup(`<style>${cardStyles()}
+    this._setMarkup(`<style>${cardStyles(this.shadowRoot, true)}
       .alarm-body { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:16px; min-width:0; font-size:var(--font-size-secondary,1rem); font-weight:var(--font-weight-secondary,500); line-height:1.25; }
       .alarm-body[inert] {visibility:hidden;}
       .alarm-body > * { grid-area:auto; min-width:0; }
@@ -2160,7 +2351,7 @@ export class MaraoCard extends BaseElement {
     if (previous) {
       previous.cards.delete(this);
       if (!previous.cards.size) {
-        clearClimateSetting(previous, "mode"); clearClimateSetting(previous, "target");
+        clearSetting(previous, "mode"); clearSetting(previous, "target");
         climateRequests.delete(this._climateEntity);
       }
     }
@@ -2224,7 +2415,7 @@ export class MaraoCard extends BaseElement {
     if (!ranges) return "";
     const [min, max, current, mode, step] = ranges;
     const modeLabel = localize(`controls.${kind === "md_fan_card" && cover ? "opening" : mode}`, this._hass, {}, climateModeLabel(mode, this._hass));
-    const stored = this._sliderTargets.get(key);
+    const stored = kind === "md_cover_card" && !isAccessCover(entity, state) ? activeSetting(this._pendingControl)?.value : this._sliderTargets.get(key);
     const value = Number.isFinite(stored) && Math.abs(stored - current) > step / 2 ? stored : current;
     if (stored != null && value === current) this._sliderTargets.delete(key);
     return sliderMarkup({ key, current, value, min, max, step, label: modeLabel, disabled, stateLabel });
@@ -2463,7 +2654,7 @@ export class MaraoCard extends BaseElement {
     }
     if(this._config.template==='md_people_card') {
       const rows=peopleRows(this._config,this._hass),e=escapeText;
-      this._setMarkup(`<style>${cardStyles()}.people{display:grid;gap:16px;padding:16px;min-width:0}.people h2{margin:0;font:inherit;font-weight:700;overflow-wrap:anywhere}${controlGridStyles('.people ul')}.people ul{--marao-control-columns:${this._config.columns ?? 1};--marao-control-gap:16px;list-style:none;margin:0;padding:0}.people li{flex-wrap:wrap}.people li{display:flex;align-items:center;gap:12px;min-width:0}.people .person-icon{flex:0 0 48px;width:48px;height:48px;align-self:center;overflow:hidden}.people img{width:48px;height:48px;object-fit:cover}.people .copy{min-width:0;overflow-wrap:anywhere}.people .person-problem{color:var(--secondary-text-color)}</style><ha-card><div class="people"><h2>${e(this._config.name || collectionLabel('People',this._hass))}</h2><ul>${rows.map(row=>`<li${row.problem?' class="person-problem"':''}><span class="icon person-icon">${row.picture?`<img alt="" src="${e(row.picture)}"><ha-icon hidden icon="${e(row.icon)}"></ha-icon>`:`<ha-icon icon="${e(row.icon)}"></ha-icon>`}</span><div class="copy"><strong>${e(row.name)}</strong><div>${e(row.place)}</div></div></li>`).join('')}</ul>${!rows.length?e(collectionLabel('No people selected',this._hass)):''}</div></ha-card>`,JSON.stringify([rows,this._config.columns]));
+      this._setMarkup(`<style>${cardStyles(this.shadowRoot, true)}.people{display:grid;gap:16px;padding:16px;min-width:0}.people h2{margin:0;font:inherit;font-weight:700;overflow-wrap:anywhere}${controlGridStyles('.people ul')}.people ul{--marao-control-columns:${this._config.columns ?? 1};--marao-control-gap:16px;list-style:none;margin:0;padding:0}.people li{flex-wrap:wrap}.people li{display:flex;align-items:center;gap:12px;min-width:0}.people .person-icon{flex:0 0 48px;width:48px;height:48px;align-self:center;overflow:hidden}.people img{width:48px;height:48px;object-fit:cover}.people .copy{min-width:0;overflow-wrap:anywhere}.people .person-problem{color:var(--secondary-text-color)}</style><ha-card><div class="people"><h2>${e(this._config.name || collectionLabel('People',this._hass))}</h2><ul>${rows.map(row=>`<li${row.problem?' class="person-problem"':''}><span class="icon person-icon">${row.picture?`<img alt="" src="${e(row.picture)}"><ha-icon hidden icon="${e(row.icon)}"></ha-icon>`:`<ha-icon icon="${e(row.icon)}"></ha-icon>`}</span><div class="copy"><strong>${e(row.name)}</strong><div>${e(row.place)}</div></div></li>`).join('')}</ul>${!rows.length?e(collectionLabel('No people selected',this._hass)):''}</div></ha-card>`,JSON.stringify([rows,this._config.columns]));
       this.shadowRoot.querySelectorAll('img').forEach(img=>{img.onerror=()=>{img.hidden=true;img.nextElementSibling.hidden=false;};});return;
     }
     if (this._config.template === "md_alarm_controls_card") { this._renderAlarm(); return; }
@@ -2547,7 +2738,9 @@ export class MaraoCard extends BaseElement {
       ? /[:：]$/.test(customLabel) ? "" : customLabel
       : `${variables.custom_label || variables.md_label_prefix || ""}${summary?.label || (requestedClimate?.pending ? climateModeLabel(value, this._hass) : (formattedPrimary ? energyLabel(formattedPrimary, variables, this._hass) : entityStateLabel(state, entity, kind, this._hass)))}`;
     const climateUpdating = manual?.fallback ? this._manualHeatPending?.size : requestedClimate?.pending;
-    const climatePending = climateUpdating ? `<div class="climate-pending" role="status">${esc(localize("climate.updating", this._hass, {}, "Updating…"))}</div>` : "";
+    const setting = activeSetting(this._pendingControl) && cardFeedback(this, state);
+    const climateChange = !loading && !manual?.fallback && requestedClimate?.pending && climateFeedback(this._hass, entity, state, requestedClimate);
+    const climatePending = climateUpdating ? `<div class="climate-pending" role="status"${climateChange ? ` aria-label="${esc(climateChange.description)}"` : ""}>${esc(localize("climate.updating", this._hass, {}, "Updating…"))}${climateChange ? " " + esc(climateChange.change) : ""}</div>` : "";
     const measuredTemperature = manual?.configured ? manual.temperature : climateNumber(climate?.current_temperature);
     const currentTemperature = !manual?.missing && Number.isFinite(measuredTemperature) ? formatEnergyNumber(measuredTemperature, undefined, this._hass) + "°" : "";
     const manualText = (en, pt) => languageCode(this._hass) === 'pt' ? pt : en;
@@ -2612,7 +2805,8 @@ export class MaraoCard extends BaseElement {
     let media = "";
     if (camera && this.preview) media = `<div class="camera-preview">${!interactionUnavailable && pictureURL ? `<img src="${esc(pictureURL)}" alt="${esc(this._label(entity, config, state))}">` : ''}<span class="camera-feedback">${esc(localize(!interactionUnavailable && pictureURL ? 'camera.snapshot' : loading ? 'common.loading' : 'common.unavailable', this._hass))}</span></div>`;
 
-    const range = manual?.fallback ? manualSwitch : this._range(entity, state, kind, controlsDisabled, kind === 'md_cover_card' && config.show_state !== false ? displayValue : undefined);
+    const pendingLabel = setting ? `${setting.change}…` : "";
+    const range = manual?.fallback ? manualSwitch : this._range(entity, state, kind, controlsDisabled, kind === 'md_cover_card' && config.show_state !== false ? pendingLabel || displayValue : undefined);
     const stateInSlider = kind === 'md_cover_card' && Boolean(range);
     const artwork = !problem && kind === "md_media_card" && (!variables.now_playing || !["idle", "off", "standby"].includes(value)) && mediaAvailable && variables.md_show_background_art !== false && state.attributes?.entity_picture
       ? `<div class="media-artwork" aria-hidden="true"><img src="${esc(state.attributes.entity_picture)}" alt=""></div>` : "";
@@ -2744,7 +2938,9 @@ export class MaraoCard extends BaseElement {
     }).join("")}</div>` : "";
     const problemMessage = !fullFault && problem && (!camera || feedback) && (problem.kind !== "loading" || !showState) ? `<div class="problem" role="${problem.kind === "error" ? "alert" : "status"}">${kind === "md_media_app_card" && problem.kind === "neutral" ? "" : `<ha-icon icon="${problem.kind === "loading" ? "mdi:progress-clock" : problem.kind === "neutral" ? "mdi:help-circle-outline" : "mdi:alert-circle-outline"}" aria-hidden="true"></ha-icon>`}<span${kind === "md_media_app_card" ? ' class="problem-label"' : ""}>${esc(problemLabel(problem, this._hass))}</span></div>` : "";
     const formattedReading = !iconOnly && formatting && (['md_graph_card','md_toggle_graph_card','md_sensor_card','md_base_card'].includes(kind) || kind === 'md_switch_card' && variables.power_entity);
-    const stateMarkup = showState && !stateInSlider && (!activityTimestamp(entity,state) || customLabel || variables.md_label_prefix) && !["md_wallbox_current_card", "md_number_card"].includes(kind) ? `<div class="state${!displayValue ? " placeholder" : ""}">${esc(displayValue || "—")}</div>` : "";
+    const stateMarkup = setting
+      ? `<div class="${stateInSlider && showState ? "binary-state" : "state pending-change"}" role="status" aria-label="${esc(setting.description)}">${esc(pendingLabel)}</div>`
+      : showState && !stateInSlider && (!activityTimestamp(entity,state) || customLabel || variables.md_label_prefix) && !["md_wallbox_current_card", "md_number_card"].includes(kind) ? `<div class="state${!displayValue ? " placeholder" : ""}">${esc(displayValue || "—")}</div>` : "";
     const primaryMarkup = formattedReading ? `<div class="formatted-values">${stateMarkup}${details}</div>` : stateMarkup;
     const offlineHistory = graphStatus === 'offline' ? `<div class="state" role="status">${esc(offlineHistoryLabel(this._hass, partialGraph))}</div>` : '';
     const graphRetry = historyEntry && graphStatus === 'error'
@@ -2753,7 +2949,7 @@ export class MaraoCard extends BaseElement {
       ? prepareLightTint(this.shadowRoot.querySelector('ha-card'), config, appearance, !problem && serviceReady) : null;
     const surfaceState = problem ? ` data-problem="${problem.kind}" style="${problemStyle(problem,null,!glance)}"`
       : climateOutline ? ` style="outline:4px solid ${climateOutline};outline-offset:-4px"` : "";
-    const contentChanged = this._setMarkup(`<style>${cardStyles()}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div${fullFault ? ' inert style="visibility:hidden"' : ''} class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${timerPanel ? " with-climate-timers" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
+    const contentChanged = this._setMarkup(`<style>${cardStyles(this.shadowRoot)}</style><ha-card${this.climateDetailSheet ? " data-climate-detail-surface" : ""}${glance ? " data-glance" : ""}${kind === "md_room_card" ? " data-room" : ""}${binary !== null && kind !== "md_room_card" ? ` data-binary-state="${binary}"` : ""}${uniformControl ? ' class="control-surface"' : ""}${camera ? ` data-camera-card role="group" aria-label="${esc(this._label(entity, config, state))}"` : ""}${roomDescription && !action ? ` role="group" aria-label="${esc(this._label(entity, config, state))}" aria-description="${esc(roomDescription)}"` : ""}${surfaceState}${showsGraph ? ` data-graph-history-state="${graphStatus}"` : ""}${titleCard ? ' class="title-surface"' : ""}${loading ? ' aria-busy="true"' : ""}>${graphMarkup}${artwork}${actionControl}${holdProgress}<div${fullFault ? ' inert style="visibility:hidden"' : ''} class="body${feedback ? " has-problem" : ""}${problem?.complete ? " complete-problem" : ""}${camera ? " camera-card" : ""}${sliderHeader ? " slider-header" : ""}${formattedReading ? " formatted-reading" : ""}${iconOnly ? " icon-only" : ""}${binaryLayout ? " binary-card" : ""}${showName && kind === "md_navigation_card" ? " navigation-card" : ""}${titleCard ? " title-card" : ""}${glance ? " glance-card" : ""}${kind === "md_media_app_card" ? " media-app-card" : ""}${kind === "md_room_card" ? " room-card" : ""}${kind === "md_weather_card" ? " weather-card" : ""}${climate ? ` climate-card${climateDetail?" climate-detail":""}${manual?.fallback?" manual-climate":""}` : ""}${showsGraph ? " graph-card" : ""}${kind === "md_wallbox_current_card" ? " wallbox-card" : ""}${kind === "md_number_card" ? " number-card" : ""}${kind === "md_scene_card" ? " scene-card" : ""}${modePicker ? " with-climate-modes" : ""}${timerPanel ? " with-climate-timers" : ""}${uniformControl ? " standard-control" : ""}${kind === "md_cover_card" ? " cover-card" : ""}${accessPopup ? " access-popup-action" : ""}${accessPopup && kind === "md_access_action_card" ? " access-close-action" : ""}">${accessPopup ? `${accessIcon}${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${details}` : uniformControl && !iconOnly ? `<div class="compact-header"><div class="compact-copy">${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}</div>${iconElement}</div>` : `${showName ? `<div class="title">${esc(this._label(entity, config, state))}</div>` : ""}${primaryMarkup}${formattedReading ? "" : details}${holdHint}${iconElement}`}${climateControls}${climatePending}${media}${range ? `<div class="${controlClass}">${range}</div>` : ""}${coverActions}${sceneDropdown}${shortcutButtons}${modePicker}${timerPanel}${readingContent}${vacuumControls}${problemMessage}${historyControl}${dishwasherOpener}${offlineHistory}${graphRetry}${this._mediaError && previewAvailable && pictureURL ? `<button type="button" class="graph-status" data-media-retry>${esc(localize("common.retry", this._hass, {}, "Retry"))}</button>` : ""}${roomBottom}</div></ha-card>`, JSON.stringify([action, vacuum]));
     for (const button of this.shadowRoot.querySelectorAll('[data-exhaust-action]')) button.addEventListener('click', event => {
       event.stopPropagation(); haptic('heavy'); this._coverAction(entity, button.dataset.exhaustAction);
     });
@@ -2884,9 +3080,10 @@ export class MaraoCard extends BaseElement {
     if (!retainedRange) { this._sliderControl?.destroy(); this._sliderControl = null; }
     this._sliderInput = input;
     if (input && !retainedRange) {
+      const blind = kind === "md_cover_card" && !isAccessCover(entity, state);
       this._sliderControl = bindSlider(input, {
         haptic, smooth: domainOf(entity) === 'cover' && ['md_cover_card','md_fan_card'].includes(kind),
-        onInput: value => this._sliderTargets.set(`${kind}:${entity}`, value),
+        onInput: value => { if (!blind) this._sliderTargets.set(`${kind}:${entity}`, value); },
         onStart: gesture => {
           this._sliderGesture = gesture;
           gesture.refresh = state => {
@@ -2916,7 +3113,7 @@ export class MaraoCard extends BaseElement {
           };
         },
         onCommit: value => {
-          this._sliderTargets.set(`${kind}:${entity}`, value);
+          if (!blind) this._sliderTargets.set(`${kind}:${entity}`, value);
           this._setRange(entity, kind, value);
         },
         onEnd: gesture => {
@@ -2927,7 +3124,11 @@ export class MaraoCard extends BaseElement {
             this._render();
           });
         },
-        onCancel: () => { this._cancelSliderGesture(); this._render(); },
+        onCancel: () => {
+          this._cancelSliderGesture();
+          if (blind && Number.isFinite(activeSetting(this._pendingControl)?.value)) this._sliderControl?.update(undefined, this._pendingControl.value);
+          this._render();
+        },
       });
     }
 
@@ -3111,7 +3312,8 @@ export class MaraoCard extends BaseElement {
       if(typeof target==='string' && target.startsWith('media_player.') && !action.target?.area_id && !action.target?.device_id)return this._launchMediaApp(action,target);
     }
     const intent = this._config.template === 'md_light_card'
-      ? {lightToggle:{entity:this._config.entity, surface:this.shadowRoot?.querySelector('ha-card')}} : undefined;
+      ? {lightToggle:{entity:this._config.entity, surface:this.shadowRoot?.querySelector('ha-card')}}
+      : ['md_switch_card', 'md_cover_card'].includes(this._config.template) ? {control:this} : undefined;
     return performAction(this._hass, action, entity, isServiceAction(action) ? serviceOutcome(this) : undefined, intent);
   }
 
@@ -3150,7 +3352,7 @@ export class MaraoCard extends BaseElement {
     if (['md_cover_card','md_fan_card'].includes(kind) && !this._range(entity, stateOf(this._hass,entity), kind)) return;
     const domain = domainOf(entity);
     if (kind === "md_light_card") return this._callService("light", "turn_on", { entity_id: entity, brightness_pct: value });
-    if (kind === "md_cover_card") return this._callService("cover", "set_cover_position", { entity_id: entity, position: value });
+    if (kind === "md_cover_card") return this._callService("cover", "set_cover_position", { entity_id: entity, position: value }, undefined, {control:this});
     if (kind === "md_fan_card") return domain === "cover" ? this._callService("cover", "set_cover_position", {entity_id:entity,position:value}) : this._callService("fan", "set_percentage", { entity_id: entity, percentage: value });
     if (kind === "md_access_slide_action_card" && value >= 100) {
       const service = text(this._config.variables?.action_service);
@@ -3878,7 +4080,7 @@ export class MaraoPopupCard extends BaseElement {
     const closeLabel = localize("popup.close", this._hass, {}, "Close popup");
     const accessEntity = this._accessEntity();
     const overlay = document.createElement("div"); overlay.className = "marao-popup-overlay";
-    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 180ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};--marao-popup-max-height:min(${esc(this._config.max_height)}, 100%);max-height:var(--marao-popup-max-height);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 340ms cubic-bezier(.32,.72,0,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true"><ha-state-icon data-access-icon></ha-state-icon></span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
+    overlay.innerHTML = `<style>${pressStyles}${sheetSwipeStyles}${climatePickerStyles}${controlGridStyles(".marao-popup-content.control-grid")}@keyframes marao-popup-slide-up{from{transform:translateY(calc(100% + 8px))}to{transform:translateY(0)}}@keyframes marao-popup-reveal{from{opacity:0}to{opacity:1}}.marao-popup-overlay{animation:marao-popup-reveal 140ms ease-out;position:fixed;inset:0;z-index:1100;display:flex;align-items:flex-end;box-sizing:border-box;padding:max(50px, ${safeArea("top")}) max(8px, ${safeArea("right")}) 8px max(8px, ${safeArea("left")});background:rgba(0,0,0,.42);font-family:var(--primary-font-family,Montserrat,system-ui,sans-serif)}.marao-popup-sheet{--marao-popup-card-padding:8px;--marao-popup-detail-title-display:${title && this._config.cards?.length === 1 && this._config.cards[0].name === title ? 'none' : 'block'};box-sizing:border-box;width:100%;max-width:${maxWidth};height:${esc(height)};--marao-popup-max-height:min(${esc(this._config.max_height)}, 100%);max-height:var(--marao-popup-max-height);margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding:0;border-radius:36px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);overscroll-behavior:contain;animation:marao-popup-slide-up 168ms cubic-bezier(.25,.8,.15,1)}.marao-popup-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:20px 20px 12px;background:inherit;z-index:1}.marao-popup-head h2{min-width:0;margin:0;font-size:var(--font-size-primary,1.25rem);line-height:1.2;overflow-wrap:anywhere} .marao-popup-sheet[data-access-entity] .marao-popup-head{box-sizing:border-box;min-height:112px;padding:22px 20px;align-items:center}.marao-popup-sheet[data-access-entity] .marao-popup-head h2{font-size:calc(var(--font-size-primary,1.125rem) * 1.25)}.marao-popup-sheet[data-access-entity] .marao-popup-access-state{font-size:var(--font-size-primary,1.125rem)}.marao-popup-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1}.marao-popup-copy{display:grid;gap:4px;flex:1;text-align:left;min-width:min(100%,calc(var(--font-size-primary,1.125rem) * 3))}.marao-popup-access-state{font-size:var(--font-size-secondary,1rem);line-height:1.4;overflow-wrap:anywhere}.marao-popup-state-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:50%;background:var(--marao-icon-background,var(--opacity-contrast-100,rgba(0,0,0,.08)));color:var(--marao-icon-color,var(--icon-color));--mdc-icon-size:28px}.marao-popup-state-icon ha-state-icon{display:inline-flex;width:28px;height:28px}.marao-popup-close{flex:0 0 48px;width:48px;height:48px;padding:0;border:0;border-radius:50%;font-size:1.5rem;background:var(--secondary-background-color);color:inherit;cursor:pointer;transition:transform .12s ease,filter .12s ease}.marao-popup-close:focus,.marao-popup-sheet:focus{outline:none}.marao-popup-content>p{min-width:0;font-size:var(--font-size-secondary,1rem);font-weight:var(--font-weight-secondary,500);line-height:1.4;overflow-wrap:anywhere}.marao-popup-content[hidden]{display:none}.marao-popup-scroll{--marao-popup-header-height:0px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;padding:0 8px max(var(--marao-popup-bottom-gap,${navbarBottomGap()}), ${safeArea("bottom")});overscroll-behavior:contain}.marao-popup-content{display:grid;min-width:0;gap:8px;isolation:isolate}@media(max-width:240px){.marao-popup-scroll{padding-left:4px;padding-right:4px}}@media(prefers-reduced-motion:reduce){.marao-popup-overlay,.marao-popup-sheet{animation:none}.marao-popup-close{transition:none}}</style><section class="marao-popup-sheet"${singleClimateSurface || this._inlineClimateMode ? " data-climate-surface" : ""}${this._inlineClimateMode ? " data-inline-climate-mode" : ""}${accessEntity ? ` data-access-entity="${esc(accessEntity)}"` : ""} role="dialog" aria-modal="true" aria-label="${esc(title || this._config.name || localize("popup.title", this._hass, {}, "Marao popup"))}" tabindex="-1"><div class="marao-popup-head" data-sheet-grip>${accessEntity ? `<div class="marao-popup-heading"><span class="marao-popup-state-icon" aria-hidden="true"><ha-state-icon data-access-icon></ha-state-icon></span><div class="marao-popup-copy"><h2>${esc(title)}</h2><div class="marao-popup-access-state" data-access-state><span role="status"></span></div></div></div>` : `<h2>${esc(title)}</h2>`}<button class="marao-popup-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">×</button></div><div class="marao-popup-scroll"><div class="marao-popup-content"></div></div></section>`;
     overlay.addEventListener("click", (event) => { if (event.target === overlay) this._dismiss(true); });
     overlay.querySelector(".marao-popup-close").addEventListener("click", () => { haptic("heavy"); this._dismiss(true); });
     overlay.addEventListener("keydown", (event) => {
@@ -3904,7 +4106,12 @@ export class MaraoPopupCard extends BaseElement {
       haptic('heavy');
       this._dismiss(true, distance);
     });
-    const sizeHeader = () => overlay.style.setProperty('--marao-popup-header-height', `${header.getBoundingClientRect().height}px`);
+    // Pinned controls need the initial inset during construction. Subsequent
+    // observer deliveries already include the measured border box.
+    const sizeHeader = ([entry] = []) => {
+      const height = entry?.borderBoxSize?.[0]?.blockSize ?? header.getBoundingClientRect().height;
+      overlay.style.setProperty('--marao-popup-header-height', `${height}px`);
+    };
     sizeHeader();
     this._headerObserver = new ResizeObserver(sizeHeader);
     this._headerObserver.observe(header);
@@ -3915,7 +4122,7 @@ export class MaraoPopupCard extends BaseElement {
       });
       this._columnObserver.observe(this._viewOwner.view);
     }
-    overlay.querySelector(".marao-popup-close")?.focus();
+    overlay.querySelector(".marao-popup-close")?.focus({preventScroll:true});
     this._setBackgroundInert(overlay, root);
     if (!this._inlineClimateMode) this._renderChildren();
   }

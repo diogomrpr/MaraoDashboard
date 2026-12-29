@@ -29,7 +29,7 @@ variables:
 
 Compatible entity domains: `climate`.
 
-Measured temperature, actual activity and availability remain authoritative. Requested mode/targets can show pending feedback until HA confirms or rejects them.
+When you change a mode or target, the card and its details show the last report and your request together, such as Updating… 21 → 22. Measured temperature and activity still follow the thermostat. Each setting clears independently when confirmed or rejected. After 30 seconds without confirmation, the card restores the latest report and tells you which thermostat did not confirm. It never repeats the command.
 
 While the thermostat reports idle, the card and its details show the mode color as a border around a neutral background. While it is actively running, the mode color fills the card.
 

@@ -75,6 +75,7 @@ export function createLightColorPicker(host, initialOptions) {
   }
   function cancelWheel() {
     if (!wheelGesture) return;
+    if (wheelGesture.frame != null) globalThis.cancelAnimationFrame?.(wheelGesture.frame);
     const pointerId = wheelGesture.pointerId; wheelGesture = undefined;
     if (pointerId != null && wheel.hasPointerCapture?.(pointerId)) wheel.releasePointerCapture(pointerId);
     selected = authoritativeColor(); drawWheel();
@@ -171,7 +172,20 @@ export function createLightColorPicker(host, initialOptions) {
     wheelGesture = { pointerId:event.pointerId }; wheel.setPointerCapture?.(event.pointerId);
     options.haptic?.('heavy'); point(event);
   });
-  listen(wheel, 'pointermove', event => { if (wheelGesture?.pointerId === event.pointerId) point(event); });
+  // Use the display's frame cadence. Pointer-up always consumes its own
+  // coordinates synchronously, including a release before the next paint.
+  listen(wheel, 'pointermove', event => {
+    const gesture = wheelGesture;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (!globalThis.requestAnimationFrame) return point(event);
+    gesture.latest = {clientX:event.clientX, clientY:event.clientY};
+    if (gesture.frame != null) return;
+    gesture.frame = requestAnimationFrame(() => {
+      if (wheelGesture !== gesture || destroyed) return;
+      gesture.frame = null;
+      point(gesture.latest);
+    });
+  });
   listen(wheel, 'pointerup', event => { if (wheelGesture?.pointerId === event.pointerId) { point(event); completeWheel(); } });
   listen(wheel, 'pointercancel', cancelWheel);
   listen(wheel, 'lostpointercapture', cancelWheel);

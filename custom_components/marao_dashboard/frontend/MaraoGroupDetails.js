@@ -72,14 +72,21 @@ export function reconcileGroup(owner,api) {
     let active=api.deepActiveElement();while(active&&active!==card&&!card.contains(active))active=active.getRootNode()?.host;
     if(active)owner._overlay.querySelector('.marao-popup-close')?.focus();card.remove();owner._groupChildren.delete(id);
   }
+  const preview=owner.preview;
   for(const part of parts) {
+    const members=new Set(part.entities);
     const scope=owner._groupLayout.get(part.id),host=scope.cells;let index=0;
     for(const config of owner._config.cards || []) {
-      if(!eligible.has(config.entity)||!part.entities.includes(config.entity))continue;
+      if(!eligible.has(config.entity)||!members.has(config.entity))continue;
       scope.empty?.remove();scope.empty=null;
       let card=owner._groupChildren.get(config.entity);
       if(!card){try{card=owner._groupHelpers.createCardElement(config);card.setConfig?.(config);}catch(error){card=document.createElement('p');card.textContent=error.message;}owner._groupChildren.set(config.entity,card);}
-      card.setAttribute('data-marao-control-cell','');card.nativeOwner=owner.nativeOwner||owner;card.preview=owner.preview;card.hass=hass;
+      if(!card.hasAttribute?.('data-marao-control-cell'))card.setAttribute('data-marao-control-cell','');
+      card.nativeOwner=owner.nativeOwner||owner;
+      // Changing preview also replays the previous hass object. Skip that
+      // second render for an unchanged row while its list is scrolling.
+      if(card.preview!==preview)card.preview=preview;
+      card.hass=hass;
       if(host.children[index]!==card)host.insertBefore(card,host.children[index]||null);index++;
     }
     if(!index){scope.empty ||= document.createElement('p');scope.empty.setAttribute('role','status');scope.empty.textContent=label(!hass?.states?'Loading':!part.entities.length?'No entities configured':'No active entities',hass);if(!scope.empty.isConnected)host.append(scope.empty);}
