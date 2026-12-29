@@ -33,6 +33,8 @@ The brightness slider appears only when the entity supports brightness. A simple
 
 Controls use Home Assistant’s reported state. Color background is optional and follows the light’s reported RGB or white temperature.
 
+When you release the brightness slider in the color picker, the thumb stays at the requested level. The number beside Brightness shows the last level Home Assistant reported. If confirmation takes longer than five seconds or the connection drops, the picker marks the change as unconfirmed and checks the level when it can. It never repeats the command.
+
 ## Settings
 
 The table lists the shared catalog fields and this card’s structured options. **Not set** means the example does not impose a value; Home Assistant and Marao use the entity’s capabilities and the card’s normal behavior. Structured values remain editable as YAML.

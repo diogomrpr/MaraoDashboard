@@ -9,6 +9,13 @@ export function dashboardConnectionStatus(hass) {
   return status === 'offline' || status === 'connecting' ? status : 'online';
 }
 
+// Newer downloaded dashboards can distinguish live entities from saved readings.
+// The ordinary HA frontend and older companions have no per-entity signal.
+export function dashboardEntityReady(entity) {
+  const ready = globalThis.window?.__dashboardEntityReady;
+  return !entity || entity === 'all' || typeof ready !== 'function' || ready(entity) === true;
+}
+
 export function observeDashboardConnection(getHass, changed) {
   const target = globalThis.window;
   let previous = target?.__dashboardConnection ?? dashboardConnectionStatus(getHass());
