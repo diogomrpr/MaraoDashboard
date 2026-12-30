@@ -25,6 +25,7 @@ const families = {
   camera: ['md_camera_card'], history: ['md_graph_card', 'md_timeline_card', 'md_toggle_graph_card'],
 };
 const components = {
+  'download-hints': { units: [['download-hints']] },
   plex: {units:[['marao-plex'],['marao-card-visibility','Plex component|app shortcut'],['native-card-editor','Plex|app logo'],['native-cards','media|Plex']],editor:true},
   activity: { units: [['activity'], ['marao-card-visibility','activity|access|glance'], ['native-cards','activity'], ['editor-model','activity']], editor:true },
   'agent-authoring': {units:[['agent-authoring'],['native-package']],editor:true},
@@ -178,6 +179,7 @@ const rules = [
   [/^custom_components\/marao_dashboard\/frontend\/MaraoDishwasherControls\.js$/, ['security', 'scroll']],
   [/^frontend_src\/native-card-data-plugin\.cjs$/, ['native-source', 'packaging']],
   [/^frontend_src\/frontend-entry\.js$/, ['native-source', 'navbar-startup']],
+  [/^(?:frontend_src\/download-hints\.js|tests\/frontend\/download-hints\.test\.js)$/, ['download-hints']],
   [/^frontend_src\/build-frontend-core\.cjs$/, ['packaging', 'native-source', 'navbar-startup']],
   [/^custom_components\/marao_dashboard\/frontend\/Marao(?:FeatureRuntime|RuntimeCore|NavbarReady)\.js$/, ['native-source', 'navbar-startup']],
   [/^tests\/frontend\/feature-runtime\.test\.js$/, ['navbar-startup']],
