@@ -1,0 +1,12 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./ba096eb8c09e5d5dd8ed1d2482566198ae713720f1f1fada1136d6fc3379d2db--MaraoCore.js')).core;
+if (core.identity !== 'ba096eb8c09e5d5dd8ed1d2482566198ae713720f1f1fada1136d6fc3379d2db') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoNativeContext.js");
+const binding0 = module["DASHBOARD_THEME_CHANGED"];
+const binding1 = module["bindNativeEditing"];
+const binding2 = module["findNativeEditorContext"];
+const binding3 = module["findNativeHost"];
+const binding4 = module["nativeDashboardConfig"];
+const binding5 = module["nativeDashboardHasDraft"];
+const binding6 = module["nativeEditing"];
+const binding7 = module["reconcileThemeProperties"];
+export {binding0 as DASHBOARD_THEME_CHANGED, binding1 as bindNativeEditing, binding2 as findNativeEditorContext, binding3 as findNativeHost, binding4 as nativeDashboardConfig, binding5 as nativeDashboardHasDraft, binding6 as nativeEditing, binding7 as reconcileThemeProperties};
