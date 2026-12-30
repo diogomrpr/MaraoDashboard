@@ -1,3 +1,4 @@
+import {downloadHints} from './download-hints.js';
 import {installEntryRecovery} from './entry-recovery.js';
 
 // HACS may register the resource more than once, including under different query strings.
@@ -50,7 +51,7 @@ export function startFrontend(entryURL, delivered, loadCoreModule) {
     // cannot strand the navbar or mix a newer feature graph into this document.
     window.MaraoInstalledFrontendPackage = {
       identity:delivered.identity, package_version:delivered.package_version, preload:[],
-      entryURL, rootURL:root.href, baseURL:root.href, manifestURL:manifestURL.href, readRelease,
+      entryURL, rootURL:root.href, baseURL:root.href, manifestURL:manifestURL.href, readRelease, downloadHints,
     };
     window.MaraoFrontendPackage ||= window.MaraoInstalledFrontendPackage;
     await Promise.all(['MaraoDashboard.js', 'MaraoNativeDashboard.js'].map(loadCoreModule));
