@@ -1139,12 +1139,12 @@ async function captureClimateFeedback(page, name, target, output, visualProfile)
 }
 
 async function selectClimateMode(card, mode, keyboard = false) {
-  const trigger = card.locator('.climate-mode-picker > [data-scene-select]');
+  const trigger = card.locator('[data-climate-mode-open]');
   if (await trigger.getAttribute('aria-expanded') !== 'true') {
-    if (keyboard) { await trigger.focus(); await trigger.press('ArrowDown'); }
+    if (keyboard) await trigger.press('Enter');
     else await trigger.tap();
   }
-  const option = card.locator(`[data-climate-mode="${mode}"]`);
+  const option = card.page().locator(`.marao-popup-sheet > .marao-climate-mode-view [data-climate-mode="${mode}"]`);
   if (keyboard) { await option.focus(); await option.press('Enter'); }
   else await option.tap();
 }
@@ -1153,7 +1153,7 @@ function climateFeedbackSnapshot(card, phase) {
   const read = () => {
     const state = card.hass.states[card._config.entity];
     return { mode: card.shadowRoot.querySelector('.state')?.textContent.trim(), target: card.shadowRoot.querySelector('.number-value')?.textContent,
-      pending: Boolean(card.shadowRoot.querySelector('.climate-pending')), selected: card.shadowRoot.querySelector('.climate-mode.active')?.dataset.climateMode,
+      pending: Boolean(card.shadowRoot.querySelector('.climate-pending')), selected: card.shadowRoot.querySelector('[data-climate-mode-open]')?.dataset.currentMode,
       reported: state.state, temperature: state.attributes.temperature, low: state.attributes.target_temp_low, high: state.attributes.target_temp_high,
       current: state.attributes.current_temperature, activity: state.attributes.hvac_action ?? null };
   };
@@ -1485,10 +1485,12 @@ async function checkEntityGroups(page, serviceCalls, output, scenario, theme, co
   }
   const thermostat = 'climate.marao_dashboard_test_case_climate_heat';
   const modeIndex = await climateMembers.evaluateAll((cards, entity) => cards.findIndex(card => card._config.entity === entity), thermostat);
+  const thermostatName = (await climateMembers.nth(modeIndex).locator('.title').innerText()).trim();
   await climateMembers.nth(modeIndex).locator('[data-card-action]').tap();
   const modeCard = page.locator('.marao-popup-sheet marao-card').filter({ has: page.locator('.climate-mode-picker') });
   await modeCard.waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.marao-popup-sheet h2').isVisible(), false, 'Actual mode-sheet title behavior must remain intact');
+  assert.equal((await page.locator('.marao-popup-head > h2').innerText()).trim(), thermostatName);
+  assert.equal(await modeCard.locator('.body > .title').count(), 0);
   const modeBefore = climateCalls(thermostat).length;
   await selectClimateMode(modeCard, 'cool');
   await page.waitForFunction(entity => document.querySelector('home-assistant').hass.states[entity].state === 'cool', thermostat);
@@ -2025,25 +2027,34 @@ async function main() {
     }
     await page.locator(".marao-popup-close").tap();
     await cardAction(page, "Climate").tap();
-    if ((await page.locator(".marao-popup-head h2").innerText()).trim()) {
-      throw new Error("Climate mode popup still rendered a duplicate heading.");
+    if ((await page.locator('.marao-popup-head > h2').innerText()).trim() !== 'Climate'
+      || await page.locator('.marao-popup-sheet .climate-detail > .title').count()) {
+      throw new Error('The thermostat name must appear once in the Climate popup header.');
     }
     const modePicker = page.locator('.marao-popup-sheet .climate-mode-picker');
-    const modeTrigger = modePicker.locator('[data-scene-select]');
+    const modeTrigger = modePicker.locator('[data-climate-mode-open]');
     const closedHeight = await page.locator('.marao-popup-sheet .climate-card').evaluate(element => element.getBoundingClientRect().height);
     await modeTrigger.tap();
-    const climateModes = modePicker.locator('[data-climate-mode]');
+    const modeView = page.locator('.marao-popup-sheet > .marao-climate-mode-view');
+    const climateModes = modeView.locator('button[data-climate-mode]');
     if (await climateModes.count() < 2) throw new Error('Multi-mode climate did not render its mode choices.');
     const modeLayout = await climateModes.evaluateAll(elements => elements.map(element => ({
       width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
-      label: element.textContent.trim(), role: element.getAttribute('role'),
-      selected: element.getAttribute('aria-checked'), icon: element.querySelector('ha-icon')?.getAttribute('icon'),
+      label: element.textContent.trim(), selected: element.getAttribute('aria-pressed'),
+      icon: element.querySelector('ha-icon')?.getAttribute('icon'),
     })));
-    if (modeLayout.some(item => item.width < 48 || item.height < 48 || !item.label || !item.icon || item.role !== 'menuitemradio')
-      || modeLayout.filter(item => item.selected === 'true').length !== 1) throw new Error('Climate dropdown lost readable choices, selection or touch targets.');
+    if (modeLayout.some(item => item.width < 48 || item.height < 48 || !item.label || !item.icon)
+      || modeLayout.filter(item => item.selected === 'true').length !== 1) throw new Error('Climate mode chooser lost readable choices, selection or touch targets.');
     const openHeight = await page.locator('.marao-popup-sheet .climate-card').evaluate(element => element.getBoundingClientRect().height);
     if (Math.abs(openHeight - closedHeight) > .5) throw new Error('Opening climate choices resized the card.');
-    await modeTrigger.tap();
+    const coversBody = await modeView.evaluate(view => {
+      const bounds = view.getBoundingClientRect();
+      const sheet = view.parentElement;
+      const header = sheet.querySelector('.marao-popup-head').getBoundingClientRect();
+      return Math.abs(bounds.top - header.bottom) < 1 && Math.abs(bounds.bottom - sheet.getBoundingClientRect().bottom) < 1;
+    });
+    if (!coversBody) throw new Error('Climate mode chooser must fill the popup below its header.');
+    await page.locator('.marao-popup-head .climate-picker-back').tap();
     const climateStateFontSize = await page.locator(".marao-popup-sheet .climate-card .state").evaluate(
       (element) => parseFloat(getComputedStyle(element).fontSize)
     );
@@ -2086,7 +2097,8 @@ async function main() {
     await page.waitForTimeout(500);
     await page.locator(".marao-popup-close").tap();
     await cardAction(page, "Multi Mode Climate").tap();
-    const multiModeClimateModes = page.locator(".marao-popup-sheet [data-climate-mode]");
+    await page.locator(".marao-popup-sheet [data-climate-mode-open]").tap();
+    const multiModeClimateModes = page.locator(".marao-climate-mode-view [data-climate-mode]");
     if (await multiModeClimateModes.count() < 6) {
       throw new Error("Multi-mode climate example did not render all common HVAC modes.");
     }
