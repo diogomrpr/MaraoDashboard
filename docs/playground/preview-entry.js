@@ -1,3 +1,4 @@
+import {deviceRoomPreferenceKey} from '../../custom_components/marao_dashboard/frontend/MaraoLocation.js';
 import {SETTINGS_VERSION} from '../../frontend_src/dashboard-settings-validation.js';
 import {createSimulation} from './simulation.js';
 import {browserEnvironment,safePreviewData,cameraImage} from './preview-assets.js';
@@ -123,6 +124,11 @@ async function render(message){
   if(revision!==renderRevision)return;
   setDashboardNavigation(root,null);
   applyTheme(document.documentElement,simulation.hass);app.hass=simulation.hass;root.hass=simulation.hass;
+  if (navbar) {
+    const {storage,location} = globalThis.__maraoPreview;
+    const key = deviceRoomPreferenceKey(location.origin,navbar.dashboard_root,simulation.hass.user.id);
+    if (key) storage.setItem(key,JSON.stringify({version:1,mode:'sensor',area_sensor:'sensor.alex_area'}));
+  }
   if (bootstrap) dashboardHost = bootstrap.attachDashboardHost(root);
   if(navbar){
     if (message.scenario?.id === 'dashboard-motion') {

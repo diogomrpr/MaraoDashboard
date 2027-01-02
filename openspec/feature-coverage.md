@@ -300,7 +300,7 @@ camera playback/transport and embedded native controls are outside this change.
 
 ## Pending batch: location, People columns and camera events
 
-- Current room: direct browser-local sensor choice (origin/dashboard/account scope), explicit clear and legacy person compatibility; `MaraoLocation.js`, `MaraoLocationPreferences.js`, `MaraoNavigation.js`, `frontend_src/location-settings.js`; targeted navbar/settings tests.
+- Current room: direct browser-local sensor choice (origin/dashboard/account scope), live Area filtering, explicit clear and a disabled question-mark pin when unresolved; `MaraoLocation.js`, `MaraoLocationPreferences.js`, `MaraoNavigation.js`, `frontend_src/location-settings.js`; targeted navbar/settings tests.
 - People columns and fan icons: shared `MaraoCards.js` presentation, `MaraoCollections.js` validation and native editor/composition; collection/editor assertions and existing safe examples.
 - Camera events: `MaraoEventModel.js` and the existing `MaraoFrigateEventsCard.js`, native event editor, popup column forwarding in composition/generator; event/editor and scoped page-generation assertions. Examples stay under `ha-test/` and `/marao-dashboard`.
 

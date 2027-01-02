@@ -6,7 +6,7 @@ const loadCore = globalThis[Symbol.for('marao.frontendCore')]?.loadCoreModule
 const [locationModule, refreshModule, updatesModule, themeModule, pressModule, { languageCode }] = await Promise.all([
   'MaraoLocation.js', 'MaraoFrontendRefresh.js', 'MaraoFrontendUpdates.js', 'MaraoTheme.js', 'MaraoPressFeedback.js', 'MaraoLocale.js',
 ].map(loadCore));
-const {locationError,locationLabel,locationPreferenceKey,deviceRoomPreferenceKey,readRoomPreference,forgetDeviceRoomPreference,resolveLocation} = locationModule;
+const {locationError,deviceRoomPreferenceKey,readDeviceRoomPreference,forgetDeviceRoomPreference,resolveLocation} = locationModule;
 export { locationError };
 const { bindNavbarRefresh, refreshFrontend } = refreshModule;
 const {bindPressFeedback,pressStyles,pressTarget,enterContent,stopContentMotion}=pressModule;
@@ -298,7 +298,6 @@ export class MaraoNavbarCard extends BaseElement {
   disconnectedCallback() {
     this._clearPageMotion();
     this._pageSwipe?.destroy();
-    this._locationIdentity=null;
     this._closeMaintenance(false);
     this._pagePress?.destroy();this._pagePress=null;this._press?.destroy();this._press=null;
     this._pageRefresh?.remove();
@@ -336,25 +335,15 @@ export class MaraoNavbarCard extends BaseElement {
   _routes() {
     if(!this._config.current_room?.enabled)return this._config.routes || [];
     const key=deviceRoomPreferenceKey(window.location.origin,this._config.dashboard_root,this._hass?.user?.id);
-    this._legacyLocationKey=locationPreferenceKey(window.location.origin,this._config.dashboard_root,this._hass?.user?.id);
-    if(this._locationKey!==key||!this._locationPreference){this._locationKey=key;let storage;try{storage=window.localStorage;}catch{}this._locationPreference=readRoomPreference(storage,key,this._legacyLocationKey);}
-    const document=this._root()?.lovelace?.rawConfig || this._root()?.lovelace?.config;
-    const hass=this._hass,connection=hass?.connection,user=hass?.user?.id;
-    if(this._locationIdentity?.key!==key||this._locationIdentity?.connection!==connection||this._locationIdentity?.preference!==this._locationPreference)this._locationIdentity={key,connection,preference:this._locationPreference};
-    const identity=this._locationIdentity;
-    let route=resolveLocation(this._config.current_room,hass,this._locationPreference,document,this._config.dashboard_root,window.location.origin,identity.records);
-    if(route.diagnostics.mode==='legacy'&&!this._locationPreference?.person&&route.status==='identity'&&hass?.user?.id&&typeof hass.callWS==='function'&&this.isConnected&&!this.preview){
-      if(!identity.request){
-        const current=()=>this.isConnected&&this._locationIdentity===identity&&this._locationKey===key&&this._hass?.connection===connection&&this._hass?.user?.id===user;
-        identity.pending=true;
-        identity.request=Promise.resolve().then(()=>current()?hass.callWS({type:'person/list'}):null).then(records=>{
-          if(!current())return;
-          if(!Array.isArray(records?.storage)||!Array.isArray(records?.config))throw new Error('Invalid Home Assistant person records.');
-          if(current())identity.records=records;
-        }).catch(()=>{if(current())identity.error='lookup';}).then(()=>{if(current()){identity.pending=false;this._updateCurrent();}});
-      }
-      if(identity.pending||identity.error){const status=identity.pending?'loading':identity.error;route={...route,status,label:locationLabel(status,hass)};}
+    if (this._locationKey !== key || !this._locationPreference) {
+      this._locationKey = key;
+      let storage;
+      try { storage = window.localStorage; } catch {}
+      this._locationPreference = readDeviceRoomPreference(storage,key);
     }
+    const lovelace = this._root()?.lovelace;
+    const route = resolveLocation(this._config.current_room,this._hass,this._locationPreference,
+      lovelace?.rawConfig || lovelace?.config,this._config.dashboard_root,window.location.origin);
     return [route,...(this._config.routes || [])];
   }
   _view() { return this._root()?.shadowRoot?.querySelector('#view'); }
@@ -367,8 +356,8 @@ export class MaraoNavbarCard extends BaseElement {
   _roomStorageChanged = event => {
     let storage;try{storage=window.localStorage;}catch{}
     if(event.storageArea&&storage&&event.storageArea!==storage)return;
-    if(event.key!==null&&event.key!==this._locationKey&&event.key!==this._legacyLocationKey)return;
-    forgetDeviceRoomPreference(this._locationKey);this._locationPreference=null;this._locationIdentity=null;this._updateCurrent();
+    if(event.key!==null&&event.key!==this._locationKey)return;
+    forgetDeviceRoomPreference(this._locationKey);this._locationPreference=null;this._updateCurrent();
   };
   _locationChanged = () => {
     this._pageSwipe?.cancel();

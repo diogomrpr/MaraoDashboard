@@ -23,21 +23,24 @@ function mappingDOM(t){
 const descendants=node=>[node,...(node.children||[]).filter(child=>typeof child==='object').flatMap(descendants)];
 function removeMapping(form){const menu=descendants(form.host.parentElement).find(node=>node.tag==='ha-dropdown');menu.dispatchEvent(Object.assign(new Event('wa-select'),{detail:{item:{value:'remove'}}}));}
 
-test('location forms reject incomplete or duplicate mappings without silently saving old values',t=>{
- const host=mappingDOM(t);
- const draft={version:1,navbar:{routes:[],current_room:{people:{'person.a':{area_sensor:'sensor.a',future:[]},'person.b':{area_sensor:'sensor.b'}},rooms:{}}}},forms=[];
+test('current room has one device source slot and preserves opaque settings while editing room destinations',t=>{
+ const host=mappingDOM(t),people={'person.a':{area_sensor:'sensor.a',future:[]}};
+ const current={enabled:false,people:structuredClone(people),away_path:'/house/away',rooms:{one:{path:'/house/one',future:[]},two:{path:'/house/two'}}};
+ const draft={version:1,navbar:{routes:[],current_room:current}},forms=[];
  const validate=mountLocationSettings(host,draft,{language:'en'},(host,data,schema,change)=>{const form={host,data,schema,change};forms.push(form);return form;},(name,label,selector)=>({name,label,selector}));
- const a=forms.find(form=>form.data.person==='person.a'),b=forms.find(form=>form.data.person==='person.b');
- a.change({...a.data,area_sensor:''});assert.throws(validate,/current room mappings/);
- assert.equal(draft.navbar.current_room.people['person.a'].area_sensor,'sensor.a');
- a.change({...a.data,person:'person.b'});assert.throws(validate,/current room mappings/);
- assert.equal(draft.navbar.current_room.people['person.b'].area_sensor,'sensor.b');
- a.change({...a.data,person:'person.c',area_sensor:'sensor.c'});assert.doesNotThrow(validate);
- assert.deepEqual(draft.navbar.current_room.people['person.c'],{area_sensor:'sensor.c',future:[]});
- assert.equal(Object.hasOwn(draft.navbar.current_room.people,'person.a'),false);
- b.change({...b.data,person:''});assert.throws(validate,/current room mappings/);
- removeMapping(b);assert.doesNotThrow(validate);
- assert.equal(Object.hasOwn(draft.navbar.current_room.people,'person.b'),false);
+ assert.deepEqual(forms.flatMap(form=>form.schema.map(field=>field.name)),['enabled','area','path','area','path','area']);
+ assert.equal(validate.device.hidden,true);
+ forms[0].change({enabled:true});assert.equal(validate.device.hidden,false);
+ const a=forms.find(form=>form.data.area==='one'),b=forms.find(form=>form.data.area==='two');
+ a.change({area:'one',path:''});assert.throws(validate,/current room mappings/);
+ assert.equal(current.rooms.one.path,'/house/one');
+ a.change({area:'two',path:'/house/other'});assert.throws(validate,/current room mappings/);
+ assert.equal(current.rooms.two.path,'/house/two');
+ a.change({area:'three',path:'/house/three'});assert.doesNotThrow(validate);
+ assert.deepEqual(current.rooms.three,{path:'/house/three',future:[]});assert.ok(!current.rooms.one);
+ b.change({area:'',path:'/house/two'});assert.throws(validate,/current room mappings/);
+ removeMapping(b);assert.doesNotThrow(validate);assert.ok(!current.rooms.two);
+ assert.deepEqual(current.people,people);assert.equal(current.away_path,'/house/away');
  assert.doesNotThrow(()=>validateDashboardSettings(draft));
 });
 
@@ -185,7 +188,7 @@ test('current room mappings validate additively without changing routes or nativ
  const source={views:[{path:'home'}],marao:{version:1,navbar:{routes:[],opaque:true}}};
  const settings={...source.marao,navbar:{...source.marao.navbar,current_room:{enabled:true,people:{'person.alex':{area_sensor:'sensor.area',opaque:1}},rooms:{kitchen:{path:'/house/kitchen'}},away_path:'/house/away'}}};
  assert.deepEqual(patchDashboardSettings(source,settings),{...source,marao:settings});assert.equal(source.marao.navbar.current_room,undefined);
- for(const current_room of [null,{enabled:'yes'},{people:[]},{people:{'person.a':{area_sensor:'light.a'}}},{away_path:'https://outside.test'}])assert.throws(()=>validateDashboardSettings({...settings,navbar:{routes:[],current_room}}));
+ for(const current_room of [null,{enabled:'yes'},{rooms:[]},{rooms:{office:{path:'bad'}}}])assert.throws(()=>validateDashboardSettings({...settings,navbar:{routes:[],current_room}}));
 });
 
 test('location recovery is retained before a shared write and backup failure prevents saving',async()=>{
@@ -204,7 +207,6 @@ test('one add selector creates an expanded mapping with required configuration a
  kitchen.change({area:'kitchen',path:'/house/kitchen'});assert.doesNotThrow(validate);assert.deepEqual(draft.navbar.current_room.rooms,{kitchen:{path:'/house/kitchen'}});
  add.change({area:'kitchen'});assert.throws(validate,/current room mappings/);assert.equal(forms.filter(form=>form.data.area==='kitchen').length,1);add.change({});assert.doesNotThrow(validate);
  add.change({area:'office'});assert.throws(validate,/current room mappings/);const office=forms.find(form=>form.data.area==='office');removeMapping(office);assert.doesNotThrow(validate);assert.equal(Object.hasOwn(draft.navbar.current_room.rooms,'office'),false);
- const personAdd=forms.find(form=>form.schema.length===1&&form.schema[0].name==='person');personAdd.change({person:'person.alex'});const person=forms.find(form=>form.data.person==='person.alex');assert.equal(person.host.hidden,false);assert.throws(validate,/current room mappings/);person.change({person:'person.alex',area_sensor:'sensor.area'});assert.doesNotThrow(validate);assert.deepEqual(draft.navbar.current_room.people,{'person.alex':{area_sensor:'sensor.area'}});
  assert.deepEqual(draft.navbar.current_room.opaque,[]);
 });
 

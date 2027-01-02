@@ -32,6 +32,8 @@ const CSS=`
 .marao-settings ha-form{display:block;min-width:0;max-width:100%;--ha-space-4:12px}
 .marao-settings .warning{font-size:.875rem;color:var(--error-color)}
 .marao-settings .shortcuts{margin-top:24px;padding-top:20px;border-top:1px solid var(--divider-color)}
+.marao-settings .room-source{display:grid;min-width:0;gap:8px;margin-top:8px}
+.marao-settings .room-source .hint{margin:0}
 .marao-settings [data-flags]{margin-top:12px}
 .marao-settings .migration-recovery{display:grid;gap:12px}
 .marao-settings .migration-recovery label{display:flex;align-items:center;gap:12px;min-height:48px;flex-wrap:wrap}
@@ -146,12 +148,8 @@ export async function openDashboardSettings(root,opener,owner) {
   };
   render();
   const validateLocation=mountLocationSettings(dialog.querySelector('[data-settings]'),draft,hass,mountForm,schema,viewFor,navigation.haptic);
-  const browser=document.createElement('section');browser.className='shortcuts';
-  const heading=document.createElement('h4');heading.textContent=languageCode(hass) === 'pt'?'Este navegador':'This browser';browser.append(heading);(validateLocation.section||dialog.querySelector('[data-settings]')).append(browser);
+  const refresh=owner ? mountLocationPreferences(validateLocation.device,owner,()=>!busy&&valid(),draft) : ()=>{};
   root._maraoRefreshSettings=()=>{if(!valid()){busy=false;close();return;}refresh();};
-  const refresh=owner?._config.current_room?.enabled?mountLocationPreferences(browser,owner,valid,draft):()=>{};
-  if(!owner?._config.current_room?.enabled){const hint=document.createElement('p');hint.textContent=languageCode(hass) === 'pt'?'Ative a divisão atual e guarde para escolher o sensor de divisão deste navegador.':'Enable Current room and Save before choosing the Area sensor for this browser.';browser.append(hint);}
-
   const add=mountForm(dialog.querySelector('[data-add]'),{},[schema('destination',t.add,{navigation:{}})],value=>{
     if(!value.destination)return;navigation.haptic('heavy');const view=viewFor(value.destination);
     const route={path:value.destination,label:view?.title||value.destination,icon:view?.icon||'mdi:view-dashboard'};

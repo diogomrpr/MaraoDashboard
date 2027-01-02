@@ -991,105 +991,72 @@ test('main-page actions remain eligible without visible navbar routes but retain
   }finally{globalThis.document=previous;}
 });
 
- test('location resolves owners, explicit overrides, unknown rooms and confirmed away without writes',async()=>{
- const {resolveLocation,readLocationPreference,writeLocationPreference}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocation.js');
- const config={people:{'person.a':{area_sensor:'sensor.area'},'person.b':{area_sensor:'sensor.other'}},rooms:{kitchen:{path:'/house/kitchen'}},away_path:'/house/away'};
- const hass={user:{id:'a'},states:{'person.a':{state:'home',attributes:{user_id:'a'}},'person.b':{state:'not_home',attributes:{user_id:'b'}},'sensor.area':{state:'Kitchen',attributes:{area_id:'kitchen'}}}};
- const doc={views:[{path:'kitchen',title:'Kitchen'},{path:'away'}]},r=override=>resolveLocation(config,hass,override,doc,'house','https://example.test');
- assert.equal(r().path,'/house/kitchen');assert.equal(r('person.b').path,'/house/away');
- hass.states['sensor.area'].state='unknown';assert.equal(r().disabled,true);
- hass.states['person.a'].state='unavailable';assert.equal(r().disabled,true);
- hass.states['person.a'].state='Work';assert.equal(r().path,'/house/away');
- hass.connected=false;assert.equal(r().disabled,true);
- const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
- writeLocationPreference(storage,'a','person.b');assert.equal(readLocationPreference(storage,'b').person,null);assert.equal(readLocationPreference(storage,'a').person,'person.b');
- writeLocationPreference(storage,'a',null);assert.equal(readLocationPreference(storage,'a').person,null);
- assert.deepEqual(writeLocationPreference(null,'a','person.a'),{person:'person.a',error:'storage'});
- });
-
-test('automatic location uses the HA person record when its live state omits the account link',async()=>{
- const {resolveLocation}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocation.js');
- const config={people:{'person.renamed':{area_sensor:'sensor.area'}},rooms:{kitchen:{path:'/house/kitchen'}}};
- const hass={user:{id:'a'},states:{'person.renamed':{state:'home',attributes:{id:'stable-person'}},'sensor.area':{state:'Kitchen',attributes:{area_id:'kitchen'}}}};
- const records={storage:[{id:'stable-person',user_id:'a'}],config:[]};
- const resolve=(override,people=records)=>resolveLocation(config,hass,override,{views:[{path:'kitchen'}]},'house','https://example.test',people);
- assert.equal(resolve().path,'/house/kitchen');
- hass.user={id:'b'};assert.equal(resolve().disabled,true);
- assert.equal(resolve('person.renamed').path,'/house/kitchen','An explicit browser choice still takes precedence');
- hass.user={id:'a'};
- assert.equal(resolve(undefined,{storage:[...records.storage,{id:'other-person',user_id:'a'}],config:[]}).disabled,true,'Ambiguous account links cannot select a person');
- hass.states['person.renamed'].attributes.user_id='b';assert.equal(resolve().disabled,true,'A stale record cannot override a different visible account link');
- delete hass.states['person.renamed'].attributes.user_id;
- delete hass.states['person.renamed'];assert.equal(resolve().disabled,true,'A record cannot grant access to an absent person entity');
-});
-
-test('automatic location loads missing links once and rejects a previous account response',async()=>{
- const {MaraoNavbarCard}=await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
- const previous=globalThis.window,requests=[],storage=new Map();
- globalThis.window={location:{origin:'https://example.test'},localStorage:{getItem:key=>storage.get(key)??null}};
- const owner={isConnected:true,_config:{dashboard_root:'house',current_room:{enabled:true,people:{'person.renamed':{area_sensor:'sensor.area'}},rooms:{kitchen:{path:'/house/kitchen'}}}},
-  _hass:{user:{id:'a'},connection:{},states:{'person.renamed':{state:'home',attributes:{id:'stable-person'}},'sensor.area':{state:'Kitchen',attributes:{area_id:'kitchen'}}},callWS:message=>new Promise((resolve,reject)=>requests.push({message,resolve,reject}))},
-  _root:()=>({lovelace:{rawConfig:{views:[{path:'kitchen'}]}}}),_updateCurrent(){this._routes();}};
- owner._routes=MaraoNavbarCard.prototype._routes.bind(owner);
- try{
-  assert.equal(owner._routes()[0].status,'loading');owner._routes();
-  await Promise.resolve();assert.equal(requests.length,1);assert.deepEqual(requests[0].message,{type:'person/list'});
-  const first=owner._locationIdentity.request;
-  owner._hass={...owner._hass,user:{id:'b'}};
-  assert.equal(owner._routes()[0].status,'loading');await Promise.resolve();
-  requests[0].resolve({storage:[{id:'stable-person',user_id:'a'}],config:[]});await first;
-  assert.equal(owner._locationIdentity.records,undefined,'The preceding account response is ignored');
-  const second=owner._locationIdentity.request;
-  requests[1].resolve({storage:[],config:[{id:'stable-person',user_id:'b'}]});await second;
-  assert.equal(owner._routes()[0].path,'/house/kitchen');assert.equal(requests.length,2);
-  owner._hass.states['person.renamed'].attributes.user_id='b';owner._locationIdentity=null;
-  assert.equal(owner._routes()[0].path,'/house/kitchen');assert.equal(requests.length,2,'An exposed account link needs no lookup');
-  delete owner._hass.states['person.renamed'].attributes.user_id;
-  owner._hass={...owner._hass,connection:{}};
-  assert.equal(owner._routes()[0].status,'loading');await Promise.resolve();
-  const failed=owner._locationIdentity.request;requests[2].reject(new Error('Person lookup failed'));await failed;
-  assert.equal(owner._routes()[0].status,'lookup');assert.equal(owner._routes()[0].disabled,true);assert.equal(requests.length,3);
-  owner._locationPreference={person:'person.renamed'};
-  assert.equal(owner._routes()[0].path,'/house/kitchen','Manual selection remains usable after a lookup failure');
-  owner._locationPreference={mode:'legacy',person:null};owner._locationIdentity=null;owner._routes();await Promise.resolve();const obsolete=owner._locationIdentity.request;
-  owner._locationPreference={mode:'sensor',area_sensor:'sensor.area'};assert.equal(owner._routes()[0].path,'/house/kitchen');requests[3].resolve({storage:[],config:[]});await obsolete;assert.equal(owner._routes()[0].path,'/house/kitchen');assert.equal(owner._locationIdentity.records,undefined,'Late legacy records cannot override direct sensor mode');
-
- }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
-});
-
-test('browser sensor preferences apply without people and reject regular users and stale owners',async t=>{
+test('one current-room picker offers only live Area readings and applies the choice locally',async t=>{
  const previous={document:globalThis.document,window:globalThis.window};t.after(()=>Object.assign(globalThis,previous));
- class Node extends EventTarget {constructor(){super();this.children=[];this.attributes={};}append(...nodes){this.children.push(...nodes);}setAttribute(key,value){this.attributes[key]=value;}}
- globalThis.document={createElement:()=>new Node()};const values=new Map();globalThis.window={location:{origin:'https://settings.test'},localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)}};
+ class Node extends EventTarget {constructor(tag){super();this.tag=tag;this.children=[];}append(...nodes){this.children.push(...nodes);}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Node(tag)};
+ const storage=roomStorage(),origin='https://settings.test';
+ globalThis.window={location:{origin},localStorage:storage};
  const {MaraoNavbarCard}=await import('../../custom_components/marao_dashboard/frontend/MaraoNavigation.js');
- const owner={isConnected:true,_config:{dashboard_root:'house',current_room:{enabled:true,rooms:{kitchen:{path:'/house/kitchen'}}}},_hass:{states:{'sensor.iphonix_area':{state:'Kitchen',attributes:{area_id:'kitchen'}}},user:{id:'admin',is_admin:true}},_root:()=>({lovelace:{rawConfig:{views:[{path:'kitchen',title:'Kitchen'},{path:'draft',title:'Draft'}]}}}),_updateCurrent(){this.updates=(this.updates||0)+1;this._routes();}};
- owner._routes=MaraoNavbarCard.prototype._routes.bind(owner);
- const {mountLocationPreferences}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocationPreferences.js');const host=new Node();let valid=true;
- const draft={navbar:{current_room:{rooms:{kitchen:{path:'/house/draft'}}}}};const refresh=mountLocationPreferences(host,owner,()=>valid,draft);
- const [hint,form,clear,legacy]=host.children,choose=area_sensor=>form.dispatchEvent(Object.assign(new Event('value-changed'),{detail:{value:{area_sensor}}}));
- assert.equal(form.schema[0].selector.entity.domain[0],'sensor');assert.equal(form.data.area_sensor,'');
- choose('sensor.iphonix_area');assert.equal(JSON.parse(values.get(owner._locationKey)).area_sensor,'sensor.iphonix_area');assert.equal(owner.updates,1);assert.equal(owner._routes()[0].path,'/house/kitchen');assert.match(host.children.at(-1).textContent,/Draft/);
- const inputData=form.data;refresh();assert.equal(form.data,inputData,'Routine updates retain the active form');
- owner._hass.user.is_admin=false;choose('sensor.other');assert.equal(JSON.parse(values.get(owner._locationKey)).area_sensor,'sensor.iphonix_area');owner._hass.user.is_admin=true;
- valid=false;clear.onclick();assert.equal(JSON.parse(values.get(owner._locationKey)).mode,'sensor');valid=true;
- owner._config.dashboard_root='other';choose('sensor.other');assert.equal(JSON.parse(values.get(owner._locationKey)).mode,'sensor');owner._config.dashboard_root='house';
- clear.onclick();assert.equal(JSON.parse(values.get(owner._locationKey)).mode,'none');assert.equal(owner._routes()[0].disabled,true);legacy.onclick();assert.equal(JSON.parse(values.get(owner._locationKey)).mode,'legacy');
- const key=owner._locationKey;values.set(key,'{"version":9,"mode":"sensor","area_sensor":"sensor.future"}');owner._locationPreference=null;refresh();assert.equal(form.disabled,true);choose('sensor.other');assert.equal(JSON.parse(values.get(key)).version,9);
- owner.isConnected=false;clear.onclick();assert.equal(JSON.parse(values.get(key)).version,9);assert.match(hint.textContent,/browser\/WebView/);
+ const {mountLocationPreferences}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocationPreferences.js');
+ const {deviceRoomPreferenceKey}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocation.js');
+ const key=deviceRoomPreferenceKey(origin,'house','admin'),host=new Node(),area={area_id:'kitchen',area_name:'Kitchen'};
+ const states={
+  'sensor.phone':{state:'Kitchen',attributes:area},'sensor.watch':{state:'Kitchen',attributes:{area_id:'kitchen'}},
+  'sensor.floor':{state:'Ground floor',attributes:area},'sensor.range':{state:'3',attributes:{...area,device_class:'distance',unit_of_measurement:'m'}},
+  'sensor.scanner':{state:'Kitchen',attributes:{...area,area_scanner_name:'fixed'}},
+  'sensor.old_area':{state:'Kitchen',attributes:area},'sensor.battery':{state:'80',attributes:{}},
+  'sensor.offline':{state:'unavailable',attributes:area},'sensor.missing':{state:'Kitchen',attributes:{area_id:null}},
+  'sensor.unknown':{state:'unknown',attributes:area},'device_tracker.phone':{state:'home',attributes:area},
+  'person.a':{state:'home',attributes:{user_id:'admin'}}
+ };
+ const hass={states,user:{id:'admin',is_admin:true},entities:{'sensor.old_area':{platform:'bermuda',original_name:'Area Last Seen'}},
+  callWS(){assert.fail('Location must not query people or write the dashboard');}};
+ const current={enabled:true,rooms:{kitchen:{path:'/house/kitchen'}},people:{'person.a':{area_sensor:'sensor.watch'}},away_path:'/house/away'};
+ const owner={isConnected:true,_config:{dashboard_root:'house'},_hass:hass,
+  _root:()=>({lovelace:{rawConfig:{views:[{path:'kitchen',title:'Kitchen'}]}}}),
+  _updateCurrent(){this._routes();},_routes:MaraoNavbarCard.prototype._routes};
+ let valid=true;
+ const draft={navbar:{current_room:structuredClone(current)}};
+ const refresh=mountLocationPreferences(host,owner,()=>valid,draft);
+ const [form,status]=host.children,options=()=>form.schema[0].selector.entity.include_entities;
+ const choose=area_sensor=>form.dispatchEvent(Object.assign(new Event('value-changed'),{detail:{value:{area_sensor}}}));
+ assert.deepEqual(host.children.map(n=>n.tag),['ha-form','p']);assert.equal(form.schema.length,1);
+ assert.deepEqual(options(),['sensor.phone','sensor.watch']);assert.equal(form.data.area_sensor,'');
+ choose('sensor.range');assert.equal(storage.getItem(key),null);
+ choose('sensor.phone');assert.equal(JSON.parse(storage.getItem(key)).area_sensor,'sensor.phone');
+ assert.deepEqual(draft.navbar.current_room,current);assert.match(status.textContent,/Kitchen/);
+ owner._config.current_room=current;refresh();assert.equal(owner._routes()[0].path,'/house/kitchen');
+ const inputData=form.data,fields=form.schema;
+ hass.states={...states};refresh();assert.equal(form.data,inputData);assert.equal(form.schema,fields);
+ hass.states={'person.a':states['person.a']};refresh();assert.deepEqual(options(),[]);
+ assert.equal(form.data.area_sensor,'sensor.phone');assert.equal(owner._routes()[0].icon,'mdi:map-marker-question-outline');
+ hass.states=states;refresh();assert.equal(owner._routes()[0].path,'/house/kitchen');
+ hass.user.is_admin=false;choose('sensor.watch');hass.user.is_admin=true;
+ valid=false;choose('');valid=true;
+ owner._config.dashboard_root='other';choose('sensor.watch');owner._config.dashboard_root='house';
+ assert.equal(JSON.parse(storage.getItem(key)).area_sensor,'sensor.phone');
+ choose('');assert.equal(JSON.parse(storage.getItem(key)).mode,'none');
+ assert.equal(owner._routes()[0].status,'unconfigured');assert.equal(owner._routes()[0].disabled,true);
+ storage.removeItem(key);owner._locationPreference=null;refresh();
+ assert.equal(owner._routes()[0].status,'unconfigured','No automatic person fallback even with a linked account');
+ hass.states={};refresh();assert.equal(form.disabled,true);assert.match(status.textContent,/No sensors/);
+ hass.states=states;storage.setItem(key,'{"version":9,"mode":"sensor","area_sensor":"sensor.future"}');owner._locationPreference=null;refresh();
+ assert.equal(form.disabled,true);choose('sensor.watch');assert.equal(JSON.parse(storage.getItem(key)).version,9);
 });
 
 const roomStorage=()=>{const values=new Map();return {values,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};};
 test('device room preferences isolate scopes, preserve legacy data and restore independent clients without read writes',async()=>{
- const {deviceRoomPreferenceKey:key,readRoomPreference:read,writeDeviceRoomPreference:write,locationPreferenceKey}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocation.js');
- const a=roomStorage(),b=roomStorage(),scope=key('https://clients.test','house','same'),old=locationPreferenceKey('https://clients.test','house','same');
- a.setItem(old,'person.old');assert.equal(read(a,scope,old).mode,'absent');assert.equal(a.values.size,1);
+ const {deviceRoomPreferenceKey:key,readDeviceRoomPreference:read,writeDeviceRoomPreference:write}=await import('../../custom_components/marao_dashboard/frontend/MaraoLocation.js');
+ const a=roomStorage(),b=roomStorage(),scope=key('https://clients.test','house','same'),old=JSON.stringify(['marao-location','https://clients.test','house','same']);
+ a.setItem(old,'person.old');assert.equal(read(a,scope).mode,'absent');assert.equal(a.values.size,1);
  write(a,scope,{mode:'sensor',area_sensor:'sensor.phone'});write(b,scope,{mode:'sensor',area_sensor:'sensor.tablet'});
- for(const storage of [a,b])assert.equal(read(storage,scope,old).area_sensor,JSON.parse(storage.getItem(scope)).area_sensor);
- assert.equal(a.getItem(old),'person.old');assert.equal(read(a,scope,old).person,undefined);
- for(const other of [key('https://elsewhere.test','house','same'),key('https://clients.test','other','same'),key('https://clients.test','house','other')])assert.equal(read(a,other,old).mode,'absent');
- assert.equal(key('https://clients.test','house',undefined),null);assert.equal(read(a,null,old).mode,'loading');
- for(const [raw,mode,error] of [['{"version":1,"mode":"none"}','none',undefined],['{"version":1,"mode":"legacy"}','legacy',undefined],['{"version":1,"mode":"sensor","area_sensor":"light.bad"}','invalid','invalid'],['broken','invalid','invalid'],['{"version":7,"mode":"sensor"}','invalid','newer']]){
-  a.setItem(scope,raw);const count=a.values.size,result=read(a,scope,old);assert.equal(result.mode,mode);assert.equal(result.error,error);assert.equal(a.getItem(scope),raw);assert.equal(a.values.size,count);
+ for(const storage of [a,b])assert.equal(read(storage,scope).area_sensor,JSON.parse(storage.getItem(scope)).area_sensor);
+ assert.equal(a.getItem(old),'person.old');assert.equal(read(a,scope).person,undefined);
+ for(const other of [key('https://elsewhere.test','house','same'),key('https://clients.test','other','same'),key('https://clients.test','house','other')])assert.equal(read(a,other).mode,'absent');
+ assert.equal(key('https://clients.test','house',undefined),null);assert.equal(read(a,null).mode,'loading');
+ for(const [raw,mode,error] of [['{"version":1,"mode":"none"}','none',undefined],['{"version":1,"mode":"legacy"}','none',undefined],['{"version":1,"mode":"sensor","area_sensor":"light.bad"}','invalid','invalid'],['broken','invalid','invalid'],['{"version":7,"mode":"sensor"}','invalid','newer']]){
+  a.setItem(scope,raw);const count=a.values.size,result=read(a,scope);assert.equal(result.mode,mode);assert.equal(result.error,error);assert.equal(a.getItem(scope),raw);assert.equal(a.values.size,count);
  }
 });
 
@@ -1104,7 +1071,7 @@ test('device preference replacements retain exact recovery, preserve unknown fie
  assert.equal(write(storage,scope,{mode:'sensor',area_sensor:'sensor.memory'}).persisted,false);assert.equal(storage.getItem(scope),prior);assert.equal(events[0],backup(scope));assert.equal(read(storage,scope).area_sensor,'sensor.memory','Recreated owners share the document-lifetime choice');forget(scope);assert.equal(read(storage,scope).mode,'none','Reload uses the unchanged durable choice');
  storage.setItem=()=>{throw Error('backup denied');};write(storage,scope,{mode:'sensor',area_sensor:'sensor.temporary'});assert.equal(storage.getItem(scope),prior);forget(scope);
  const unreadable={getItem(){throw Error('denied');}};assert.equal(read(unreadable,scope).mode,'invalid');write(unreadable,scope,{mode:'sensor',area_sensor:'sensor.session'});assert.equal(read(unreadable,scope).area_sensor,'sensor.session');forget(scope);
- storage.setItem=(name,value)=>{set(name,value);if(name===backup(scope))set(scope,cleared+' ');};write(storage,scope,{mode:'legacy'});assert.equal(storage.getItem(scope),cleared+' ','A changed current value is not overwritten after backup');
+ storage.setItem=(name,value)=>{set(name,value);if(name===backup(scope))set(scope,cleared+' ');};write(storage,scope,{mode:'sensor',area_sensor:'sensor.changed'});assert.equal(storage.getItem(scope),cleared+' ','A changed current value is not overwritten after backup');
 });
 
 test('direct room resolution bypasses person presence and requires the selected sensor and current same-dashboard page',async()=>{
