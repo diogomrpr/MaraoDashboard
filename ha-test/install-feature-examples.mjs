@@ -30,10 +30,11 @@ try{
     for(const card of cards)if(!owned.cards.some(existing=>existing.id===card.id))owned.cards.push(card);
     const people=owned.cards.find(card=>card.type==='custom:marao-people-card');if(people&&!Object.hasOwn(people,'columns'))people.columns=2;
   }
-  for(const [path,title,icon] of [['location-test-room','Living room','mdi:sofa'],['location-test-away','Away','mdi:home-export-outline']])if(!next.views.some(view=>view.path===path))next.views.push({path,title,icon,subview:true,cards:[{type:'markdown',content:'Disposable location shortcut example.'}]});
-  if(!Object.hasOwn(next.marao.navbar,'current_room'))next.marao.navbar.current_room={enabled:true,people:{'person.marao_dashboard_test_alex':{area_sensor:'sensor.marao_dashboard_test_current_area'}},rooms:{test_living_room:{path:'/marao-dashboard/location-test-room'}},away_path:'/marao-dashboard/location-test-away'};
+  if(!next.views.some(view=>view.path==='location-test-room'))next.views.push({path:'location-test-room',title:'Living room',icon:'mdi:sofa',subview:true,cards:[{type:'markdown',content:'Disposable location shortcut example.'}]});
+  if(!Object.hasOwn(next.marao.navbar,'current_room'))next.marao.navbar.current_room={enabled:true,rooms:{test_living_room:{path:'/marao-dashboard/location-test-room'}}};
   const current=await connection.call({type:'lovelace/config',url_path:'marao-dashboard',force:true});assert.equal(stable(current),stable(before),'Dashboard changed concurrently; exact backup retained');
   if(stable(next)!==stable(before))await connection.call({type:'lovelace/config/save',url_path:'marao-dashboard',config:next});
   const installed=await connection.call({type:'lovelace/config',url_path:'marao-dashboard',force:true});assert.equal(stable(installed),stable(next));
   console.log('People columns, camera events and location examples are installed on Home and Cases.');
+  console.log('Select Test current room in Marao settings on this device to use the room shortcut.');
 }finally{connection.close();}

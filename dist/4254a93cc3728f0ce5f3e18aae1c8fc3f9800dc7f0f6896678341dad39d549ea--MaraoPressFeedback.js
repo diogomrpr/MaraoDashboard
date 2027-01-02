@@ -1,0 +1,10 @@
+const core = globalThis[Symbol.for('marao.frontendCore')] || (await import('./4254a93cc3728f0ce5f3e18aae1c8fc3f9800dc7f0f6896678341dad39d549ea--MaraoCore.js')).core;
+if (core.identity !== '4254a93cc3728f0ce5f3e18aae1c8fc3f9800dc7f0f6896678341dad39d549ea') throw new Error('Marao frontend version changed. Reload this dashboard.');
+const module = await core.loadCoreModule("MaraoPressFeedback.js");
+const binding0 = module["bindPressFeedback"];
+const binding1 = module["enterContent"];
+const binding2 = module["motionEase"];
+const binding3 = module["pressStyles"];
+const binding4 = module["pressTarget"];
+const binding5 = module["stopContentMotion"];
+export {binding0 as bindPressFeedback, binding1 as enterContent, binding2 as motionEase, binding3 as pressStyles, binding4 as pressTarget, binding5 as stopContentMotion};

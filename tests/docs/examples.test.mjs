@@ -43,7 +43,8 @@ test('examples protect recently added public behavior and distinct capability sh
   assert.equal(getExample('people').config.columns,2);
   assert.ok(getExample('fan').scenarios.some(s=>s.id==='open-only' && s.states['cover.exhaust'].attributes.supported_features===1));
   assert.equal(getExample('camera-events').config.cameras.length,2);
-  assert.ok(getExample('navbar').scenarios.some(s=>s.id==='away' && s.states['person.alex'].state==='not_home'));
+  assert.ok(getExample('navbar').scenarios.some(s=>s.id==='missing-source' && s.states['sensor.alex_area'].state==='unavailable'));
+  assert.deepEqual(Object.keys(getExample('navbar').config.current_room).sort(),['enabled','rooms']);
   assert.ok(getExample('climate').scenarios.some(s=>s.id==='range' && s.states['climate.living_room'].state==='heat_cool'));
   assert.ok(getExample('schedules').config.group_id);
   assert.ok(getExample('entity-group').config.summary_sections.length);

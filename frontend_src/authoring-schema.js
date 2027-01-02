@@ -6,7 +6,7 @@ import {cards as documentedCards} from '../docs/examples/manifest.js';
 
 const text={type:['string','null']},object={type:['object','null'],additionalProperties:true};
 const entity={type:'string',description:'Use an explicitly selected existing entity; no discovery or retargeting.'};
-const currentRoom={type:'object',properties:{enabled:{type:'boolean'},people:{type:'object',additionalProperties:{type:'object',required:['area_sensor'],properties:{area_sensor:{type:'string'}},additionalProperties:true}},rooms:{type:'object',additionalProperties:{type:'object',required:['path'],properties:{path:{type:'string'}},additionalProperties:true}},away_path:{type:'string'}},additionalProperties:true};
+const currentRoom={type:'object',properties:{enabled:{type:'boolean'},rooms:{type:'object',additionalProperties:{type:'object',required:['path'],properties:{path:{type:'string'}},additionalProperties:true}}},additionalProperties:true};
 const members={type:'array',items:{anyOf:[entity,{type:'object',required:['entity_id'],properties:{entity_id:entity,name:text,icon:text},additionalProperties:true}]}};
 function fieldSchema(field) {
   const kind=field.kind;

@@ -45,18 +45,13 @@ Resolve other unsaved drafts first. Browser storage must be available to stage a
 write. If a save cannot be confirmed, reopen the editor to check the saved state;
 divergent data remains blocked without rollback or repeated writes.
 
-## The current-room shortcut shows a placeholder
+## The current-room shortcut shows a question-mark pin
 
-1. Enable Current room in Marao settings and Save.
-2. In **Current room → This browser**, choose this browser/WebView's Area sensor. No person is needed.
-3. Confirm that the sensor is available and exposes a current nonempty `attributes.area_id`.
-4. Map that exact area ID to an existing page in the same dashboard under **Rooms and pages**.
+Open **Marao settings → Current room** on the affected device as an administrator. Choose the device’s current **Area** entity in **Area sensor for this device**. If the list is empty, check that an available sensor actually reports a room in its `area_id` attribute. A fixed registry area, scanner distance or last known location cannot supply the current room.
 
-Settings show **this browser/WebView → selected sensor → area ID → page**, including the unresolved stage. Missing/deleted references remain visible for correction. Direct mode ignores person Home/Away and never substitutes an Away page. Existing person setups appear as **Legacy person tracking** and retain their presence/Away rules until you deliberately choose a direct source.
+Check **Rooms and pages** for the reported area and save its destination in this dashboard. The shortcut recovers automatically when the selected sensor has a usable reading and page.
 
-**Clear / Reset this selection** stays unconfigured after reload; returning to person tracking requires **Use legacy person tracking**. **Not saved; applies until reload** means browser persistence failed. A choice survives normal reloads only while the same browser/app storage, HA origin, dashboard and account remain available; separate browsers/profiles/apps need their own selection. Unsupported newer preferences are preserved and require an upgrade before editing.
-
-Current room settings remain administrator-only. Local sensor selection is immediate and independent of shared Save/Cancel; shared room edits appear only in the labelled draft preview until saved. The placeholder deliberately keeps the navbar stable. See [current room](../../features/navigation/).
+The sensor choice is local to this app or browser. Choose it on each device and again after clearing site data. Older person mappings no longer select a sensor. See [current room](../../features/navigation/).
 
 ## Camera events are missing from a filter
 
